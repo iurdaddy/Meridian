@@ -359,6 +359,20 @@ func (pm *ProxyManager) StartSite(site Site) error {
 		defer trafficMeter.finish(time.Now())
 		r = r.WithContext(context.WithValue(r.Context(), requestTrafficMeterContextKey{}, trafficMeter))
 
+		if _, reached, usageErr := pm.globalQuota.status(pm, time.Now()); usageErr != nil {
+			log.Printf("[%s] failed to calculate global traffic usage: %v", site.Name, usageErr)
+			if pm.database.currentSystemSettings().GlobalTrafficQuota > 0 {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"error":"global traffic accounting unavailable"}`))
+				return
+			}
+		} else if reached {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"global traffic quota exceeded"}`))
+			return
+		}
 		if site.TrafficQuota > 0 {
 			currentUsed, usageErr := pm.currentTrafficCycleUsage(inst, time.Now())
 			if usageErr != nil {

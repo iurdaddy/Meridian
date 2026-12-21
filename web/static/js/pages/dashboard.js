@@ -42,6 +42,7 @@ function renderDashboard() {
           </div>
         <div class="stat-number" id="s-traffic">0 B</div>
   		<div class="stat-title" id="s-traffic-title">已用流量</div>
+        <div class="stat-title" id="s-traffic-quota" hidden></div>
         </div>
         <div class="stat-card c-orange">
           <div class="stat-icon-wrap orange">
@@ -839,6 +840,18 @@ function updateDashboardLive(stats) {
 	const resetEnabled = Number(stats.traffic_reset_day == null ? 1 : stats.traffic_reset_day) !== 0;
 	const trafficTitle = document.getElementById('s-traffic-title');
 	if (trafficTitle) trafficTitle.textContent = '已用流量';
+  const quotaEl = document.getElementById('s-traffic-quota');
+  if (quotaEl) {
+    const quota = Number(stats.global_traffic_quota) || 0;
+    const used = Math.max(0, Number(stats.global_traffic_used) || 0);
+    quotaEl.hidden = quota <= 0;
+    if (quota > 0) {
+      quotaEl.textContent = stats.global_quota_reached
+        ? '全局额度已用尽 · ' + formatBytes(used) + ' / ' + formatBytes(quota)
+        : '全局额度剩余 ' + formatBytes(Math.max(0, quota - used)) + ' / ' + formatBytes(quota);
+      quotaEl.style.color = stats.global_quota_reached ? 'var(--red)' : '';
+    }
+  }
   dashboardUpdateTrendHelp(resetEnabled);
 
   const uptimeEl = document.getElementById('s-uptime');

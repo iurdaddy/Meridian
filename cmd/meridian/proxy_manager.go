@@ -77,6 +77,7 @@ type ProxyManager struct {
 	hostOnlyIngressSafe     bool
 	shutdownStarted         atomic.Bool
 	database                *DB
+	globalQuota             globalTrafficQuotaState
 	dynamicRuntime          *dynamicRuntime
 	dynamicRouteKey         []byte
 	dynamicTransportFactory dynamicTransportFactory

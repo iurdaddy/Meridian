@@ -215,6 +215,7 @@ function renderSystemUIForm(s) {
   return `<section class="settings-panel"><header><h2>流量与时间</h2></header>
     <span class="settings-label">计费方向</span><div class="settings-choice" id="traffic-billing-mode-choice"><button data-setting-choice="outbound" class="${s.traffic_billing_mode === 'outbound' ? 'active' : ''}">单向（仅下载）</button><button data-setting-choice="bidirectional" class="${s.traffic_billing_mode !== 'outbound' ? 'active' : ''}">双向（下载 + 上传）</button></div>
     <div class="settings-grid settings-system-fields">
+    ${settingsNumber('setting-global-traffic-quota', '全局流量额度', (Number(s.global_traffic_quota) || 0) / 1073741824, 0, 8388607, 'GB', '0 为不限。所有站点共享当前计费周期的额度，达到后拒绝新请求并限制正在传输的数据。建议预留 VPS 其他流量和协议开销。')}
     ${trafficResetDaySelect(s.traffic_reset_day == null ? 1 : s.traffic_reset_day)}
     ${timezoneSelect(s.schedule_timezone, s.schedule_timezone_offset)}
     </div>
@@ -313,6 +314,7 @@ async function saveGlobalSettings() {
   if (globalSettingsSection === 'system-ui') {
     s.traffic_billing_mode = activeSettingChoice('traffic-billing-mode-choice', s.traffic_billing_mode || 'bidirectional');
     s.traffic_reset_day = numericSetting('setting-traffic-reset-day', s.traffic_reset_day == null ? 1 : s.traffic_reset_day);
+    s.global_traffic_quota = Math.round(numericSetting('setting-global-traffic-quota', (Number(s.global_traffic_quota) || 0) / 1073741824) * 1073741824);
     const timezoneInput = document.getElementById('setting-schedule-timezone');
     s.schedule_timezone = timezoneInput ? timezoneInput.value : (s.schedule_timezone || 'Asia/Shanghai');
     s.schedule_timezone_offset = numericSetting('setting-schedule-timezone-offset', s.schedule_timezone_offset);

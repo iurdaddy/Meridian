@@ -25,9 +25,20 @@ type trafficQuotaReservation struct {
 	reserved   int64
 	outbound   bool
 	charged    bool
+	global     globalTrafficReservation
 }
 
 func (reservation trafficQuotaReservation) settle(actual int64) {
+	reservation.settleAndMeter(actual, nil)
+}
+
+// Serialize actual metering with global quota settlement and cycle refresh.
+func (reservation trafficQuotaReservation) settleAndMeter(actual int64, meter func()) {
+	reservation.global.settle(actual, meter)
+	reservation.settleSite(actual)
+}
+
+func (reservation trafficQuotaReservation) settleSite(actual int64) {
 	if reservation.state == nil || reservation.reserved <= 0 {
 		return
 	}
@@ -65,6 +76,23 @@ func (reservation trafficQuotaReservation) settle(actual int64) {
 }
 
 func (q *trafficQuotaState) reserve(outbound bool, requested int64, now time.Time) (int64, trafficQuotaReservation, error) {
+	allowed, reservation, siteErr := q.reserveSite(outbound, requested, now)
+	if allowed <= 0 || q == nil || q.pm == nil || q.pm.database == nil {
+		return allowed, reservation, siteErr
+	}
+	globalAllowed, global, globalErr := q.pm.globalQuota.reserve(q.pm, outbound, allowed, now)
+	if globalAllowed <= 0 {
+		reservation.settleSite(0)
+		return 0, trafficQuotaReservation{}, globalErr
+	}
+	reservation.global = global
+	if globalErr != nil {
+		return globalAllowed, reservation, globalErr
+	}
+	return globalAllowed, reservation, siteErr
+}
+
+func (q *trafficQuotaState) reserveSite(outbound bool, requested int64, now time.Time) (int64, trafficQuotaReservation, error) {
 	if q == nil || q.inst == nil || q.pm == nil || q.pm.database == nil || q.inst.Site.TrafficQuota <= 0 || requested <= 0 {
 		return requested, trafficQuotaReservation{}, nil
 	}

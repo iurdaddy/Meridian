@@ -87,8 +87,9 @@ func (m *meteredWriter) Write(b []byte) (int, error) {
 		}
 	}
 	n, err := m.ResponseWriter.Write(b)
-	reservation.settle(int64(n))
-	addMeteredBytesWithMeter(m.written, m.cumulative, m.meter, false, n)
+	reservation.settleAndMeter(int64(n), func() {
+		addMeteredBytesWithMeter(m.written, m.cumulative, m.meter, false, n)
+	})
 	if quotaTruncated && int64(n) == int64(len(b)) && err == nil {
 		return n, errTrafficQuotaExceeded
 	}
@@ -134,8 +135,9 @@ func (m *meteredReader) Read(p []byte) (int, error) {
 		}
 	}
 	n, err := m.ReadCloser.Read(p)
-	reservation.settle(int64(n))
-	addMeteredBytesWithMeter(m.read, m.cumulative, m.meter, true, n)
+	reservation.settleAndMeter(int64(n), func() {
+		addMeteredBytesWithMeter(m.read, m.cumulative, m.meter, true, n)
+	})
 	if quotaTruncated && int64(n) == int64(len(p)) && err == nil {
 		return n, errTrafficQuotaExceeded
 	}
@@ -170,8 +172,9 @@ func (w *rateLimitedWriter) Write(b []byte) (int, error) {
 			}
 		}
 		n, err := w.ResponseWriter.Write(b)
-		reservation.settle(int64(n))
-		addMeteredBytesWithMeter(w.written, w.cumulative, w.meter, false, n)
+		reservation.settleAndMeter(int64(n), func() {
+			addMeteredBytesWithMeter(w.written, w.cumulative, w.meter, false, n)
+		})
 		if quotaTruncated && int64(n) == int64(len(b)) && err == nil {
 			return n, errTrafficQuotaExceeded
 		}
@@ -214,8 +217,9 @@ func (w *rateLimitedWriter) Write(b []byte) (int, error) {
 			}
 		}
 		n, err := w.ResponseWriter.Write(chunk)
-		reservation.settle(int64(n))
-		addMeteredBytesWithMeter(w.written, w.cumulative, w.meter, false, n)
+		reservation.settleAndMeter(int64(n), func() {
+			addMeteredBytesWithMeter(w.written, w.cumulative, w.meter, false, n)
+		})
 		w.requestWritten += int64(n)
 		totalWritten += n
 		b = b[n:]
@@ -277,8 +281,9 @@ func (t *tunnelWriter) Write(b []byte) (int, error) {
 			}
 		}
 		n, err := t.dst.Write(b)
-		reservation.settle(int64(n))
-		addMeteredBytesWithMeter(t.counter, t.cumulative, t.meter, t.inbound, n)
+		reservation.settleAndMeter(int64(n), func() {
+			addMeteredBytesWithMeter(t.counter, t.cumulative, t.meter, t.inbound, n)
+		})
 		if quotaTruncated && int64(n) == int64(len(b)) && err == nil {
 			return n, errTrafficQuotaExceeded
 		}
@@ -313,8 +318,9 @@ func (t *tunnelWriter) Write(b []byte) (int, error) {
 			}
 		}
 		n, err := t.dst.Write(chunk)
-		reservation.settle(int64(n))
-		addMeteredBytesWithMeter(t.counter, t.cumulative, t.meter, t.inbound, n)
+		reservation.settleAndMeter(int64(n), func() {
+			addMeteredBytesWithMeter(t.counter, t.cumulative, t.meter, t.inbound, n)
+		})
 		t.written += int64(n)
 		total += n
 		b = b[n:]

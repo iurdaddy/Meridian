@@ -40,18 +40,21 @@ type SiteTraffic struct {
 // TrafficSnapshot is the single authoritative global traffic payload shared by
 // /api/dashboard, /api/traffic/overview and SSE events.
 type TrafficSnapshot struct {
-	TotalSites      int           `json:"total_sites"`
-	OnlineSites     int           `json:"online_sites"`
-	RunningSites    int           `json:"running_sites"`
-	TotalTraffic    int64         `json:"total_traffic"`
-	MonthlyTraffic  int64         `json:"monthly_traffic"`
-	BillingMode     string        `json:"billing_mode"`
-	TrafficResetDay int           `json:"traffic_reset_day"`
-	TotalRequests   int64         `json:"total_requests"`
-	UptimeSeconds   int64         `json:"uptime_seconds"`
-	PanelDomain     string        `json:"panel_domain,omitempty"`
-	PanelAccessURL  string        `json:"panel_access_url,omitempty"`
-	LiveSites       []SiteTraffic `json:"live_sites"`
+	TotalSites         int           `json:"total_sites"`
+	OnlineSites        int           `json:"online_sites"`
+	RunningSites       int           `json:"running_sites"`
+	TotalTraffic       int64         `json:"total_traffic"`
+	MonthlyTraffic     int64         `json:"monthly_traffic"`
+	BillingMode        string        `json:"billing_mode"`
+	TrafficResetDay    int           `json:"traffic_reset_day"`
+	GlobalTrafficQuota int64         `json:"global_traffic_quota"`
+	GlobalTrafficUsed  int64         `json:"global_traffic_used"`
+	GlobalQuotaReached bool          `json:"global_quota_reached"`
+	TotalRequests      int64         `json:"total_requests"`
+	UptimeSeconds      int64         `json:"uptime_seconds"`
+	PanelDomain        string        `json:"panel_domain,omitempty"`
+	PanelAccessURL     string        `json:"panel_access_url,omitempty"`
+	LiveSites          []SiteTraffic `json:"live_sites"`
 }
 
 // TrafficHistory is the single-site envelope returned by

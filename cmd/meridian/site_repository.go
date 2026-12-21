@@ -515,6 +515,12 @@ func (d *DB) DeleteSite(id int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	// Retain consumed traffic for the shared budget even after removing a site.
+	if _, err := tx.Exec(`INSERT INTO global_deleted_site_traffic (recorded_at, bytes_in, bytes_out)
+		SELECT recorded_at, bytes_in, bytes_out FROM traffic_logs WHERE site_id=?
+		ON CONFLICT(recorded_at) DO UPDATE SET bytes_in=bytes_in+excluded.bytes_in, bytes_out=bytes_out+excluded.bytes_out`, id); err != nil {
+		return err
+	}
 	if _, err := tx.Exec("DELETE FROM traffic_logs WHERE site_id=?", id); err != nil {
 		return err
 	}

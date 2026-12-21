@@ -259,6 +259,7 @@ func (d *DB) migrateOnce() error {
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		ui_mode TEXT NOT NULL DEFAULT 'novice', ui_radius INTEGER NOT NULL DEFAULT 10,
 		traffic_billing_mode TEXT NOT NULL DEFAULT 'bidirectional', traffic_reset_day INTEGER NOT NULL DEFAULT 1,
+		global_traffic_quota BIGINT NOT NULL DEFAULT 0,
 		probe_timeout_ms INTEGER NOT NULL DEFAULT 5000, ping_cache_minutes INTEGER NOT NULL DEFAULT 10,
 		schedule_timezone_offset INTEGER NOT NULL DEFAULT 480, schedule_timezone TEXT NOT NULL DEFAULT 'Asia/Shanghai',
 		log_enabled INTEGER NOT NULL DEFAULT 1, log_level TEXT NOT NULL DEFAULT 'info',
@@ -281,6 +282,11 @@ func (d *DB) migrateOnce() error {
 			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 	INSERT OR IGNORE INTO system_settings (id) VALUES (1);
+	CREATE TABLE IF NOT EXISTS global_deleted_site_traffic (
+		recorded_at DATETIME PRIMARY KEY,
+		bytes_in BIGINT NOT NULL DEFAULT 0,
+		bytes_out BIGINT NOT NULL DEFAULT 0
+	);
 	`); err != nil {
 		return err
 	}
@@ -355,6 +361,7 @@ func (d *DB) migrateOnce() error {
 	for _, migration := range []struct{ column, sql string }{
 		{"traffic_billing_mode", "ALTER TABLE system_settings ADD COLUMN traffic_billing_mode TEXT NOT NULL DEFAULT 'bidirectional'"},
 		{"traffic_reset_day", "ALTER TABLE system_settings ADD COLUMN traffic_reset_day INTEGER NOT NULL DEFAULT 1"},
+		{"global_traffic_quota", "ALTER TABLE system_settings ADD COLUMN global_traffic_quota BIGINT NOT NULL DEFAULT 0"},
 		{"schedule_timezone", "ALTER TABLE system_settings ADD COLUMN schedule_timezone TEXT NOT NULL DEFAULT ''"},
 		{"log_write_playback", "ALTER TABLE system_settings ADD COLUMN log_write_playback INTEGER NOT NULL DEFAULT 1"},
 		{"log_write_video", "ALTER TABLE system_settings ADD COLUMN log_write_video INTEGER NOT NULL DEFAULT 1"},

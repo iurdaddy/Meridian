@@ -145,7 +145,8 @@ async function loadSites() {
     }
 
 	grid.innerHTML = sites.map((s, i) => {
-      const pct = s.traffic_quota > 0 ? (s.traffic_used / s.traffic_quota * 100).toFixed(1) : 0;
+      const quotaUsed = Number(s.monthly_traffic ?? s.traffic_used) || 0;
+      const pct = s.traffic_quota > 0 ? (quotaUsed / s.traffic_quota * 100).toFixed(1) : 0;
       const pctClass = pct > 85 ? 'danger' : pct > 50 ? 'warn' : 'normal';
 		const upstreamHeaderCount = Array.isArray(s.upstream_headers) ? s.upstream_headers.length : 0;
 		const accessAddress = siteAccessAddress(s, siteIngressCapabilities);
@@ -185,7 +186,7 @@ async function loadSites() {
           ${s.traffic_quota > 0 ? `
           <div class="progress-wrap">
             <div class="progress-labels">
-              <span>已用 ${formatBytes(s.traffic_used)}</span>
+              <span>${quotaUsed >= s.traffic_quota ? '额度已用尽' : '本周期已用'} ${formatBytes(quotaUsed)}</span>
               <span>${formatBytes(s.traffic_quota)}</span>
             </div>
             <div class="progress-track">
@@ -1611,7 +1612,7 @@ async function showSiteModal(site) {
       </div>
     </section>
     <div class="form-group">
-      <label for="m-quota">流量额度 (GB, 0=不限)</label>
+      <label for="m-quota">站点流量额度 (GB, 0=不限；仍受全局额度限制)</label>
       <input type="number" class="form-input" id="m-quota" value="${isEdit ? Math.round((site.traffic_quota || 0) / 1073741824) : 0}" placeholder="0" min="0" max="8589934591" step="1" inputmode="numeric" required>
     </div>
     <div class="form-group">

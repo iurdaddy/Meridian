@@ -408,12 +408,19 @@ func (pm *ProxyManager) TrafficSnapshot() (*TrafficSnapshot, error) {
 	for _, value := range monthlyBySite {
 		monthlyTraffic += value
 	}
+	globalUsed, globalReached, globalErr := pm.globalQuota.status(pm, time.Now())
+	if globalErr != nil {
+		return nil, globalErr
+	}
 	snap := &TrafficSnapshot{
-		TotalSites:      len(sites),
-		LiveSites:       make([]SiteTraffic, 0, len(sites)),
-		MonthlyTraffic:  monthlyTraffic,
-		BillingMode:     trafficBillingModeLabel(billingMode),
-		TrafficResetDay: settings.TrafficResetDay,
+		GlobalTrafficQuota: settings.GlobalTrafficQuota,
+		GlobalTrafficUsed:  globalUsed,
+		GlobalQuotaReached: globalReached,
+		TotalSites:         len(sites),
+		LiveSites:          make([]SiteTraffic, 0, len(sites)),
+		MonthlyTraffic:     monthlyTraffic,
+		BillingMode:        trafficBillingModeLabel(billingMode),
+		TrafficResetDay:    settings.TrafficResetDay,
 	}
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
