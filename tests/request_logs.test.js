@@ -298,3 +298,53 @@ test('request log timeline uses concise Chinese relative time', () => {
   assert.equal(sandbox.requestLogRelativeTime(now - 2 * 60 * 60_000, now), '2 小时前');
   assert.equal(sandbox.requestLogRelativeTime(now - 3 * 24 * 60 * 60_000, now), '3 天前');
 });
+
+test('log source selection persists, review is temporary and manual exclusions survive live refresh', async () => {
+  const sandbox = loadRequestLogHelpers();
+  const controls = Object.fromEntries(['page-request-logs', 'request-log-body', 'request-log-summary',
+    'request-log-from', 'request-log-to', 'request-log-category', 'request-log-status', 'request-log-crawlers',
+    'request-log-search', 'request-log-exclude', 'request-log-refresh', 'request-log-clear', 'request-cache-clear',
+  ].map(id => [id, { value: '', closest() { return null; }, querySelector() { return null; } }]));
+  controls['request-log-from'].value = '2026-11-01';
+  controls['request-log-to'].value = '2026-11-02';
+  const calls = [];
+  const saved = new Map();
+  let refresh, delayed;
+  Object.assign(sandbox, {
+    Router: { current: 'request-logs' },
+    document: { getElementById: id => controls[id], querySelectorAll: () => [], querySelector: () => null },
+    API: { async getRequestLogs(filters) { calls.push(filters); return { logs: [] }; } },
+    localStorage: { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) },
+    setTimeout(callback) { delayed = callback; return 1; }, clearTimeout() {},
+    setInterval(callback) { refresh = callback; return 1; }, clearInterval() {},
+    Toast: { error: assert.fail },
+  });
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  sandbox.renderRequestLogs();
+  await tick();
+  assert.equal(calls[0].crawlers, 'hide_browser');
+  assert.equal(calls[0].status, 'all');
+  const mode = controls['request-log-crawlers'];
+  mode.value = 'hide';
+  mode.onchange();
+  await tick();
+  const exclude = controls['request-log-exclude'];
+  exclude.value = 'SampleAgent, 192.0.2.9';
+  exclude.oninput();
+  delayed();
+  await tick();
+  refresh();
+  await tick();
+  assert.equal(calls.at(-1).exclude, exclude.value);
+  assert.equal(calls.at(-1).crawlers, 'hide');
+  mode.value = 'only_browser';
+  mode.onchange();
+  await tick();
+  assert.equal(calls.at(-1).crawlers, 'only_browser');
+  assert.equal(sandbox.requestLogSavedCrawlerMode(), 'hide');
+  mode.value = 'all';
+  mode.onchange();
+  await tick();
+  assert.equal(sandbox.requestLogSavedCrawlerMode(), 'all');
+  assert.deepEqual(Array.from(saved.values()), ['all']);
+});

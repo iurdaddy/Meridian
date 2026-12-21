@@ -77,6 +77,7 @@ type telegramReportSiteStat struct {
 }
 
 type telegramReportStats struct {
+	HideCrawlers     bool
 	GeneratedAt      time.Time
 	UniqueClients    int64
 	ActivePeak       int64
@@ -343,7 +344,7 @@ func (d *DB) buildTelegramReportStats(now time.Time) (telegramReportStats, error
 	localNow := now.In(location)
 	todayStart := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, location)
 	tomorrow := todayStart.AddDate(0, 0, 1)
-	stats := telegramReportStats{GeneratedAt: localNow}
+	stats := telegramReportStats{GeneratedAt: localNow, HideCrawlers: settings.ReportHideCrawlers}
 	if err := d.db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(enabled),0) FROM sites`).Scan(&stats.SiteCount, &stats.RunningSiteCount); err != nil {
 		return stats, err
 	}
@@ -434,15 +435,22 @@ func (d *DB) buildTelegramReportStats(now time.Time) (telegramReportStats, error
 	if len(stats.TopTraffic) > 5 {
 		stats.TopTraffic = stats.TopTraffic[:5]
 	}
-	uaRows, err := d.db.Query(`SELECT user_agent, COUNT(*) FROM request_logs WHERE recorded_at_ms>=? AND recorded_at_ms<? AND user_agent<>'' GROUP BY user_agent ORDER BY COUNT(*) DESC LIMIT 5`, todayStart.UnixMilli(), tomorrow.UnixMilli())
+	// Filter before ranking so crawlers do not displace real clients. Keep
+	// overall request counts and all billable traffic unchanged.
+	uaQuery := `SELECT user_agent, COUNT(*) FROM request_logs WHERE recorded_at_ms>=? AND recorded_at_ms<? AND user_agent<>''`
+	if stats.HideCrawlers {
+		uaQuery += " AND NOT " + requestLogBrowserOrCrawler
+	}
+	uaQuery += " GROUP BY user_agent ORDER BY COUNT(*) DESC, user_agent LIMIT 5"
+	uaRows, err := d.db.Query(uaQuery, todayStart.UnixMilli(), tomorrow.UnixMilli())
 	if err != nil {
 		return stats, err
 	}
+	defer uaRows.Close()
 	for uaRows.Next() {
 		var ua string
 		var count int64
 		if err := uaRows.Scan(&ua, &count); err != nil {
-			uaRows.Close()
 			return stats, err
 		}
 		stats.TopUserAgents = append(stats.TopUserAgents, struct {
@@ -450,8 +458,7 @@ func (d *DB) buildTelegramReportStats(now time.Time) (telegramReportStats, error
 			Count int64
 		}{Name: ua, Count: count})
 	}
-	uaRows.Close()
-	return stats, nil
+	return stats, uaRows.Err()
 }
 
 func formatTelegramBytes(value int64) string {
@@ -490,7 +497,11 @@ func buildTelegramReportMessage(stats telegramReportStats) string {
 			fmt.Fprintf(&b, "%d. %s：%s\n", i+1, item.Name, formatTelegramBytes(item.Traffic))
 		}
 	}
-	b.WriteString("\n🧩 客户端分布\n")
+	if stats.HideCrawlers {
+		b.WriteString("\n🧩 客户端分布（已隐藏浏览器与疑似爬虫）\n")
+	} else {
+		b.WriteString("\n🧩 客户端分布\n")
+	}
 	if len(stats.TopUserAgents) == 0 {
 		b.WriteString("• 暂无客户端数据\n")
 	} else {

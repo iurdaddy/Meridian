@@ -225,6 +225,7 @@ function renderSystemUIForm(s) {
 function renderLogSettingsForm(s) {
   return `<section class="settings-panel"><header><h2>日志设置</h2></header>
     ${settingsCheck('setting-log-enabled', '开启日志记录与查询', s.log_enabled)}
+    ${settingsCheck('setting-report-hide-crawlers', 'Telegram 日报隐藏浏览器与疑似爬虫', s.report_hide_crawlers !== false, '仅影响客户端排名。请求总数、流量和原始日志保持不变。')}
     <span class="settings-label">日志写入模式</span><div class="settings-choice" id="log-level-choice"><button data-setting-choice="info" class="${s.log_level === 'info' ? 'active' : ''}">INFO（常规记录）</button><button data-setting-choice="error" class="${s.log_level === 'error' ? 'active' : ''}">ERROR（仅异常错误）</button></div>
   </section>
   <section class="settings-panel"><header><h2>日志保留</h2></header>
@@ -320,6 +321,7 @@ async function saveGlobalSettings() {
     s.schedule_timezone_offset = numericSetting('setting-schedule-timezone-offset', s.schedule_timezone_offset);
   } else {
     s.log_enabled = checkedSetting('setting-log-enabled', s.log_enabled);
+    s.report_hide_crawlers = checkedSetting('setting-report-hide-crawlers', s.report_hide_crawlers !== false);
     s.log_level = activeSettingChoice('log-level-choice', s.log_level);
     s.log_retention_days = numericSetting('setting-log-retention', s.log_retention_days);
     s.log_batch_size = numericSetting('setting-log-batch', s.log_batch_size);

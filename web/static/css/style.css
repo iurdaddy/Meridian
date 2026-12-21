@@ -4050,6 +4050,16 @@ body.is-site-dragging {
   .request-log-filter-select {
     width: 100%;
   }
+  .request-log-source-filter {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 60px minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+  }
+  .request-log-source-filter .request-log-filter-label {
+    margin: 0;
+  }
   .request-log-summary {
     grid-column: 1 / -1;
     width: 100%;

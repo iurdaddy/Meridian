@@ -1,5 +1,13 @@
 let requestLogCategoryFilter = 'all';
 let requestLogStatusFilter = 'all';
+const requestLogCrawlerKey = 'meridian.requestLogs.crawlers';
+function requestLogSavedCrawlerMode() {
+  try {
+    const mode = localStorage.getItem(requestLogCrawlerKey);
+    if (['all', 'hide', 'hide_browser'].includes(mode)) return mode;
+  } catch { /* Storage may be unavailable in a private tab. */ }
+  return 'hide_browser';
+}
 let requestLogSearchTimer = null;
 let requestLogRefreshTimer = null;
 let requestLogLoadGeneration = 0;
@@ -164,6 +172,22 @@ function renderRequestLogs() {
         </select>
       </div>
 
+      <div class="request-log-filter-row request-log-source-filter">
+        <label class="request-log-filter-label" for="request-log-crawlers">爬虫筛选</label>
+        <select class="form-select request-log-filter-select" id="request-log-crawlers">
+          <option value="hide_browser">隐藏浏览器与爬虫</option>
+          <option value="hide">仅隐藏疑似爬虫</option>
+          <option value="only_browser">只看浏览器与爬虫</option>
+          <option value="all">全部请求</option>
+        </select>
+      </div>
+
+      <div class="request-log-filter-row request-log-source-filter">
+        <label class="request-log-filter-label" for="request-log-exclude">手动排除</label>
+        <input type="search" id="request-log-exclude" class="form-input request-log-filter-select"
+          placeholder="IP 或 UA 关键词，逗号分隔" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="256">
+      </div>
+
       <div class="request-log-actions">
         <button type="button" class="request-log-action danger" id="request-cache-clear">
           <svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/><line x1="9" y1="10" x2="15" y2="16"/><line x1="15" y1="10" x2="9" y2="16"/></svg>
@@ -209,12 +233,28 @@ function renderRequestLogs() {
     requestLogStatusFilter = event.target.value;
     loadRequestLogs();
   };
+  const crawlerSelect = document.getElementById('request-log-crawlers');
+  const excludeInput = document.getElementById('request-log-exclude');
+  if (crawlerSelect) {
+    crawlerSelect.value = requestLogSavedCrawlerMode();
+    crawlerSelect.onchange = () => {
+      // Review-only mode is temporary. Do not reopen the page showing just bots.
+      if (crawlerSelect.value !== 'only_browser') {
+        try { localStorage.setItem(requestLogCrawlerKey, crawlerSelect.value); } catch { /* optional */ }
+      }
+      requestLogLoadGeneration++;
+      loadRequestLogs();
+    };
+  }
   document.getElementById('request-log-from').onchange = loadRequestLogs;
   document.getElementById('request-log-to').onchange = loadRequestLogs;
-  document.getElementById('request-log-search').oninput = () => {
+  const scheduleSearch = () => {
+    requestLogLoadGeneration++;
     if (requestLogSearchTimer) clearTimeout(requestLogSearchTimer);
     requestLogSearchTimer = setTimeout(loadRequestLogs, 300);
   };
+  document.getElementById('request-log-search').oninput = scheduleSearch;
+  if (excludeInput) excludeInput.oninput = scheduleSearch;
   document.getElementById('request-log-refresh').onclick = loadRequestLogs;
   document.getElementById('request-log-clear').onclick = clearRequestLogs;
   document.getElementById('request-cache-clear').onclick = clearAssetCache;
@@ -332,6 +372,8 @@ async function loadRequestLogs(options = {}) {
       ...range,
       category: requestLogCategoryFilter,
       status: requestLogStatusFilter,
+      crawlers: document.getElementById('request-log-crawlers')?.value || 'hide_browser',
+      exclude: document.getElementById('request-log-exclude')?.value.trim() || '',
       q: document.getElementById('request-log-search').value.trim(),
       limit: 500,
     });
@@ -350,6 +392,7 @@ async function loadRequestLogs(options = {}) {
     if (!body.querySelector('tr[data-log-id]')) {
       body.innerHTML = '<tr><td colspan="8" class="request-log-empty request-log-error">日志读取失败</td></tr>';
     }
+    document.getElementById('request-log-summary').textContent = '筛选失败，请检查条件后重试';
     Toast.error(error.message);
   } finally {
     requestLogLoading = false;

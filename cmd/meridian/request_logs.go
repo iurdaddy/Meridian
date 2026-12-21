@@ -83,6 +83,8 @@ type RequestLogFilter struct {
 	ToMS        int64
 	Category    string
 	StatusGroup string
+	Crawlers    string
+	Exclude     string
 	Query       string
 	Limit       int
 }
@@ -222,12 +224,14 @@ func (d *DB) ListRequestLogs(filter RequestLogFilter) ([]RequestLog, error) {
 	if filter.Limit < 1 || filter.Limit > 500 {
 		return nil, fmt.Errorf("request log limit must be between 1 and 500")
 	}
+	conditions, args, err := filter.crawlerConditions()
+	if err != nil {
+		return nil, err
+	}
 	if err := d.flushDynamicObservations(); err != nil {
 		return nil, err
 	}
 
-	conditions := make([]string, 0, 6)
-	args := make([]interface{}, 0, 12)
 	if filter.FromMS > 0 {
 		conditions = append(conditions, "recorded_at_ms>=?")
 		args = append(args, filter.FromMS)
@@ -640,6 +644,8 @@ func (a *App) handleRequestLogs(w http.ResponseWriter, r *http.Request) {
 			Category:    strings.ToLower(strings.TrimSpace(query.Get("category"))),
 			StatusGroup: strings.ToLower(strings.TrimSpace(query.Get("status"))),
 			Query:       query.Get("q"),
+			Crawlers:    strings.ToLower(strings.TrimSpace(query.Get("crawlers"))),
+			Exclude:     query.Get("exclude"),
 		}
 		for name, target := range map[string]*int64{"from_ms": &filter.FromMS, "to_ms": &filter.ToMS} {
 			if raw := strings.TrimSpace(query.Get(name)); raw != "" {
