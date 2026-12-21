@@ -1376,7 +1376,7 @@ tbody tr:hover {
   position: relative;
   display: grid;
   grid-template-columns: 1fr 32px;
-  grid-template-rows: 32px 1fr;
+  grid-template-rows: minmax(32px, auto) 1fr;
   gap: 18px 5px;
   padding: 20px;
 }
@@ -1401,6 +1401,22 @@ tbody tr:hover {
   align-self: center;
   color: var(--white-60);
   font-size: 12px;
+}
+.stat-title-wrap {
+  grid-row: 1;
+  grid-column: 1;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.stat-subtitle {
+  color: var(--white-60);
+  font-size: 11px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .stat-number {
   grid-row: 2;

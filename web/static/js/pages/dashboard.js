@@ -41,8 +41,10 @@ function renderDashboard() {
             <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
           </div>
         <div class="stat-number" id="s-traffic">0 B</div>
-  		<div class="stat-title" id="s-traffic-title">已用流量</div>
-        <div class="stat-title" id="s-traffic-quota" hidden></div>
+        <div class="stat-title-wrap">
+          <div class="stat-title" id="s-traffic-title">已用流量</div>
+          <div class="stat-subtitle" id="s-traffic-quota" hidden></div>
+        </div>
         </div>
         <div class="stat-card c-orange">
           <div class="stat-icon-wrap orange">
@@ -847,8 +849,8 @@ function updateDashboardLive(stats) {
     quotaEl.hidden = quota <= 0;
     if (quota > 0) {
       quotaEl.textContent = stats.global_quota_reached
-        ? '全局额度已用尽 · ' + formatBytes(used) + ' / ' + formatBytes(quota)
-        : '全局额度剩余 ' + formatBytes(Math.max(0, quota - used)) + ' / ' + formatBytes(quota);
+        ? '额度已用尽 · ' + formatBytes(used) + ' / ' + formatBytes(quota)
+        : '全局剩余 ' + formatBytes(Math.max(0, quota - used)) + ' / ' + formatBytes(quota);
       quotaEl.style.color = stats.global_quota_reached ? 'var(--red)' : '';
     }
   }
