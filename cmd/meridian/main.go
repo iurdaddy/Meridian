@@ -35,7 +35,7 @@ const (
 var startTime = time.Now()
 
 // appVersion is overridable at build time via -ldflags "-X main.appVersion=vX.Y.Z".
-var appVersion = "v1.14.2-custom.c5604c6.5"
+var appVersion = "v1.14.2-custom.c5604c6.6"
 
 func main() {
 	if handled, err := runCommandLine(os.Args[1:], os.Stdin, os.Stdout); handled {
@@ -137,6 +137,13 @@ func main() {
 	panelHost := panelSettings.PanelDomain
 	routeDomain := panelSettings.RouteDomain
 	panelCertificates := newPanelCertificateManager(dbPath, nil)
+	panelCertificates.extraDomains = func() []string {
+		settings := db.currentSystemSettings()
+		if !settings.PathIngressCert || settings.PathIngressHosts == "" {
+			return nil
+		}
+		return strings.Split(settings.PathIngressHosts, ",")
+	}
 	if err := reloadExternalPanelCertificate(db, panelCertificates); err != nil {
 		log.Printf("external certificate reload: %v", err)
 	}

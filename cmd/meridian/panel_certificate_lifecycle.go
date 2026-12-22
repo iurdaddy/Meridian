@@ -169,7 +169,7 @@ func (m *panelCertificateManager) testCertificate(ctx context.Context, email, to
 	dir := filepath.Join(m.accountDir, "acme-test")
 	testManager := &panelCertificateManager{
 		certFile: filepath.Join(dir, "fullchain.pem"), keyFile: filepath.Join(dir, "privkey.pem"),
-		accountDir: dir, httpClient: m.httpClient, issuer: m.issuer,
+		accountDir: dir, httpClient: m.httpClient, issuer: m.issuer, extraDomains: m.extraDomains,
 	}
 	m.mu.Lock()
 	m.issuing = true

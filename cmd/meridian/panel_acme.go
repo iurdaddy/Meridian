@@ -97,6 +97,7 @@ type panelCertificateManager struct {
 	currentCertificate *tls.Certificate
 	runtimeSettings    *PanelSettings
 	issuer             func(context.Context, string, string, string, string, bool) (*issuedPanelCertificate, error)
+	extraDomains       func() []string // optional bound ingress domains to include in the certificate
 	trustRoots         *x509.CertPool // nil uses system roots; injectable for isolated CA tests.
 }
 
@@ -359,10 +360,22 @@ func validatePanelCertificateRequest(email, token string) error {
 	return nil
 }
 
-func panelACMECertificateDomains(settings PanelSettings) []string {
+func panelACMECertificateDomains(settings PanelSettings, extra ...string) []string {
 	domains := []string{"*." + settings.RouteDomain}
 	if settings.PanelDomain == settings.RouteDomain {
 		domains = append(domains, settings.PanelDomain)
+	}
+	seen := make(map[string]bool, len(domains))
+	for _, domain := range domains {
+		seen[domain] = true
+	}
+	for _, domain := range extra {
+		domain = strings.ToLower(strings.TrimSpace(domain))
+		if domain == "" || seen[domain] {
+			continue
+		}
+		seen[domain] = true
+		domains = append(domains, domain)
 	}
 	return domains
 }
@@ -410,7 +423,11 @@ func (m *panelCertificateManager) issueCloudflare(ctx context.Context, email, to
 		return nil, fmt.Errorf("register ACME account: %w", err)
 	}
 
-	domains := panelACMECertificateDomains(settings)
+	var extra []string
+	if m.extraDomains != nil {
+		extra = m.extraDomains()
+	}
+	domains := panelACMECertificateDomains(settings, extra...)
 	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(domains...))
 	if err != nil {
 		return nil, fmt.Errorf("create ACME order: %w", err)
@@ -674,7 +691,10 @@ func fulfillCloudflareDNSAuthorization(ctx context.Context, acmeClient *acme.Cli
 	if err != nil {
 		return fmt.Errorf("prepare DNS-01 challenge: %w", err)
 	}
-	zoneName, err := publicsuffix.EffectiveTLDPlusOne(routeDomain)
+	zoneName, err := publicsuffix.EffectiveTLDPlusOne(strings.TrimPrefix(authorization.Identifier.Value, "*."))
+	if err != nil {
+		zoneName, err = publicsuffix.EffectiveTLDPlusOne(routeDomain)
+	}
 	if err != nil {
 		return fmt.Errorf("resolve DNS zone: %w", err)
 	}

@@ -166,3 +166,17 @@ func TestPathIngressHostConflictsRejected(t *testing.T) {
 		t.Fatalf("site conflict status=%d body=%s", created.Code, created.Body.String())
 	}
 }
+
+func TestPanelCertificateDomainsIncludeBoundIngressHosts(t *testing.T) {
+	settings := PanelSettings{PanelDomain: "panel.example.com", RouteDomain: "example.com"}
+	domains := panelACMECertificateDomains(settings, "emby.other.net", "emby.other.net", "*.example.com", "")
+	want := []string{"*.example.com", "emby.other.net"}
+	if len(domains) != len(want) {
+		t.Fatalf("domains = %v, want %v", domains, want)
+	}
+	for i := range want {
+		if domains[i] != want[i] {
+			t.Fatalf("domains = %v, want %v", domains, want)
+		}
+	}
+}
