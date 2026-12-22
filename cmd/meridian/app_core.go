@@ -144,10 +144,16 @@ func (a *App) publicHostRouter(panel http.Handler) http.Handler {
 			return
 		}
 		if host != "" && a.db != nil && pathIngressHostMatches(a.db.currentSystemSettings().PathIngressHosts, host) {
-			// Native suffix domain: path sites only. The panel, its APIs and
-			// assets are never served here, and an unknown suffix gets a plain
-			// notice that does not reveal the panel behind it.
+			// Native suffix domain: path sites first. With PathIngressPanel
+			// enabled the panel is also served here (root and unknown suffixes
+			// fall through to it, like the panel domain); otherwise the panel,
+			// its APIs and assets are never served here and an unknown suffix
+			// gets a plain notice that does not reveal the panel behind it.
 			if a.servePathRoute(w, r) {
+				return
+			}
+			if a.db.currentSystemSettings().PathIngressPanel {
+				panel.ServeHTTP(w, r)
 				return
 			}
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")

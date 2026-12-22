@@ -232,9 +232,10 @@ function renderSystemUIForm(s) {
 function renderDomainBindingForm(s) {
   return `<section class="settings-panel"><header><h2>多域名绑定</h2></header>
     <p class="settings-panel-help">把额外的入口域名绑到本面板，让所有路径前缀站点也能通过这些域名加后缀访问。典型用途是 Cloudflare 优选域名：面板域名走普通解析，优选域名走优选线路，同一个后缀站点两个域名都能进，例如面板域名/msky 和优选域名/msky 指向同一个站。也可以绑多个入口域名（不同线路、不同地区），共用同一套后缀站点，不用逐站重复添加。</p>
-    <p class="settings-panel-help">绑定的域名只按路径后缀分发，不显示面板，面板接口和页面在这些域名下都打不开；根路径和不存在的后缀只返回一句纯文本提示，不会暴露面板。使用前域名需先解析或反向代理到本面板端口（优选域名按你现有的优选方式回源即可），且不能与面板域名或站点域名重复。保存后立即生效，不用重启；留空关闭。</p>
+    <p class="settings-panel-help">默认绑定的域名只按路径后缀分发，不显示面板，根路径和不存在的后缀只返回一句纯文本提示。打开下面的「同时开放后台面板」后，带后缀仍然进对应的 Emby 站，根路径和不存在的后缀则进入后台面板登录页，和面板域名一样。使用前域名需先解析或反向代理到本面板端口（优选域名按你现有的优选方式回源即可），且不能与面板域名或站点域名重复。保存后立即生效，不用重启；留空关闭。</p>
     <div class="settings-grid settings-system-fields">
     ${settingsText('setting-path-ingress-hosts', '绑定的入口域名', s.path_ingress_hosts || '', '例如 emby.example.com', '多个域名用逗号分隔。')}
+    ${settingsCheck('setting-path-ingress-panel', '同时开放后台面板', !!s.path_ingress_panel, '打开后优选域名根路径可进入后台面板登录页；带后缀仍进对应的 Emby 站。关闭则优选域名下完全看不到面板。')}
     </div>
   </section>${settingsSaveBar()}`;
   return `<section class="settings-panel"><header><h2>日志设置</h2></header>
@@ -336,6 +337,7 @@ async function saveGlobalSettings() {
   } else if (globalSettingsSection === 'domains') {
     const pathHostsInput = document.getElementById('setting-path-ingress-hosts');
     if (pathHostsInput) s.path_ingress_hosts = pathHostsInput.value.trim();
+    s.path_ingress_panel = checkedSetting('setting-path-ingress-panel', !!s.path_ingress_panel);
   } else {
     s.log_enabled = checkedSetting('setting-log-enabled', s.log_enabled);
     s.report_hide_crawlers = checkedSetting('setting-report-hide-crawlers', s.report_hide_crawlers !== false);

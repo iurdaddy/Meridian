@@ -98,6 +98,22 @@ func TestPathIngressHostRoutesSuffixAndHidesPanel(t *testing.T) {
 	if rec := serve("https://panel.example.com/msky/emby/System/Info/Public"); rec.Code != http.StatusOK {
 		t.Fatalf("panel-domain suffix status=%d body=%q", rec.Code, rec.Body.String())
 	}
+	// With the panel toggle on, root and unknown suffixes fall through to
+	// the panel while known suffixes still reach their site.
+	settings = app.db.currentSystemSettings()
+	settings.PathIngressPanel = true
+	if err := app.db.saveSystemSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if rec := serve("https://emby.example.com/"); rec.Body.String() != "panel" {
+		t.Fatalf("ingress root with panel on body=%q", rec.Body.String())
+	}
+	if rec := serve("https://emby.example.com/nope/"); rec.Body.String() != "panel" {
+		t.Fatalf("unknown suffix with panel on body=%q", rec.Body.String())
+	}
+	if rec := serve("https://emby.example.com/msky/emby/System/Info/Public"); rec.Code != http.StatusOK || rec.Body.String() != "upstream:/emby/System/Info/Public" {
+		t.Fatalf("suffix route with panel on status=%d body=%q", rec.Code, rec.Body.String())
+	}
 	// Unrelated hosts stay rejected.
 	if rec := serve("https://other.example.com/msky/"); rec.Code != http.StatusMisdirectedRequest {
 		t.Fatalf("unknown host status=%d", rec.Code)
