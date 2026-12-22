@@ -242,6 +242,9 @@ function renderDomainBindingForm(s) {
     ${settingsCheck('setting-path-ingress-cert', '申请证书时包含绑定域名', !!s.path_ingress_cert, '打开后 TLS 设置申请/续期证书时会把上面绑定的域名一起申请。绑定域名的 DNS 不在同一个 Cloudflare 账号时不要打开，否则申请会失败。')}
     </div>
   </section>${settingsSaveBar()}`;
+}
+
+function renderLogSettingsForm(s) {
   return `<section class="settings-panel"><header><h2>日志设置</h2></header>
     ${settingsCheck('setting-log-enabled', '开启日志记录与查询', s.log_enabled)}
     ${settingsCheck('setting-report-hide-crawlers', 'Telegram 日报隐藏浏览器与疑似爬虫', s.report_hide_crawlers !== false, '仅影响客户端排名。请求总数、流量和原始日志保持不变。')}
