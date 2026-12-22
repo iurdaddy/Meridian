@@ -23,7 +23,7 @@ async function loadAppliedSystemSettings() {
 function globalSettingsNav(active) {
   const button = (id, label) => `<button type="button" class="settings-nav-item ${active === id ? 'active' : ''}" data-settings-section="${id}">${label}</button>`;
   return `<aside class="settings-section-nav">
-    ${button('system-ui', '系统设置')}${button('logs', '日志设置')}${button('updates', '版本更新')}
+    ${button('system-ui', '系统设置')}${button('domains', '多域名绑定')}${button('logs', '日志设置')}${button('updates', '版本更新')}
     <a href="#settings-tls" class="settings-nav-item ${active === 'tls' ? 'active' : ''}">TLS 设置</a>
     <a href="#telegram-report" class="settings-nav-item ${active === 'telegram' ? 'active' : ''}">Telegram Bot</a>
     <a href="#backup-restore" class="settings-nav-item ${active === 'backup' ? 'active' : ''}">备份与恢复</a>
@@ -204,7 +204,9 @@ function paintGlobalSettings(page = document.getElementById('page-global-setting
   if (!content) return;
   content.innerHTML = globalSettingsSection === 'updates' ? renderUpdateSettings() : globalSettingsSection === 'logs'
     ? renderLogSettingsForm(globalSettingsCache)
-    : renderSystemUIForm(globalSettingsCache);
+    : globalSettingsSection === 'domains'
+      ? renderDomainBindingForm(globalSettingsCache)
+      : renderSystemUIForm(globalSettingsCache);
   bindUpdateSettings(page);
   const saveButton = page.querySelector('#settings-save');
   if (saveButton) saveButton.onclick = saveGlobalSettings;
@@ -224,15 +226,17 @@ function renderSystemUIForm(s) {
     ${trafficResetDaySelect(s.traffic_reset_day == null ? 1 : s.traffic_reset_day)}
     ${timezoneSelect(s.schedule_timezone, s.schedule_timezone_offset)}
     </div>
-  </section>
-  <section class="settings-panel"><header><h2>路径站点域名</h2></header>
-    <div class="settings-grid settings-system-fields">
-    ${settingsText('setting-path-ingress-hosts', '后缀入口域名', s.path_ingress_hosts || '', '例如 emby.example.com', '多个域名用逗号分隔。填在这里的域名只按路径后缀分发到路径站点（域名/后缀），不显示面板；未知后缀返回纯文本提示。域名需先解析或反向代理到本面板端口，且不能与面板域名或站点域名重复。留空关闭。')}
-    </div>
   </section>${settingsSaveBar()}`;
 }
 
-function renderLogSettingsForm(s) {
+function renderDomainBindingForm(s) {
+  return `<section class="settings-panel"><header><h2>多域名绑定</h2></header>
+    <p class="settings-panel-help">把额外的入口域名绑到本面板，让所有路径前缀站点也能通过这些域名加后缀访问。典型用途是 Cloudflare 优选域名：面板域名走普通解析，优选域名走优选线路，同一个后缀站点两个域名都能进，例如面板域名/msky 和优选域名/msky 指向同一个站。也可以绑多个入口域名（不同线路、不同地区），共用同一套后缀站点，不用逐站重复添加。</p>
+    <p class="settings-panel-help">绑定的域名只按路径后缀分发，不显示面板，面板接口和页面在这些域名下都打不开；根路径和不存在的后缀只返回一句纯文本提示，不会暴露面板。使用前域名需先解析或反向代理到本面板端口（优选域名按你现有的优选方式回源即可），且不能与面板域名或站点域名重复。保存后立即生效，不用重启；留空关闭。</p>
+    <div class="settings-grid settings-system-fields">
+    ${settingsText('setting-path-ingress-hosts', '绑定的入口域名', s.path_ingress_hosts || '', '例如 emby.example.com', '多个域名用逗号分隔。')}
+    </div>
+  </section>${settingsSaveBar()}`;
   return `<section class="settings-panel"><header><h2>日志设置</h2></header>
     ${settingsCheck('setting-log-enabled', '开启日志记录与查询', s.log_enabled)}
     ${settingsCheck('setting-report-hide-crawlers', 'Telegram 日报隐藏浏览器与疑似爬虫', s.report_hide_crawlers !== false, '仅影响客户端排名。请求总数、流量和原始日志保持不变。')}
@@ -329,6 +333,7 @@ async function saveGlobalSettings() {
     const timezoneInput = document.getElementById('setting-schedule-timezone');
     s.schedule_timezone = timezoneInput ? timezoneInput.value : (s.schedule_timezone || 'Asia/Shanghai');
     s.schedule_timezone_offset = numericSetting('setting-schedule-timezone-offset', s.schedule_timezone_offset);
+  } else if (globalSettingsSection === 'domains') {
     const pathHostsInput = document.getElementById('setting-path-ingress-hosts');
     if (pathHostsInput) s.path_ingress_hosts = pathHostsInput.value.trim();
   } else {
