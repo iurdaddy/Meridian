@@ -236,9 +236,6 @@ function renderDomainBindingForm(s) {
     - 绑定的域名只能按「域名/后缀」访问，如 example.com/msky，不能整站给某一个 Emby 站<br>
     - 域名要先解析或反代到本面板端口，且不能和后台面板域名、Emby 站点域名重复<br>
     - 保存后立即生效，留空就是关闭</p>
-    <p class="settings-panel-help">两个开关：<br>
-    - 同时开放后台面板：打开后，优选域名根路径进后台登录页，带后缀仍进对应的 Emby 站；关闭则优选域名下看不到面板<br>
-    - 申请证书时包含绑定域名：面板证书默认只包含泛域名（如 *.example.com），不包含绑定域名。优选域名有 Cloudflare 边缘证书时不用管；只有绑定域名直连面板端口、且它的 DNS 也在同一个 Cloudflare 账号时才需要打开，否则证书申请会失败</p>
     <div class="settings-grid settings-system-fields">
     ${settingsText('setting-path-ingress-hosts', '绑定的入口域名', s.path_ingress_hosts || '', '例如 emby.example.com', '多个域名用逗号分隔。')}
     ${settingsCheck('setting-path-ingress-panel', '同时开放后台面板', !!s.path_ingress_panel, '打开后优选域名根路径可进入后台面板登录页；带后缀仍进对应的 Emby 站。关闭则优选域名下完全看不到面板。')}
