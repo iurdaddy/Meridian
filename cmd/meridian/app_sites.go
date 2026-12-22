@@ -207,6 +207,10 @@ func (a *App) handleSites(w http.ResponseWriter, r *http.Request) {
 			a.jsonErr(w, http.StatusBadRequest, "public_host must differ from PANEL_DOMAIN")
 			return
 		}
+		if publicHost != "" && a.db != nil && pathIngressHostMatches(a.db.currentSystemSettings().PathIngressHosts, publicHost) {
+			a.jsonErr(w, http.StatusBadRequest, "public_host must differ from path ingress hosts")
+			return
+		}
 		req.PublicHost = publicHost
 		req.PathPrefix, err = normalizePathPrefix(req.PathPrefix)
 		if err != nil {
@@ -715,6 +719,10 @@ func (a *App) handleSiteByID(w http.ResponseWriter, r *http.Request) {
 		}
 		if publicHost != "" && publicHost == a.panelHost {
 			a.jsonErr(w, http.StatusBadRequest, "public_host must differ from PANEL_DOMAIN")
+			return
+		}
+		if publicHost != "" && a.db != nil && pathIngressHostMatches(a.db.currentSystemSettings().PathIngressHosts, publicHost) {
+			a.jsonErr(w, http.StatusBadRequest, "public_host must differ from path ingress hosts")
 			return
 		}
 		ingressMode := oldSite.IngressMode

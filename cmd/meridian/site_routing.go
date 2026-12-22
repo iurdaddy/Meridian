@@ -157,6 +157,45 @@ func normalizePublicHost(value string) (string, error) {
 	return value, nil
 }
 
+// normalizePathIngressHosts validates the comma/space separated list of
+// extra domains that serve path-ingress sites natively (for example an
+// optimized entry domain such as emby.example.com). Requests on those hosts
+// route by path suffix only; the panel is never served there.
+func normalizePathIngressHosts(value string) (string, error) {
+	fields := strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	})
+	if len(fields) > 16 {
+		return "", fmt.Errorf("path_ingress_hosts must contain at most 16 domains")
+	}
+	seen := make(map[string]struct{}, len(fields))
+	hosts := make([]string, 0, len(fields))
+	for _, field := range fields {
+		host, err := normalizePublicHost(field)
+		if err != nil || host == "" {
+			return "", fmt.Errorf("path_ingress_hosts contains an invalid domain %q", field)
+		}
+		if _, dup := seen[host]; dup {
+			continue
+		}
+		seen[host] = struct{}{}
+		hosts = append(hosts, host)
+	}
+	return strings.Join(hosts, ","), nil
+}
+
+func pathIngressHostMatches(hosts, host string) bool {
+	if hosts == "" || host == "" {
+		return false
+	}
+	for _, candidate := range strings.Split(hosts, ",") {
+		if candidate == host {
+			return true
+		}
+	}
+	return false
+}
+
 // normalizeRoutePrefix validates the single DNS label used by the optional
 // domain-prefix ingress. The full public_host remains the persisted routing
 // key so existing databases and Host routing stay compatible.

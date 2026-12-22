@@ -137,33 +137,57 @@ func (a *App) publicHostRouter(panel http.Handler) http.Handler {
 			}
 		}
 		if a.panelHost == "" || host == a.panelHost || isLoopbackHealthProbe(r) {
-			if handler, prefix, configured := a.pm.PathRoute(r.URL.Path); configured {
-				if handler == nil {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusServiceUnavailable)
-					_, _ = w.Write([]byte(`{"error":"site unavailable"}`))
-					return
-				}
-				if r.URL.Path == prefix && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
-					target := prefix + "/"
-					if r.URL.RawQuery != "" {
-						target += "?" + r.URL.RawQuery
-					}
-					http.Redirect(w, r, target, http.StatusPermanentRedirect) // #nosec G710 -- target is constructed solely from the matched local ingress prefix and original query.
-					return
-				}
-				r = r.Clone(context.WithValue(r.Context(), pathIngressContextKey{}, prefix))
-				normalizeEmbeddedIngressRequestPath(r.URL, prefix)
-				stripIngressPathPrefix(r.URL, prefix)
-				normalizeStrippedIngressRequestPath(r.URL, prefix)
-				handler.ServeHTTP(w, r)
+			if a.servePathRoute(w, r) {
 				return
 			}
 			panel.ServeHTTP(w, r)
+			return
+		}
+		if host != "" && a.db != nil && pathIngressHostMatches(a.db.currentSystemSettings().PathIngressHosts, host) {
+			// Native suffix domain: path sites only. The panel, its APIs and
+			// assets are never served here, and an unknown suffix gets a plain
+			// notice that does not reveal the panel behind it.
+			if a.servePathRoute(w, r) {
+				return
+			}
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("该后缀未添加路径站点；根路径请带后缀访问\n"))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusMisdirectedRequest)
 		_, _ = w.Write([]byte(`{"error":"unrecognized host"}`))
 	})
+}
+
+// servePathRoute dispatches a request to a path-ingress site when its first
+// path segment matches a configured suffix. It reports whether the request
+// was handled.
+func (a *App) servePathRoute(w http.ResponseWriter, r *http.Request) bool {
+	handler, prefix, configured := a.pm.PathRoute(r.URL.Path)
+	if !configured {
+		return false
+	}
+	if handler == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":"site unavailable"}`))
+		return true
+	}
+	if r.URL.Path == prefix && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		target := prefix + "/"
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusPermanentRedirect) // #nosec G710 -- target is constructed solely from the matched local ingress prefix and original query.
+		return true
+	}
+	r = r.Clone(context.WithValue(r.Context(), pathIngressContextKey{}, prefix))
+	normalizeEmbeddedIngressRequestPath(r.URL, prefix)
+	stripIngressPathPrefix(r.URL, prefix)
+	normalizeStrippedIngressRequestPath(r.URL, prefix)
+	handler.ServeHTTP(w, r)
+	return true
 }

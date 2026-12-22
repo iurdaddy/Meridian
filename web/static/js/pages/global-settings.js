@@ -123,6 +123,11 @@ function settingsNumber(id, label, value, min, max, unit, help) {
   return `<label class="settings-field"><span>${label}</span><div><input class="form-input" id="${id}" type="number" min="${min}" max="${max}" step="1" inputmode="numeric" required value="${value}"><em>${unit}</em></div>${help ? `<small>${help}</small>` : ''}</label>`;
 }
 
+function settingsText(id, label, value, placeholder, help) {
+  const safe = String(value || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return `<label class="settings-field"><span>${label}</span><div><input class="form-input" id="${id}" type="text" autocomplete="off" spellcheck="false" placeholder="${placeholder}" value="${safe}"></div>${help ? `<small>${help}</small>` : ''}</label>`;
+}
+
 function trafficResetDaySelect(value) {
   const selected = Number(value);
   const options = ['<option value="0">不重置（累计流量）</option>'];
@@ -218,6 +223,11 @@ function renderSystemUIForm(s) {
     ${settingsNumber('setting-global-traffic-quota', '全局流量额度', (Number(s.global_traffic_quota) || 0) / 1073741824, 0, 8388607, 'GB', '0 为不限。所有站点共享当前计费周期的额度，达到后拒绝新请求并限制正在传输的数据。建议预留 VPS 其他流量和协议开销。')}
     ${trafficResetDaySelect(s.traffic_reset_day == null ? 1 : s.traffic_reset_day)}
     ${timezoneSelect(s.schedule_timezone, s.schedule_timezone_offset)}
+    </div>
+  </section>
+  <section class="settings-panel"><header><h2>路径站点域名</h2></header>
+    <div class="settings-grid settings-system-fields">
+    ${settingsText('setting-path-ingress-hosts', '后缀入口域名', s.path_ingress_hosts || '', '例如 emby.example.com', '多个域名用逗号分隔。填在这里的域名只按路径后缀分发到路径站点（域名/后缀），不显示面板；未知后缀返回纯文本提示。域名需先解析或反向代理到本面板端口，且不能与面板域名或站点域名重复。留空关闭。')}
     </div>
   </section>${settingsSaveBar()}`;
 }
@@ -319,6 +329,8 @@ async function saveGlobalSettings() {
     const timezoneInput = document.getElementById('setting-schedule-timezone');
     s.schedule_timezone = timezoneInput ? timezoneInput.value : (s.schedule_timezone || 'Asia/Shanghai');
     s.schedule_timezone_offset = numericSetting('setting-schedule-timezone-offset', s.schedule_timezone_offset);
+    const pathHostsInput = document.getElementById('setting-path-ingress-hosts');
+    if (pathHostsInput) s.path_ingress_hosts = pathHostsInput.value.trim();
   } else {
     s.log_enabled = checkedSetting('setting-log-enabled', s.log_enabled);
     s.report_hide_crawlers = checkedSetting('setting-report-hide-crawlers', s.report_hide_crawlers !== false);
