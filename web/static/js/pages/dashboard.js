@@ -81,7 +81,7 @@ function renderDashboard() {
         <div class="dashboard-trend-custom-error" id="dashboard-trend-custom-error" role="alert" aria-live="polite" hidden></div>
       </div>
       <div class="dashboard-trend-grid">
-        <section class="dashboard-trend-card" data-dashboard-chart="speed"><div class="glass-card-header"><div><div class="glass-card-title">速度</div><span class="dashboard-trend-unit">时间范围峰值</span></div><strong class="dashboard-trend-summary" id="dashboard-speed-summary">—</strong></div><div class="dashboard-trend-wrap"><canvas id="dashboardSpeedTrend" aria-label="速度趋势图"></canvas><div class="dashboard-chart-tooltip" hidden></div></div><div class="dashboard-trend-legend"><span><i class="download"></i>下载</span><span><i class="upload"></i>上传</span></div></section>
+        <section class="dashboard-trend-card" data-dashboard-chart="speed"><div class="glass-card-header"><div><div class="glass-card-title">速度</div><span class="dashboard-trend-unit" id="dashboard-speed-unit">当前速度</span></div><strong class="dashboard-trend-summary" id="dashboard-speed-summary">—</strong></div><div class="dashboard-trend-wrap"><canvas id="dashboardSpeedTrend" aria-label="速度趋势图"></canvas><div class="dashboard-chart-tooltip" hidden></div></div><div class="dashboard-trend-legend"><span><i class="download"></i>下载</span><span><i class="upload"></i>上传</span></div></section>
         <section class="dashboard-trend-card" data-dashboard-chart="requests"><div class="glass-card-header"><div><div class="glass-card-title">请求</div><span class="dashboard-trend-unit">时间范围总数</span></div><strong class="dashboard-trend-summary" id="dashboard-requests-summary">—</strong></div><div class="dashboard-trend-wrap"><canvas id="dashboardRequestsTrend" aria-label="请求趋势图"></canvas><div class="dashboard-chart-tooltip" hidden></div></div><div class="dashboard-trend-legend"><span><i class="requests"></i>请求次数</span></div></section>
         <section class="dashboard-trend-card" data-dashboard-chart="traffic"><div class="glass-card-header"><div><div class="glass-card-title">流量</div><span class="dashboard-trend-unit" id="dashboard-traffic-unit">计费流量总数</span></div><strong class="dashboard-trend-summary" id="dashboard-traffic-summary">—</strong></div><div class="dashboard-trend-wrap"><canvas id="dashboardTrafficTrend" aria-label="流量趋势图"></canvas><div class="dashboard-chart-tooltip" hidden></div></div><div class="dashboard-trend-legend"><span><i class="traffic"></i>计费流量</span></div></section>
       </div>
@@ -315,8 +315,16 @@ function dashboardTrendPoints() {
 
 function dashboardTrendSummary(data) {
   const points = dashboardTrendPoints();
-  const downloadPeak = points.reduce((max, point) => Math.max(max, dashboardSafeNonNegative(point.download_bps)), 0);
-  const uploadPeak = points.reduce((max, point) => Math.max(max, dashboardSafeNonNegative(point.upload_bps)), 0);
+  const realtime = dashboardTrendState.range === 'realtime';
+  const latest = points.length ? points[points.length - 1] : null;
+  const downloadPeak = realtime && latest
+    ? dashboardSafeNonNegative(latest.download_bps)
+    : points.reduce((max, point) => Math.max(max, dashboardSafeNonNegative(point.download_bps)), 0);
+  const uploadPeak = realtime && latest
+    ? dashboardSafeNonNegative(latest.upload_bps)
+    : points.reduce((max, point) => Math.max(max, dashboardSafeNonNegative(point.upload_bps)), 0);
+  const speedUnit = document.getElementById('dashboard-speed-unit');
+  if (speedUnit) speedUnit.textContent = realtime ? '当前速度' : '时间范围峰值';
   const requests = points.reduce((sum, point) => sum + dashboardSafeNonNegative(point.requests), 0);
   const traffic = points.reduce((sum, point) => sum + dashboardSafeNonNegative(point.traffic_bytes), 0);
   const speed = document.getElementById('dashboard-speed-summary');

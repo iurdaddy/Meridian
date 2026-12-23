@@ -57,8 +57,8 @@ async function renderTLSSettings() {
       <section class="settings-panel">
         <header><h2>${status.external_proxy ? '当前证书由外部代理管理' : '配置原生 HTTPS 证书'}</h2></header>
         <p class="settings-panel-help">${status.external_proxy
-          ? '当前 HTTPS 由 Nginx、Caddy 或其他网关提供，证书需在该代理中管理。只添加路径前缀（例如 /cinema/）可直接复用现有地址和证书，无需申请泛域名证书。使用域名前缀时，代理还需配置对应的泛域名证书、DNS 和转发规则。'
-          : '路径前缀复用现有面板证书，无需额外申请。只有使用不同子域名的域名前缀入口，才需要覆盖这些域名的证书。'}</p>
+          ? '当前 HTTPS 由 Nginx、Caddy 或其他网关提供，证书需在该代理中管理。只添加路径后缀（例如 /cinema/）可直接复用现有地址和证书，无需申请泛域名证书。使用域名前缀时，代理还需配置对应的泛域名证书、DNS 和转发规则。'
+          : '路径后缀复用现有面板证书，无需额外申请。只有使用不同子域名的域名前缀入口，才需要覆盖这些域名的证书。'}</p>
         <div ${status.external_proxy ? 'hidden' : ''}>
         <label class="settings-field"><span>证书来源</span><select class="form-select" id="p-cert-source"><option value="acme">自动申请（Cloudflare DNS）</option><option value="path">服务器文件路径</option><option value="upload">上传证书与私钥</option></select></label>
         <div id="p-source-acme" class="tls-source-fields">
@@ -219,7 +219,7 @@ function renderPanelCertificateStatus(status) {
   if (!status || status.available === false) {
     return '<div class="form-help" style="color:var(--orange)">TLS 数据目录不可用，请检查存储配置。</div>';
   }
-  if (status.external_proxy) return '<div class="form-help">此页只管理 Meridian 原生监听证书；当前入口的证书有效期与信任状态请在外部代理中查看。路径前缀无需额外证书。</div>';
+  if (status.external_proxy) return '<div class="form-help">此页只管理 Meridian 原生监听证书；当前入口的证书有效期与信任状态请在外部代理中查看。路径后缀无需额外证书。</div>';
   const row = (label, value, state = '') => `<div class="diag-row"><span class="diag-key">${esc(label)}</span><span class="diag-val ${state}">${esc(value)}</span></div>`;
   const active = status.active_certificate;
   const renewal = status.renewal || {};

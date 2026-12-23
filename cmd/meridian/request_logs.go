@@ -498,6 +498,21 @@ func newRequestLogEvent(site Site, r *http.Request, trustedProxies []*net.IPNet,
 		}
 		if ip := net.ParseIP(requestClientKey(r, trustedProxies)); ip != nil {
 			clientIP = ip.String()
+			if ip.To4() == nil {
+				// Prefer an IPv4 address for display when the forwarding
+				// headers carry one alongside the IPv6 client address.
+				for _, name := range []string{"CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP"} {
+					for _, part := range strings.Split(r.Header.Get(name), ",") {
+						if candidate := net.ParseIP(strings.TrimSpace(part)); candidate != nil && candidate.To4() != nil {
+							clientIP = candidate.String()
+							break
+						}
+					}
+					if net.ParseIP(clientIP).To4() != nil {
+						break
+					}
+				}
+			}
 		}
 	}
 	if method == "" {

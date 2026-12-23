@@ -1268,15 +1268,19 @@ function buildIngressPayload(mode, port, publicHost, routePrefix, routeDomain, p
 	const state = ingressFormState(mode);
 	const parsedPort = parseBoundedInteger(port, 1, 65535);
 	const prefix = String(routePrefix || '').trim().toLowerCase();
-	const generatedHost = state.showPublicHost && prefix && routeDomain
+	// A value containing a dot is a full custom domain (e.g. an optimized
+	// domain outside the panel route domain); keep it as-is instead of
+	// appending the route domain and overwriting the site's host.
+	const isFullHost = prefix.includes('.');
+	const generatedHost = state.showPublicHost && prefix && routeDomain && !isFullHost
 		? `${prefix}.${String(routeDomain).trim().toLowerCase()}`
-		: String(publicHost || '').trim();
+		: (isFullHost ? prefix : String(publicHost || '').trim());
 	return {
 		ingress_mode: state.mode,
 		listen_port: Number.isInteger(parsedPort) ? parsedPort : 0,
 		public_host: state.showPublicHost ? generatedHost : '',
 		path_prefix: state.showPathPrefix ? String(pathPrefix || '').trim() : '',
-		...(state.showPublicHost && prefix ? { route_prefix: prefix } : {}),
+		...(state.showPublicHost && prefix && !isFullHost ? { route_prefix: prefix } : {}),
 	};
 }
 
@@ -1367,9 +1371,10 @@ function routePrefixForSite(site, routeDomain) {
 	if (!site || normalizedIngressMode(site) !== 'host') return '';
 	const host = String(site.public_host || '').trim().toLowerCase();
 	const domain = String(routeDomain || '').trim().toLowerCase();
-	if (!host || !domain || !host.endsWith(`.${domain}`)) return '';
+	if (!host) return '';
+	if (!domain || !host.endsWith(`.${domain}`)) return host;
 	const prefix = host.slice(0, -(domain.length + 1));
-	return prefix.includes('.') ? '' : prefix;
+	return prefix.includes('.') ? host : prefix;
 }
 
 function normalizedTargetAuthority(value) {
@@ -1422,7 +1427,7 @@ async function showSiteModal(site) {
 	let dynamicRules = [...dynamicPolicy.dynamic_domain_rules];
 	let modalAccounts = Array.isArray(existingAccounts) ? existingAccounts.map(account => ({ ...account })) : [];
 	let nextDraftAccountID = -1;
-  const primaryTarget = splitUpstreamTargetAddress(isEdit ? site.target_url : '', 'http');
+  const primaryTarget = splitUpstreamTargetAddress(isEdit ? site.target_url : '', 'https');
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-body').innerHTML = `
     <div class="site-modal-tabs" id="site-modal-tabs" role="tablist">
@@ -1447,7 +1452,7 @@ async function showSiteModal(site) {
 	  <select class="form-select modal-select" id="m-ingress-mode" required>
 		${isEdit && normalizedIngressMode(site) === 'unset' ? '<option value="unset" disabled>未配置（请选择）</option>' : ''}
 		<option value="host" ${canUseHostIngress ? '' : 'disabled'}>域名前缀${canUseHostIngress ? '' : '（需配置 HTTPS 入口和节点基础域名）'}</option>
-		<option value="path">路径前缀（复用现有地址和证书）</option>
+		<option value="path">路径后缀（复用现有地址和证书）</option>
 		<option value="port">独立端口</option>
 	  </select>
 	  <div class="form-help" id="m-ingress-warning"></div>
@@ -1460,12 +1465,12 @@ async function showSiteModal(site) {
 	</div>
 	<div class="form-group" id="m-public-host-group">
 	  <label for="m-route-prefix">域名前缀</label>
-	  <input type="text" class="form-input" id="m-route-prefix" value="${isEdit ? esc(routePrefixForSite(site, siteCapabilities.route_domain)) : ''}" placeholder="如：123" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="63">
+	  <input type="text" class="form-input" id="m-route-prefix" value="${isEdit ? esc(routePrefixForSite(site, siteCapabilities.route_domain)) : ''}" placeholder="如：123，或完整域名 emby.example.com" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="253">
 	  <input type="hidden" id="m-public-host" value="${isEdit ? esc(site.public_host || '') : ''}">
 	  <div class="form-help">访问地址为 ${esc(domainPrefixExample)}。复用此入口端口，不会另外开放站点端口；请将对应域名解析到服务器。</div>
 	</div>
 	<div class="form-group" id="m-path-prefix-group" hidden>
-	  <label for="m-path-prefix">路径前缀</label>
+	  <label for="m-path-prefix">路径后缀</label>
 	  <input type="text" class="form-input" id="m-path-prefix" value="${isEdit ? esc(String(site.path_prefix || '').replace(/^\//, '')) : ''}" placeholder="如：emby" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="64">
 	</div>
       <div class="form-group site-form-wide site-upstream-main" id="m-upstream-lines">

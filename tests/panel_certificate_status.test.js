@@ -13,7 +13,7 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../web/static/js/pages/pan
 test('gateway certificates are not reported as missing native certificates', () => {
   const html = sandbox.renderPanelCertificateStatus({available:true, external_proxy:true, configured:false});
   assert.match(html, /外部代理/);
-  assert.match(html, /路径前缀无需额外证书/);
+  assert.match(html, /路径后缀无需额外证书/);
   assert.doesNotMatch(html, /尚未配置|未启用，请检查/);
 });
 

@@ -239,7 +239,7 @@ function renderProxyCard(proxy, staggerClass) {
 	const mode = String(proxy.ingress_mode || (proxy.public_host ? 'host' : 'port')).toLowerCase();
 	const modeLabel = { port: '仅独立端口', path: '共享路径', host: '仅共享域名', both: '共享域名 + 独立端口' }[mode] || mode;
 	const pathRow = proxy.path_prefix
-	  ? `<div class="diag-row"><span class="diag-key">路径前缀</span><span class="diag-val">${esc(proxy.path_prefix)}</span></div>`
+	  ? `<div class="diag-row"><span class="diag-key">路径后缀</span><span class="diag-val">${esc(proxy.path_prefix)}</span></div>`
 	  : '';
 	const hostRow = proxy.public_host
 	  ? `<div class="diag-row"><span class="diag-key">共享域名</span><span class="diag-val">${esc(proxy.public_host)}</span></div>`
