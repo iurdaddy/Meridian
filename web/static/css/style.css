@@ -3345,9 +3345,8 @@ body.is-site-dragging {
 }
 .request-log-backend {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .request-log-region {
   display: block;
@@ -4092,10 +4091,19 @@ body.is-site-dragging {
     gap: 16px 12px;
   }
   .request-log-table {
-    min-width: 720px;
+    min-width: 640px;
   }
   .request-log-table.request-log-table-fit {
     min-width: 0;
+  }
+  /* Rear columns narrower on phones so horizontal scrolling is shorter;
+     long UA / backend text wraps instead of stretching the column. */
+  .request-log-table col.request-log-col-ua,
+  .request-log-table col.request-log-col-upstream-ua {
+    width: 150px;
+  }
+  .request-log-col-backend {
+    width: 190px;
   }
   .request-log-table th,
   .request-log-table td {

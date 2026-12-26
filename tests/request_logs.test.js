@@ -431,3 +431,15 @@ test('timeline column is leftmost and log cells are compact and centered', () =>
   // Mobile tap target for the ban button stays at least 36px tall.
   assert.match(css, /@media \(max-width: 768px\) \{[\s\S]*?\.request-log-ban-btn,[\s\S]*?min-height: 36px;/);
 });
+
+test('mobile rear log columns are narrower and backend wraps', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
+  const mobile = css.slice(css.indexOf('@media (max-width: 768px)'));
+  assert.match(mobile, /\.request-log-table \{\s*min-width: 640px;/);
+  assert.match(mobile, /col\.request-log-col-ua,\s*\.request-log-table col\.request-log-col-upstream-ua \{\s*width: 150px;/);
+  assert.match(mobile, /\.request-log-col-backend \{\s*width: 190px;/);
+  const backendBlock = css.match(/\.request-log-backend \{[^}]*\}/)[0];
+  assert.match(backendBlock, /white-space: normal/);
+  assert.match(backendBlock, /overflow-wrap: anywhere/);
+  assert.doesNotMatch(backendBlock, /ellipsis|nowrap/);
+});
