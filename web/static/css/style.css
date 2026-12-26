@@ -96,8 +96,17 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow-y: visible;
 }
-body.modal-open {
+html.modal-open {
   overflow: hidden;
+  overscroll-behavior: none;
+}
+body.modal-open {
+  position: fixed;
+  left: 0;
+  right: 0;
+  width: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 [hidden] {
   display: none !important;
@@ -1988,6 +1997,8 @@ body.is-site-dragging {
   justify-content: center;
   padding: 28px;
   background: rgba(0, 0, 0, 0.35);
+  overscroll-behavior: contain;
+  touch-action: none;
 }
 .modal-overlay.active {
   display: flex;
@@ -2030,6 +2041,8 @@ body.is-site-dragging {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   padding: 24px 28px;
 }
 .modal-footer {
@@ -5120,9 +5133,14 @@ body.is-site-dragging {
   position: fixed; inset: 0; z-index: 1000; display: flex;
   align-items: center; justify-content: center; padding: 20px;
   background: rgba(0,0,0,0.35);
+  overscroll-behavior: contain;
+  touch-action: none;
 }
 .request-log-ban-dialog {
-  width: min(420px, 100%); padding: 20px; border-radius: 16px;
+  width: min(420px, 100%); max-height: calc(100dvh - 40px);
+  overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; touch-action: pan-y;
+  padding: 20px; border-radius: 16px;
   background: var(--glass-surface); color: var(--white-87);
   border: 1px solid var(--glass-edge);
   -webkit-backdrop-filter: var(--glass-blur);

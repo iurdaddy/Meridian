@@ -10,6 +10,7 @@ const indexSource = fs.readFileSync(path.join(ROOT, 'web/static/index.html'), 'u
 const appSource = fs.readFileSync(path.join(ROOT, 'web/static/js/app.js'), 'utf8');
 const dashboardSource = fs.readFileSync(path.join(ROOT, 'web/static/js/pages/dashboard.js'), 'utf8');
 const cssSource = fs.readFileSync(path.join(ROOT, 'web/static/css/style.css'), 'utf8');
+const requestLogsSource = fs.readFileSync(path.join(ROOT, 'web/static/js/pages/request-logs.js'), 'utf8');
 
 test('GitHub project link points to the official repository', () => {
   assert.match(indexSource, /class="github-project-link" href="https:\/\/github\.com\/snnabb\/Meridian"/);
@@ -183,4 +184,17 @@ test('request log detail avoids raw data-copy attribute in innerHTML and pauses 
   const reqLogSource = fs.readFileSync(path.join(ROOT, 'web/static/js/pages/request-logs.js'), 'utf8');
   assert.doesNotMatch(reqLogSource, /data-copy="\$\{esc\(entry\.path/);
   assert.match(reqLogSource, /!document\.querySelector\('\.log-detail-row'\)/);
+});
+
+test('dialogs lock background scroll including iOS Safari', () => {
+  assert.match(appSource, /window\.lockBodyScroll = function/);
+  assert.match(appSource, /bodyScrollLockCount\+\+/);
+  assert.match(appSource, /document\.body\.style\.top = `-\$\{bodyScrollLockY\}px`/);
+  assert.match(appSource, /window\.scrollTo\(0, bodyScrollLockY\)/);
+  assert.match(cssSource, /html\.modal-open \{[\s\S]*?overflow: hidden;/);
+  assert.match(cssSource, /body\.modal-open \{[\s\S]*?position: fixed;/);
+  assert.match(cssSource, /\.modal-overlay \{[\s\S]*?overscroll-behavior: contain;/);
+  assert.match(cssSource, /\.modal-body \{[\s\S]*?touch-action: pan-y;/);
+  assert.match(requestLogsSource, /function closeRequestLogBanOverlay/);
+  assert.equal((requestLogsSource.match(/(?<!un)lockBodyScroll\(\)/g) || []).length, 2);
 });

@@ -578,8 +578,15 @@ async function clearAssetCache() {
   }
 }
 
+function closeRequestLogBanOverlay(overlay) {
+  if (!overlay || overlay.dataset.scrollLockReleased) return;
+  overlay.dataset.scrollLockReleased = '1';
+  overlay.remove();
+  if (typeof unlockBodyScroll === 'function') unlockBodyScroll();
+}
+
 function openRequestLogBanDialog(ip) {
-  document.querySelector('.request-log-ban-overlay')?.remove();
+  closeRequestLogBanOverlay(document.querySelector('.request-log-ban-overlay'));
   const overlay = document.createElement('div');
   overlay.className = 'request-log-ban-overlay';
   overlay.innerHTML = `<div class="request-log-ban-dialog" role="dialog" aria-label="拉黑 IP">
@@ -595,8 +602,9 @@ function openRequestLogBanDialog(ip) {
     </div>
   </div>`;
   document.body.appendChild(overlay);
-  overlay.querySelector('#request-log-ban-cancel').onclick = () => overlay.remove();
-  overlay.addEventListener('click', event => { if (event.target === overlay) overlay.remove(); });
+  if (typeof lockBodyScroll === 'function') lockBodyScroll();
+  overlay.querySelector('#request-log-ban-cancel').onclick = () => closeRequestLogBanOverlay(overlay);
+  overlay.addEventListener('click', event => { if (event.target === overlay) closeRequestLogBanOverlay(overlay); });
   overlay.querySelector('#request-log-ban-confirm').onclick = async () => {
     const button = overlay.querySelector('#request-log-ban-confirm');
     button.disabled = true;
@@ -607,7 +615,7 @@ function openRequestLogBanDialog(ip) {
       requestLogAccessState.block.push({ ip_or_cidr: ip, expires_at_unix: duration ? Math.floor(Date.now() / 1000) + duration : 0, note: '请求日志一键拉黑', created_at: Math.floor(Date.now() / 1000) });
       requestLogRefreshBanButtons();
       Toast.success(`已拉黑 ${ip}`);
-      overlay.remove();
+      closeRequestLogBanOverlay(overlay);
     } catch (error) {
       Toast.error('拉黑失败：' + error.message);
       button.disabled = false;
@@ -616,7 +624,7 @@ function openRequestLogBanDialog(ip) {
 }
 
 function openRequestLogUnbanDialog(ip) {
-  document.querySelector('.request-log-ban-overlay')?.remove();
+  closeRequestLogBanOverlay(document.querySelector('.request-log-ban-overlay'));
   const covering = requestLogAccessState.block.filter(entry => {
     const expires = Number(entry.expires_at_unix) || 0;
     return (!expires || expires > Math.floor(Date.now() / 1000)) && requestLogIPMatches(ip, entry.ip_or_cidr);
@@ -633,8 +641,9 @@ function openRequestLogUnbanDialog(ip) {
     </div>
   </div>`;
   document.body.appendChild(overlay);
-  overlay.querySelector('#request-log-unban-cancel').onclick = () => overlay.remove();
-  overlay.addEventListener('click', event => { if (event.target === overlay) overlay.remove(); });
+  if (typeof lockBodyScroll === 'function') lockBodyScroll();
+  overlay.querySelector('#request-log-unban-cancel').onclick = () => closeRequestLogBanOverlay(overlay);
+  overlay.addEventListener('click', event => { if (event.target === overlay) closeRequestLogBanOverlay(overlay); });
   overlay.querySelector('#request-log-unban-confirm').onclick = async () => {
     const button = overlay.querySelector('#request-log-unban-confirm');
     button.disabled = true;
@@ -646,7 +655,7 @@ function openRequestLogUnbanDialog(ip) {
       await API.saveSystemSettings(settings);
       requestLogApplyAccessSettings(settings);
       Toast.success(`已解除拉黑 ${ip}`);
-      overlay.remove();
+      closeRequestLogBanOverlay(overlay);
     } catch (error) {
       Toast.error('解除失败：' + error.message);
       button.disabled = false;

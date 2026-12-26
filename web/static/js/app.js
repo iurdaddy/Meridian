@@ -24,6 +24,33 @@
   let modalBackdropClosable = false;
   let modalPreviousFocus = null;
   let activeModalClass = '';
+  let bodyScrollLockCount = 0;
+  let bodyScrollLockY = 0;
+  let modalScrollLockHeld = false;
+
+  // iOS Safari scrolls the html element, so overflow:hidden on body alone
+  // does not stop the page behind a dialog from moving. Pinning body with
+  // position:fixed (offset by the saved scroll position) is the reliable
+  // lock; refcounting keeps nested dialogs from unlocking each other.
+  window.lockBodyScroll = function() {
+    if (bodyScrollLockCount === 0) {
+      bodyScrollLockY = window.scrollY || document.documentElement.scrollTop || 0;
+      document.body.style.top = `-${bodyScrollLockY}px`;
+      document.documentElement.classList.add('modal-open');
+      document.body.classList.add('modal-open');
+    }
+    bodyScrollLockCount++;
+  };
+
+  window.unlockBodyScroll = function() {
+    if (bodyScrollLockCount === 0) return;
+    bodyScrollLockCount--;
+    if (bodyScrollLockCount > 0) return;
+    document.documentElement.classList.remove('modal-open');
+    document.body.classList.remove('modal-open');
+    document.body.style.top = '';
+    window.scrollTo(0, bodyScrollLockY);
+  };
   let authMode = 'checking';
   let authSubmissionInFlight = false;
   let loginRetryTimer = null;
@@ -59,7 +86,7 @@
     resetModalScroll();
     overlay.classList.add('active');
     overlay.setAttribute('aria-hidden', 'false');
-    document.body.classList.add('modal-open');
+    if (!modalScrollLockHeld) { lockBodyScroll(); modalScrollLockHeld = true; }
     if (modal && typeof modal.focus === 'function') modal.focus({ preventScroll: true });
     // Reset after layout as well: replacing modal content can restore the
     // previous scroll position in some browsers after the overlay is shown.
@@ -75,8 +102,8 @@
     activeModalClass = '';
     overlay.classList.remove('active');
     overlay.setAttribute('aria-hidden', 'true');
-    document.body.classList.remove('modal-open');
-    if (modalPreviousFocus && modalPreviousFocus.isConnected) modalPreviousFocus.focus();
+    if (modalScrollLockHeld) { modalScrollLockHeld = false; unlockBodyScroll(); }
+    if (modalPreviousFocus && modalPreviousFocus.isConnected) modalPreviousFocus.focus({ preventScroll: true });
     modalPreviousFocus = null;
   };
 
