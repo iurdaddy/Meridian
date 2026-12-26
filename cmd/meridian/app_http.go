@@ -427,6 +427,7 @@ func (a *App) handleSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	a.limiter().reset(client)
 	a.autoBanTracker().reset(client)
+	a.seedWhitelistOnce(client)
 	token, err := generateToken(id, req.Username)
 	if err != nil {
 		a.jsonErr(w, 500, err.Error())
@@ -491,6 +492,7 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	a.limiter().reset(client)
 	a.autoBanTracker().reset(client)
+	a.seedWhitelistOnce(client)
 	token, err := generateToken(id, username)
 	if err != nil {
 		a.jsonErr(w, 500, err.Error())

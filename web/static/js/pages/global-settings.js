@@ -448,7 +448,7 @@ function renderAccessControlForm(s) {
   const extra = [...selected].filter(code => !commonCodes.has(code)).join(', ');
   const mode = s.geo_restriction_mode || 'off';
   return `<section class="settings-panel"><header><h2>IP 白名单</h2></header>
-    <p class="settings-panel-help">白名单里的 IP 永远放行，不受黑名单和地区限制影响。开启地区限制前，先把你自己常用的 IP 加进来。每行一个 IP 或网段，如 203.0.113.10 或 203.0.113.0/24。</p>
+    <p class="settings-panel-help">白名单里的 IP 永远放行，不受黑名单和地区限制影响。首次登录时已自动加入服务器 IP 与首次登录 IP，可手动删除。开启地区限制前，先把你自己常用的 IP 加进来。每行一个 IP 或网段，如 203.0.113.10 或 203.0.113.0/24。</p>
     <label class="settings-field"><span>白名单</span><div><textarea class="form-input" id="setting-ip-allowlist" rows="4" spellcheck="false" placeholder="每行一个 IP 或网段">${esc(s.ip_allowlist || '')}</textarea></div></label>
   </section>
   <section class="settings-panel"><header><h2>IP 黑名单</h2></header>

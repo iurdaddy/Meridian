@@ -134,3 +134,104 @@ func TestRequestCountryCodeTrust(t *testing.T) {
 		t.Errorf("untrusted peer must not supply country, got %q", got)
 	}
 }
+
+func TestSeedWhitelistOnce(t *testing.T) {
+	app := newTestApp(t)
+	if app.db.currentSystemSettings().WhitelistSeeded {
+		t.Fatal("fresh settings must not be marked seeded")
+	}
+	app.seedWhitelistOnce("203.0.113.50")
+	settings := app.db.currentSystemSettings()
+	if !settings.WhitelistSeeded {
+		t.Fatal("seed must set the persisted flag")
+	}
+	entries := splitIPList(settings.IPAllowlist)
+	for _, want := range []string{"127.0.0.1", "203.0.113.50"} {
+		found := false
+		for _, entry := range entries {
+			if entry == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("allowlist %q missing %s", settings.IPAllowlist, want)
+		}
+	}
+	// No duplicates, every entry canonical.
+	seen := map[string]bool{}
+	for _, entry := range entries {
+		if seen[entry] {
+			t.Fatalf("duplicate allowlist entry %s", entry)
+		}
+		seen[entry] = true
+		if canonical, _, err := parseIPOrCIDR(entry); err != nil || canonical != entry {
+			t.Fatalf("entry %q not canonical: %q %v", entry, canonical, err)
+		}
+	}
+	// Operator removes everything; later logins must not re-add.
+	settings.IPAllowlist = ""
+	if err := app.db.saveSystemSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	app.seedWhitelistOnce("198.51.100.9")
+	after := app.db.currentSystemSettings()
+	if after.IPAllowlist != "" || !after.WhitelistSeeded {
+		t.Fatalf("seed must run once only, got allowlist=%q seeded=%v", after.IPAllowlist, after.WhitelistSeeded)
+	}
+	// Flag and allowlist survive a reload from the database.
+	loaded, err := app.db.loadSystemSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.WhitelistSeeded {
+		t.Fatal("whitelist_seeded must persist in the database")
+	}
+}
+
+func TestSeedWhitelistKeepsExistingEntries(t *testing.T) {
+	app := newTestApp(t)
+	settings := app.db.currentSystemSettings()
+	settings.IPAllowlist = "192.0.2.1\n127.0.0.1"
+	if err := app.db.saveSystemSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	app.seedWhitelistOnce("192.0.2.1")
+	entries := splitIPList(app.db.currentSystemSettings().IPAllowlist)
+	count := map[string]int{}
+	for _, entry := range entries {
+		count[entry]++
+	}
+	if count["192.0.2.1"] != 1 || count["127.0.0.1"] != 1 {
+		t.Fatalf("existing entries must be kept once, got %v", entries)
+	}
+}
+
+func TestPickServerIPs(t *testing.T) {
+	parse := func(values ...string) []net.IP {
+		var out []net.IP
+		for _, value := range values {
+			out = append(out, net.ParseIP(value))
+		}
+		return out
+	}
+	// Public interface address wins, echo not consulted.
+	got := pickServerIPs(parse("203.0.113.10", "172.17.0.1"), func() string { return "198.51.100.1" })
+	if len(got) != 1 || got[0] != "203.0.113.10" {
+		t.Fatalf("public interface: %v", got)
+	}
+	// NAT: private interface only, echo provides the public IP.
+	got = pickServerIPs(parse("10.0.0.213"), func() string { return "203.0.113.20" })
+	if len(got) != 1 || got[0] != "203.0.113.20" {
+		t.Fatalf("nat echo: %v", got)
+	}
+	// Echo failure falls back to private interface address.
+	got = pickServerIPs(parse("10.0.0.213"), func() string { return "" })
+	if len(got) != 1 || got[0] != "10.0.0.213" {
+		t.Fatalf("private fallback: %v", got)
+	}
+	// Bogus echo result is ignored.
+	got = pickServerIPs(parse("192.168.1.5"), func() string { return "not-an-ip" })
+	if len(got) != 1 || got[0] != "192.168.1.5" {
+		t.Fatalf("bogus echo: %v", got)
+	}
+}

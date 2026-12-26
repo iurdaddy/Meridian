@@ -1,15 +1,8 @@
 let requestLogCategoryFilter = 'all';
 let requestLogStatusFilter = 'all';
 const requestLogCrawlerKey = 'meridian.requestLogs.crawlers';
-const requestLogUAKey = 'meridian.requestLogs.ua';
-const requestLogUAPresets = ['all', 'senplayer', 'rex', 'infuse', 'vidhub', 'hills', 'yamby', 'fileball', 'forward', 'lenna', 'eplayerx', 'capyplayer', 'emby', 'browser', 'other'];
-function requestLogSavedUAMode() {
-  try {
-    const mode = localStorage.getItem(requestLogUAKey);
-    if (requestLogUAPresets.includes(mode)) return mode;
-  } catch { /* Storage may be unavailable in a private tab. */ }
-  return 'all';
-}
+// UA filter is not persisted: every page load starts at 全部 UA.
+try { localStorage.removeItem('meridian.requestLogs.ua'); } catch { /* optional */ }
 function requestLogSavedCrawlerMode() {
   try {
     const mode = localStorage.getItem(requestLogCrawlerKey);
@@ -390,9 +383,8 @@ function renderRequestLogs() {
   }
   const uaSelect = document.getElementById('request-log-ua');
   if (uaSelect) {
-    uaSelect.value = requestLogSavedUAMode();
+    uaSelect.value = 'all';
     uaSelect.onchange = () => {
-      try { localStorage.setItem(requestLogUAKey, uaSelect.value); } catch { /* optional */ }
       requestLogLoadGeneration++;
       loadRequestLogs();
     };

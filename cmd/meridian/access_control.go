@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"sort"
@@ -309,4 +311,124 @@ func (a *App) handleAccessBlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.jsonOK(w, a.db.currentSystemSettings())
+}
+
+// serverOwnIPs returns this host's own addresses. Public interface
+// addresses win (on many VPSes the interface address is the public IP).
+// Behind NAT (interface address private) it asks a public IP echo service
+// once; if that fails it falls back to the private interface addresses,
+// which is still the right address for a LAN install.
+func serverOwnIPs() []string {
+	return pickServerIPs(interfaceIPs(), publicEchoIP)
+}
+
+func interfaceIPs() []net.IP {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []net.IP
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		// Container bridges are not the server's own address.
+		if strings.HasPrefix(iface.Name, "docker") || strings.HasPrefix(iface.Name, "veth") || strings.HasPrefix(iface.Name, "br-") {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			var ip net.IP
+			switch value := addr.(type) {
+			case *net.IPNet:
+				ip = value.IP
+			case *net.IPAddr:
+				ip = value.IP
+			}
+			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+				continue
+			}
+			if ip.To4() == nil && !ip.IsGlobalUnicast() {
+				continue
+			}
+			out = append(out, normalizeIP(ip))
+		}
+	}
+	return out
+}
+
+func pickServerIPs(ifaceIPs []net.IP, echo func() string) []string {
+	var public, private []string
+	for _, ip := range ifaceIPs {
+		if ip.IsPrivate() {
+			private = append(private, ip.String())
+		} else {
+			public = append(public, ip.String())
+		}
+	}
+	if len(public) > 0 {
+		return public
+	}
+	if echo != nil {
+		if ip := net.ParseIP(strings.TrimSpace(echo())); ip != nil && !ip.IsPrivate() && !ip.IsLoopback() {
+			return []string{normalizeIP(ip).String()}
+		}
+	}
+	return private
+}
+
+// publicEchoIP asks a public IP echo service for this host's egress IP.
+// Used once, at first login, only when no public interface address exists.
+func publicEchoIP() string {
+	client := &http.Client{Timeout: 3 * time.Second}
+	for _, url := range []string{"https://api.ipify.org", "https://ifconfig.me/ip"} {
+		resp, err := client.Get(url)
+		if err != nil {
+			continue
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 64))
+		resp.Body.Close()
+		if err == nil && resp.StatusCode == http.StatusOK {
+			if ip := net.ParseIP(strings.TrimSpace(string(body))); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	return ""
+}
+
+// seedWhitelistOnce runs on the first successful panel login (including the
+// initial setup login on a fresh install): it adds loopback, the server's
+// own IP(s) and the first login IP to the allowlist, exactly once. The
+// persisted flag means entries the operator later removes are never
+// re-added on restart or later logins. Existing installs seed on their
+// first successful login after upgrading to a version with this feature.
+func (a *App) seedWhitelistOnce(client string) {
+	settings := a.db.currentSystemSettings()
+	if settings.WhitelistSeeded {
+		return
+	}
+	candidates := []string{"127.0.0.1"}
+	candidates = append(candidates, serverOwnIPs()...)
+	if ip := net.ParseIP(strings.TrimSpace(client)); ip != nil {
+		candidates = append(candidates, normalizeIP(ip).String())
+	}
+	seen := map[string]bool{}
+	var lines []string
+	for _, entry := range append(splitIPList(settings.IPAllowlist), candidates...) {
+		canonical, _, err := parseIPOrCIDR(entry)
+		if err != nil || seen[canonical] {
+			continue
+		}
+		seen[canonical] = true
+		lines = append(lines, canonical)
+	}
+	settings.IPAllowlist = strings.Join(lines, "\n")
+	settings.WhitelistSeeded = true
+	if err := a.db.saveSystemSettings(settings); err != nil {
+		log.Printf("whitelist seed: save settings: %v", err)
+	}
 }
