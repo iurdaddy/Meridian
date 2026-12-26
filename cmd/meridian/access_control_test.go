@@ -140,13 +140,13 @@ func TestSeedWhitelistOnce(t *testing.T) {
 	if app.db.currentSystemSettings().WhitelistSeeded {
 		t.Fatal("fresh settings must not be marked seeded")
 	}
-	app.seedWhitelistOnce("203.0.113.50")
+	app.seedWhitelistOnce(seedRequest("203.0.113.50"))
 	settings := app.db.currentSystemSettings()
 	if !settings.WhitelistSeeded {
 		t.Fatal("seed must set the persisted flag")
 	}
 	entries := splitIPList(settings.IPAllowlist)
-	for _, want := range []string{"127.0.0.1", "203.0.113.50"} {
+	for _, want := range []string{"203.0.113.50"} {
 		found := false
 		for _, entry := range entries {
 			if entry == want {
@@ -155,6 +155,11 @@ func TestSeedWhitelistOnce(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("allowlist %q missing %s", settings.IPAllowlist, want)
+		}
+	}
+	for _, entry := range entries {
+		if entry == "127.0.0.1" || entry == "::1" {
+			t.Fatalf("loopback must not be seeded, got %q", settings.IPAllowlist)
 		}
 	}
 	// No duplicates, every entry canonical.
@@ -173,7 +178,7 @@ func TestSeedWhitelistOnce(t *testing.T) {
 	if err := app.db.saveSystemSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	app.seedWhitelistOnce("198.51.100.9")
+	app.seedWhitelistOnce(seedRequest("198.51.100.9"))
 	after := app.db.currentSystemSettings()
 	if after.IPAllowlist != "" || !after.WhitelistSeeded {
 		t.Fatalf("seed must run once only, got allowlist=%q seeded=%v", after.IPAllowlist, after.WhitelistSeeded)
@@ -195,7 +200,7 @@ func TestSeedWhitelistKeepsExistingEntries(t *testing.T) {
 	if err := app.db.saveSystemSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	app.seedWhitelistOnce("192.0.2.1")
+	app.seedWhitelistOnce(seedRequest("192.0.2.1"))
 	entries := splitIPList(app.db.currentSystemSettings().IPAllowlist)
 	count := map[string]int{}
 	for _, entry := range entries {
@@ -224,14 +229,63 @@ func TestPickServerIPs(t *testing.T) {
 	if len(got) != 1 || got[0] != "203.0.113.20" {
 		t.Fatalf("nat echo: %v", got)
 	}
-	// Echo failure falls back to private interface address.
+	// Echo failure seeds no server address (public IPv4 only).
 	got = pickServerIPs(parse("10.0.0.213"), func() string { return "" })
-	if len(got) != 1 || got[0] != "10.0.0.213" {
-		t.Fatalf("private fallback: %v", got)
+	if len(got) != 0 {
+		t.Fatalf("private fallback must be empty: %v", got)
 	}
 	// Bogus echo result is ignored.
 	got = pickServerIPs(parse("192.168.1.5"), func() string { return "not-an-ip" })
-	if len(got) != 1 || got[0] != "192.168.1.5" {
+	if len(got) != 0 {
 		t.Fatalf("bogus echo: %v", got)
+	}
+	// IPv6 interface/echo addresses are not seeded.
+	got = pickServerIPs(parse("2001:db8::1"), func() string { return "2001:db8::2" })
+	if len(got) != 0 {
+		t.Fatalf("ipv6 server address must not seed: %v", got)
+	}
+}
+
+func seedRequest(clientIP string) *http.Request {
+	req := httptest.NewRequest(http.MethodPost, "https://example.com/api/auth/login", nil)
+	req.RemoteAddr = clientIP + ":1234"
+	if strings.Contains(clientIP, ":") {
+		req.RemoteAddr = "[" + clientIP + "]:1234"
+	}
+	return req
+}
+
+func TestFirstLoginIPPrefersIPv4(t *testing.T) {
+	trusted, err := parseTrustedProxyCIDRs("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// IPv6 primary with a real IPv4 in the forwarding chain: IPv4 wins.
+	req := seedRequest("127.0.0.1")
+	req.Header.Set("X-Real-IP", "2001:db8::10")
+	req.Header.Set("X-Forwarded-For", "203.0.113.50, 2001:db8::10")
+	if got := firstLoginIP(req, trusted); got != "203.0.113.50" {
+		t.Fatalf("ipv4 preference: %q", got)
+	}
+	// Cloudflare edge IPv4 in the chain is skipped, IPv6 kept.
+	req.Header.Set("X-Forwarded-For", "172.64.10.20, 2001:db8::10")
+	if got := firstLoginIP(req, trusted); got != "2001:db8::10" {
+		t.Fatalf("edge address must be skipped: %q", got)
+	}
+	// No IPv4 anywhere: IPv6 fallback.
+	req.Header.Del("X-Forwarded-For")
+	if got := firstLoginIP(req, trusted); got != "2001:db8::10" {
+		t.Fatalf("ipv6 fallback: %q", got)
+	}
+	// IPv4 primary is used directly.
+	req.Header.Set("X-Real-IP", "198.51.100.7")
+	if got := firstLoginIP(req, trusted); got != "198.51.100.7" {
+		t.Fatalf("ipv4 primary: %q", got)
+	}
+	// Untrusted peer: forwarding headers are ignored.
+	req = seedRequest("2001:db8::99")
+	req.Header.Set("X-Forwarded-For", "203.0.113.50")
+	if got := firstLoginIP(req, trusted); got != "2001:db8::99" {
+		t.Fatalf("untrusted headers must be ignored: %q", got)
 	}
 }

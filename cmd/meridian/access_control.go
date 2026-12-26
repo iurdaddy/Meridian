@@ -313,11 +313,10 @@ func (a *App) handleAccessBlock(w http.ResponseWriter, r *http.Request) {
 	a.jsonOK(w, a.db.currentSystemSettings())
 }
 
-// serverOwnIPs returns this host's own addresses. Public interface
-// addresses win (on many VPSes the interface address is the public IP).
-// Behind NAT (interface address private) it asks a public IP echo service
-// once; if that fails it falls back to the private interface addresses,
-// which is still the right address for a LAN install.
+// serverOwnIPs returns this host's public IPv4 address(es). A public IPv4
+// interface address wins (on many VPSes the interface address is the public
+// IP). Behind NAT (interface address private) it asks a public IP echo
+// service once; if that fails, no server address is seeded.
 func serverOwnIPs() []string {
 	return pickServerIPs(interfaceIPs(), publicEchoIP)
 }
@@ -360,24 +359,25 @@ func interfaceIPs() []net.IP {
 	return out
 }
 
+// pickServerIPs returns only the server's public IPv4 address(es): public
+// IPv4 interface addresses win; behind NAT the echo result is used when it
+// is a public IPv4. No loopback, private or IPv6 address is seeded.
 func pickServerIPs(ifaceIPs []net.IP, echo func() string) []string {
-	var public, private []string
+	var public []string
 	for _, ip := range ifaceIPs {
-		if ip.IsPrivate() {
-			private = append(private, ip.String())
-		} else {
-			public = append(public, ip.String())
+		if ip.To4() != nil && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified() {
+			public = append(public, normalizeIP(ip).String())
 		}
 	}
 	if len(public) > 0 {
 		return public
 	}
 	if echo != nil {
-		if ip := net.ParseIP(strings.TrimSpace(echo())); ip != nil && !ip.IsPrivate() && !ip.IsLoopback() {
+		if ip := net.ParseIP(strings.TrimSpace(echo())); ip != nil && ip.To4() != nil && !ip.IsPrivate() && !ip.IsLoopback() {
 			return []string{normalizeIP(ip).String()}
 		}
 	}
-	return private
+	return nil
 }
 
 // publicEchoIP asks a public IP echo service for this host's egress IP.
@@ -400,21 +400,82 @@ func publicEchoIP() string {
 	return ""
 }
 
+// cloudflareRanges are Cloudflare's published edge ranges. A forwarding
+// chain entry inside one of these is the edge, not the visitor, and must
+// never be seeded into the allowlist.
+var cloudflareRanges = func() []*net.IPNet {
+	var out []*net.IPNet
+	for _, cidr := range []string{
+		"103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "104.16.0.0/13",
+		"104.24.0.0/14", "108.162.192.0/18", "131.0.72.0/22", "141.101.64.0/18",
+		"162.158.0.0/15", "172.64.0.0/13", "173.245.48.0/20", "188.114.96.0/20",
+		"190.93.240.0/20", "197.234.240.0/22", "198.41.128.0/17",
+	} {
+		if _, network, err := net.ParseCIDR(cidr); err == nil {
+			out = append(out, network)
+		}
+	}
+	return out
+}()
+
+func isCloudflareEdgeIP(ip net.IP) bool {
+	for _, network := range cloudflareRanges {
+		if network.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// firstLoginIP resolves the visitor address to seed, preferring IPv4. The
+// primary identity is the same client key access control enforces on
+// (X-Real-IP from a trusted peer, else the direct peer). When that is IPv6
+// and the peer is a trusted proxy, the forwarding headers are scanned for a
+// real IPv4 visitor address; Cloudflare edge addresses and private or
+// loopback values are skipped. CF-Connecting-IPv4 is deliberately not used:
+// it is a pseudo address derived from the IPv6 address, not the visitor's
+// real IPv4. With no IPv4 anywhere, the IPv6 address is seeded as-is.
+func firstLoginIP(r *http.Request, trustedProxies []*net.IPNet) string {
+	if r == nil {
+		return ""
+	}
+	primary := net.ParseIP(requestClientKey(r, trustedProxies))
+	if primary == nil {
+		return ""
+	}
+	if primary.To4() != nil {
+		return normalizeIP(primary).String()
+	}
+	if isTrustedProxy(remoteAddressIP(r.RemoteAddr), trustedProxies) {
+		for _, name := range []string{"CF-Connecting-IP", "X-Real-IP", "X-Forwarded-For"} {
+			for _, part := range strings.Split(r.Header.Get(name), ",") {
+				candidate := net.ParseIP(strings.TrimSpace(part))
+				if candidate == nil || candidate.To4() == nil || candidate.IsPrivate() ||
+					candidate.IsLoopback() || candidate.IsLinkLocalUnicast() || candidate.IsUnspecified() ||
+					isCloudflareEdgeIP(candidate) {
+					continue
+				}
+				return normalizeIP(candidate).String()
+			}
+		}
+	}
+	return normalizeIP(primary).String()
+}
+
 // seedWhitelistOnce runs on the first successful panel login (including the
-// initial setup login on a fresh install): it adds loopback, the server's
-// own IP(s) and the first login IP to the allowlist, exactly once. The
-// persisted flag means entries the operator later removes are never
+// initial setup login on a fresh install): it adds the server's public IPv4
+// and the first login IP (IPv4 preferred) to the allowlist, exactly once.
+// The persisted flag means entries the operator later removes are never
 // re-added on restart or later logins. Existing installs seed on their
 // first successful login after upgrading to a version with this feature.
-func (a *App) seedWhitelistOnce(client string) {
+func (a *App) seedWhitelistOnce(r *http.Request) {
 	settings := a.db.currentSystemSettings()
 	if settings.WhitelistSeeded {
 		return
 	}
-	candidates := []string{"127.0.0.1"}
-	candidates = append(candidates, serverOwnIPs()...)
-	if ip := net.ParseIP(strings.TrimSpace(client)); ip != nil {
-		candidates = append(candidates, normalizeIP(ip).String())
+	candidates := serverOwnIPs()
+	if client := firstLoginIP(r, a.trustedProxies); client != "" {
+		candidates = append(candidates, client)
 	}
 	seen := map[string]bool{}
 	var lines []string
