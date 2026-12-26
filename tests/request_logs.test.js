@@ -479,6 +479,16 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.equal(sandbox.requestLogCityLabel('China · Guangdong · Nowhereville'), 'Nowhereville');
   assert.equal(sandbox.requestLogCityLabel(''), '未知');
   assert.equal(sandbox.requestLogCityLabel('查询中'), '查询中');
+  assert.equal(sandbox.requestLogCityLabel('United States · Michigan · East Lansing'), '东兰辛');
+  assert.equal(sandbox.requestLogCityLabel('United States · California · Morgan Hill'), '摩根山');
+  // IPv6: address alone on its line, city on the following line.
+  sandbox.requestLogApplyDisplaySettings({});
+  sandbox.renderRequestLogRows([{ ...entry, client_ip: '2001:db8:1:516::26b:6e', client_region: 'United States · Michigan · East Lansing' }]);
+  assert.match(body.innerHTML, /request-log-card-ipline is-ipv6"><span class="request-log-ip mono is-ipv6"[^>]*>2001:db8:1:516::26b:6e<\/span><\/div><div class="request-log-card-line request-log-card-regionline"><span class="request-log-card-region">东兰辛<\/span>/);
+  assert.doesNotMatch(body.innerHTML, /East Lansing/);
+  // IPv4 keeps IP + city on one line.
+  sandbox.renderRequestLogRows([entry]);
+  assert.match(body.innerHTML, /request-log-card-ipline"><span class="request-log-ip mono">203\.0\.113\.9<\/span><span class="request-log-card-region">广州<\/span>/);
   const leftAt = body.innerHTML.indexOf('request-log-card-left');
   const midAt = body.innerHTML.indexOf('request-log-card-mid');
   const rightAt = body.innerHTML.indexOf('request-log-card-right');
@@ -516,6 +526,8 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.match(mobile, /\.request-log-card \.request-log-ip \{[^}]*font-size: 16px;[^}]*white-space: nowrap;/s);
   assert.match(mobile, /\.request-log-card-mid \{[^}]*font-size: 14\.5px;/s);
   assert.match(mobile, /\.request-log-card-region \{[^}]*white-space: nowrap;/s);
+  assert.match(mobile, /\.request-log-card \.request-log-ip\.is-ipv6 \{[^}]*font-size: 14\.5px;[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;/s);
+  assert.match(mobile, /\.request-log-card-ipline \{[^}]*min-width: 0;[^}]*max-width: 100%;/s);
   assert.match(mobile, /\.request-log-card-left \{[^}]*width: 20%;/s);
   assert.match(mobile, /\.request-log-card-left \{[^}]*border-right:/s);
   assert.match(mobile, /\.request-log-card-right \{[^}]*width: 32px;/s);

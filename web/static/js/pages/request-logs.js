@@ -735,7 +735,24 @@ const requestLogCityNamesZH = {
   Ashburn: '阿什本', Fremont: '弗里蒙特', Irvine: '尔湾', Riverside: '河滨',
   'Santa Clara': '圣克拉拉', Sunnyvale: '森尼韦尔', 'Palo Alto': '帕洛阿尔托',
   'Mountain View': '山景城', Cupertino: '库比蒂诺', Redmond: '雷德蒙德',
-  Bellevue: '贝尔维尤', Toronto: '多伦多', Vancouver: '温哥华',
+  Bellevue: '贝尔维尤', 'East Lansing': '东兰辛', Lansing: '兰辛',
+  'Ann Arbor': '安娜堡', 'Morgan Hill': '摩根山', Gilroy: '吉尔罗伊',
+  Milpitas: '米尔皮塔斯', 'Menlo Park': '门洛帕克', 'Redwood City': '红木城',
+  'San Mateo': '圣马特奥', Berkeley: '伯克利', Oakland: '奥克兰',
+  Hayward: '海沃德', 'Union City': '联合城', Newark: '纽瓦克',
+  Pleasanton: '普莱森顿', Livermore: '利弗莫尔', 'Walnut Creek': '核桃溪',
+  Concord: '康科德', 'Santa Cruz': '圣克鲁斯', Monterey: '蒙特雷',
+  Salinas: '萨利纳斯', Modesto: '莫德斯托', Stockton: '斯托克顿',
+  Bakersfield: '贝克斯菲尔德', 'Santa Barbara': '圣巴巴拉', Oxnard: '奥克斯纳德',
+  Ventura: '文图拉', Pasadena: '帕萨迪纳', 'Long Beach': '长滩',
+  Anaheim: '阿纳海姆', 'Santa Ana': '圣安娜', 'Huntington Beach': '亨廷顿海滩',
+  'Costa Mesa': '科斯塔梅萨', 'Newport Beach': '纽波特海滩', Oceanside: '欧申赛德',
+  'Chula Vista': '丘拉维斯塔', Escondido: '埃斯孔迪多', Carlsbad: '卡尔斯巴德',
+  Temecula: '特曼库拉', Fontana: '丰塔纳', 'San Bernardino': '圣贝纳迪诺',
+  Lancaster: '兰开斯特', Palmdale: '帕姆代尔', 'Santa Clarita': '圣塔克拉丽塔',
+  'Thousand Oaks': '千橡', Burbank: '伯班克', Glendale: '格伦代尔',
+  Torrance: '托伦斯', Inglewood: '英格尔伍德', 'Santa Rosa': '圣罗莎',
+  Toronto: '多伦多', Vancouver: '温哥华',
   Montreal: '蒙特利尔', Calgary: '卡尔加里', Ottawa: '渥太华',
   Edmonton: '埃德蒙顿', Winnipeg: '温尼伯', 'Quebec City': '魁北克',
   Hamilton: '汉密尔顿', 'Mexico City': '墨西哥城', Guadalajara: '瓜达拉哈拉',
@@ -887,7 +904,17 @@ function requestLogCardHTML(entry) {
   // it sits at the exact same position in every card regardless of
   // badge/category widths.
   if (show.client_ip) {
-    lines.push(`<div class="request-log-card-line request-log-card-ipline"><span class="request-log-ip mono">${esc(entry.client_ip || '—')}</span><span class="request-log-card-region">${esc(requestLogCityLabel(entry.client_region))}</span></div>`);
+    const clientIP = String(entry.client_ip || '—');
+    const city = esc(requestLogCityLabel(entry.client_region));
+    if (clientIP.includes(':')) {
+      // IPv6 is too long to share a line with the city: the address
+      // gets its own line (smaller, ellipsis as last resort) and the
+      // city moves to the following line, so the card never overflows.
+      lines.push(`<div class="request-log-card-line request-log-card-ipline is-ipv6"><span class="request-log-ip mono is-ipv6" title="${esc(clientIP)}">${esc(clientIP)}</span></div>`);
+      lines.push(`<div class="request-log-card-line request-log-card-regionline"><span class="request-log-card-region">${city}</span></div>`);
+    } else {
+      lines.push(`<div class="request-log-card-line request-log-card-ipline"><span class="request-log-ip mono">${esc(clientIP)}</span><span class="request-log-card-region">${city}</span></div>`);
+    }
   }
 
   // UA line: identical client/upstream UA shows once; upstream only

@@ -5371,8 +5371,25 @@ body.is-site-dragging {
     font-weight: 600;
     white-space: nowrap;
   }
-  .request-log-card-ipline { flex-wrap: nowrap; }
-  .request-log-card-region { color: var(--white-38); font-size: 14.5px; white-space: nowrap; }
+  .request-log-card-ipline { flex-wrap: nowrap; min-width: 0; max-width: 100%; }
+  .request-log-card .request-log-ip { min-width: 0; max-width: 100%; }
+  /* IPv6 alone on its line: slightly smaller, never wider than the
+     middle column, ellipsis only as a last resort. */
+  .request-log-card .request-log-ip.is-ipv6 {
+    font-size: 14.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .request-log-card-regionline { min-width: 0; max-width: 100%; }
+  .request-log-card-region {
+    color: var(--white-38);
+    font-size: 14.5px;
+    white-space: nowrap;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .request-log-card-ua { color: var(--white-60); font-size: 14.5px; line-height: 1.45; }
   .request-log-card-backend { color: var(--white-38); font-size: 14.5px; line-height: 1.45; }
   .request-log-card-backend .request-log-backend { color: var(--white-60); }
