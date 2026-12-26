@@ -10,11 +10,11 @@ import "fmt"
 var requestLogUAPresets = []string{
 	"senplayer", "rex", "infuse", "vidhub", "hills", "yamby",
 	"fileball", "forward", "lenna", "eplayerx", "capyplayer",
-	"nplayer", "vlc", "emby", "jellyfin",
+	"emby",
 }
 
-// Token must start at a word boundary so e.g. "nplayer" does not match
-// inside "senplayer".
+// Token must start at a word boundary so a shorter token does not match
+// inside a longer product name.
 func requestLogUAContains(token string) string {
 	// Short/generic names need a delimiter after the token too, so "rex"
 	// does not match "RexPlayer" and "forward" does not match prose.

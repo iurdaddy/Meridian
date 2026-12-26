@@ -46,8 +46,9 @@ func TestRequestLogUAFilter(t *testing.T) {
 	}{
 		{"all", len(rows)}, {"", len(rows)},
 		{"senplayer", 3}, {"infuse", 1}, {"vidhub", 1}, {"fileball", 1},
-		{"hills", 1}, {"yamby", 1}, {"nplayer", 1}, {"vlc", 1},
-		{"emby", 1}, {"jellyfin", 1}, {"browser", 2}, {"other", 4},
+		{"hills", 1}, {"yamby", 1},
+		// nPlayer/VLC/Jellyfin presets removed: those rows fall into other.
+		{"emby", 1}, {"browser", 2}, {"other", 7},
 		{"rex", 2}, {"eplayerx", 1}, {"forward", 1}, {"capyplayer", 1}, {"lenna", 1},
 	} {
 		logs, err := app.db.ListRequestLogs(RequestLogFilter{UA: tc.ua})
@@ -60,11 +61,14 @@ func TestRequestLogUAFilter(t *testing.T) {
 	if err != nil || len(logs) != 0 {
 		t.Fatalf("browser+hide_browser: got %d, err=%v", len(logs), err)
 	}
-	rec := httptest.NewRecorder()
-	app.handleRequestLogs(rec, httptest.NewRequest("GET", "/api/request-logs?ua=unknown", nil))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("invalid ua param: %d", rec.Code)
+	for _, removed := range []string{"unknown", "nplayer", "vlc", "jellyfin"} {
+		rec := httptest.NewRecorder()
+		app.handleRequestLogs(rec, httptest.NewRequest("GET", "/api/request-logs?ua="+removed, nil))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("invalid ua param %q: %d", removed, rec.Code)
+		}
 	}
+	rec := httptest.NewRecorder()
 	rec = httptest.NewRecorder()
 	app.handleRequestLogs(rec, httptest.NewRequest("GET", "/api/request-logs?ua=SenPlayer", nil))
 	if rec.Code != http.StatusOK {

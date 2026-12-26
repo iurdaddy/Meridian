@@ -2,7 +2,7 @@ let requestLogCategoryFilter = 'all';
 let requestLogStatusFilter = 'all';
 const requestLogCrawlerKey = 'meridian.requestLogs.crawlers';
 const requestLogUAKey = 'meridian.requestLogs.ua';
-const requestLogUAPresets = ['all', 'senplayer', 'rex', 'infuse', 'vidhub', 'hills', 'yamby', 'fileball', 'forward', 'lenna', 'eplayerx', 'capyplayer', 'nplayer', 'vlc', 'emby', 'jellyfin', 'browser', 'other'];
+const requestLogUAPresets = ['all', 'senplayer', 'rex', 'infuse', 'vidhub', 'hills', 'yamby', 'fileball', 'forward', 'lenna', 'eplayerx', 'capyplayer', 'emby', 'browser', 'other'];
 function requestLogSavedUAMode() {
   try {
     const mode = localStorage.getItem(requestLogUAKey);
@@ -318,10 +318,7 @@ function renderRequestLogs() {
           <option value="lenna">Lenna</option>
           <option value="eplayerx">EPlayerX</option>
           <option value="capyplayer">CapyPlayer</option>
-          <option value="nplayer">nPlayer</option>
-          <option value="vlc">VLC</option>
           <option value="emby">Emby</option>
-          <option value="jellyfin">Jellyfin</option>
           <option value="browser">浏览器</option>
           <option value="other">其它</option>
         </select>

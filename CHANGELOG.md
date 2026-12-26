@@ -1,5 +1,9 @@
 # 更新记录
 
+## v1.14.2-custom.42
+
+- 请求日志 UA 筛选移除 nPlayer、VLC、Jellyfin 预设，这类请求归入「其它」；已保存的旧选择自动回到「全部 UA」。
+
 ## v1.14.2-custom.41
 
 - 请求日志 UA 筛选新增 Rex、Forward、Lenna、EPlayerX、CapyPlayer 预设，全部预设按社区热度排序（SenPlayer、Rex 居前）。
