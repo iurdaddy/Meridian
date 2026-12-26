@@ -267,15 +267,15 @@ func TestFirstLoginIPPrefersIPv4(t *testing.T) {
 	if got := firstLoginIP(req, trusted); got != "203.0.113.50" {
 		t.Fatalf("ipv4 preference: %q", got)
 	}
-	// Cloudflare edge IPv4 in the chain is skipped, IPv6 kept.
+	// Cloudflare edge IPv4 in the chain is skipped, IPv6 /64 kept.
 	req.Header.Set("X-Forwarded-For", "172.64.10.20, 2001:db8::10")
-	if got := firstLoginIP(req, trusted); got != "2001:db8::10" {
+	if got := firstLoginIP(req, trusted); got != "2001:db8::/64" {
 		t.Fatalf("edge address must be skipped: %q", got)
 	}
-	// No IPv4 anywhere: IPv6 fallback.
+	// No IPv4 anywhere: IPv6 seeded as its /64 network.
 	req.Header.Del("X-Forwarded-For")
-	if got := firstLoginIP(req, trusted); got != "2001:db8::10" {
-		t.Fatalf("ipv6 fallback: %q", got)
+	if got := firstLoginIP(req, trusted); got != "2001:db8::/64" {
+		t.Fatalf("ipv6 /64 fallback: %q", got)
 	}
 	// IPv4 primary is used directly.
 	req.Header.Set("X-Real-IP", "198.51.100.7")
@@ -285,7 +285,42 @@ func TestFirstLoginIPPrefersIPv4(t *testing.T) {
 	// Untrusted peer: forwarding headers are ignored.
 	req = seedRequest("2001:db8::99")
 	req.Header.Set("X-Forwarded-For", "203.0.113.50")
-	if got := firstLoginIP(req, trusted); got != "2001:db8::99" {
+	if got := firstLoginIP(req, trusted); got != "2001:db8::/64" {
 		t.Fatalf("untrusted headers must be ignored: %q", got)
+	}
+}
+
+func TestIPv6Slash64(t *testing.T) {
+	for input, want := range map[string]string{
+		"2001:db8:1:2:3:4:5:6":   "2001:db8:1:2::/64",
+		"2001:db8:1:2::":          "2001:db8:1:2::/64",
+		"2001:db8:1:2::1%eth0":    "2001:db8:1:2::/64",
+		"fe80::1%en0":             "fe80::/64",
+		"203.0.113.50":            "",
+	} {
+		raw := input
+		ip := net.ParseIP(raw)
+		if ip == nil {
+			// Zone forms do not parse directly; strip like the caller does.
+			if zone := strings.Index(raw, "%"); zone >= 0 {
+				ip = net.ParseIP(raw[:zone])
+			}
+		}
+		if got := ipv6Slash64(ip); got != want {
+			t.Errorf("ipv6Slash64(%q) = %q, want %q", input, got, want)
+		}
+	}
+	if got := ipv6Slash64(nil); got != "" {
+		t.Errorf("nil must yield empty, got %q", got)
+	}
+	// Zone identifier on the primary identity is stripped before parsing.
+	trusted, err := parseTrustedProxyCIDRs("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := seedRequest("127.0.0.1")
+	req.Header.Set("X-Real-IP", "2001:db8:1:2::5")
+	if got := firstLoginIP(req, trusted); got != "2001:db8:1:2::/64" {
+		t.Fatalf("ipv6 /64 derivation: %q", got)
 	}
 }

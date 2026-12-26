@@ -434,12 +434,18 @@ func isCloudflareEdgeIP(ip net.IP) bool {
 // real IPv4 visitor address; Cloudflare edge addresses and private or
 // loopback values are skipped. CF-Connecting-IPv4 is deliberately not used:
 // it is a pseudo address derived from the IPv6 address, not the visitor's
-// real IPv4. With no IPv4 anywhere, the IPv6 address is seeded as-is.
+// real IPv4. With no IPv4 anywhere, the IPv6 address is seeded as its /64
+// network: residential IPv6 suffixes rotate within the delegated /64, so an
+// exact address would stop matching, while the /64 stays the household.
 func firstLoginIP(r *http.Request, trustedProxies []*net.IPNet) string {
 	if r == nil {
 		return ""
 	}
-	primary := net.ParseIP(requestClientKey(r, trustedProxies))
+	primaryKey := requestClientKey(r, trustedProxies)
+	if zone := strings.Index(primaryKey, "%"); zone >= 0 {
+		primaryKey = primaryKey[:zone]
+	}
+	primary := net.ParseIP(primaryKey)
 	if primary == nil {
 		return ""
 	}
@@ -459,12 +465,33 @@ func firstLoginIP(r *http.Request, trustedProxies []*net.IPNet) string {
 			}
 		}
 	}
-	return normalizeIP(primary).String()
+	return ipv6Slash64(primary)
+}
+
+// ipv6Slash64 returns the /64 network containing an IPv6 address, in
+// canonical CIDR form (e.g. 2001:db8:1:2::/64). Zone identifiers are
+// stripped; an already-masked address maps to itself.
+func ipv6Slash64(ip net.IP) string {
+	if ip == nil {
+		return ""
+	}
+	if zone := strings.Index(ip.String(), "%"); zone >= 0 {
+		ip = net.ParseIP(ip.String()[:zone])
+		if ip == nil {
+			return ""
+		}
+	}
+	v6 := ip.To16()
+	if v6 == nil || ip.To4() != nil {
+		return ""
+	}
+	network := &net.IPNet{IP: v6.Mask(net.CIDRMask(64, 128)), Mask: net.CIDRMask(64, 128)}
+	return network.String()
 }
 
 // seedWhitelistOnce runs on the first successful panel login (including the
 // initial setup login on a fresh install): it adds the server's public IPv4
-// and the first login IP (IPv4 preferred) to the allowlist, exactly once.
+// and the first login IP (IPv4 preferred, IPv6 as its /64 network) to the allowlist, exactly once.
 // The persisted flag means entries the operator later removes are never
 // re-added on restart or later logins. Existing installs seed on their
 // first successful login after upgrading to a version with this feature.
