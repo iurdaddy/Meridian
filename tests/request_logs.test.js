@@ -496,6 +496,11 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   const leftAt = body.innerHTML.indexOf('request-log-card-left');
   const midAt = body.innerHTML.indexOf('request-log-card-mid');
   assert.ok(leftAt > -1 && leftAt < midAt, 'card columns in left/mid order');
+  // Status badge + category chip live in the left cell with time/node.
+  const leftHTML = body.innerHTML.slice(leftAt, midAt);
+  assert.match(leftHTML, /request-log-status[^>]*>409<\/span>/);
+  assert.match(leftHTML, /request-log-category[^>]*>播放状态同步<\/span>/);
+  assert.doesNotMatch(body.innerHTML.slice(midAt), /request-log-category/);
   // Identical client/upstream UA shows once, no separate upstream line.
   assert.equal((body.innerHTML.match(/SenPlayer\/6\.4\.3/g) || []).length, 1);
   assert.doesNotMatch(body.innerHTML, /上游/);
@@ -522,8 +527,8 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   const logSource = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/request-logs.js'), 'utf8');
   assert.match(logSource, /scroller\.scrollLeft = 0;/);
   assert.match(mobile, /\.request-log-table thead,\s*\.request-log-table colgroup \{ display: none; \}/);
-  // Two columns: time+node left 20%, details fill the rest; the ban
-  // button is inline after the IP, right-aligned.
+  // Two columns: time+node+status+category left 26% center-aligned,
+  // details fill the rest; ban button inline after the IP.
   assert.match(mobile, /\.request-log-card \{[^}]*display: flex;/s);
   assert.match(mobile, /\.request-log-card \{[^}]*padding: 14px 10px;/s);
   assert.match(mobile, /\.request-log-card \.request-log-ip \{[^}]*font-size: 16px;[^}]*white-space: nowrap;/s);
@@ -531,7 +536,7 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.match(mobile, /\.request-log-card-region \{[^}]*white-space: nowrap;/s);
   assert.match(mobile, /\.request-log-card \.request-log-ip\.is-ipv6 \{[^}]*font-size: 14\.5px;[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;/s);
   assert.match(mobile, /\.request-log-card-ipline \{[^}]*min-width: 0;[^}]*max-width: 100%;/s);
-  assert.match(mobile, /\.request-log-card-left \{[^}]*width: 20%;/s);
+  assert.match(mobile, /\.request-log-card-left \{[^}]*width: 26%;[^}]*flex: 0 0 26%;[^}]*align-items: center;[^}]*text-align: center;/s);
   assert.match(mobile, /\.request-log-card-left \{[^}]*border-right:/s);
   assert.doesNotMatch(mobile, /request-log-card-right/);
   assert.match(mobile, /\.request-log-card-ipline \.request-log-ban-btn,[\s\S]*?margin: 0 0 0 auto;/);

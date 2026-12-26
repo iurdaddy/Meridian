@@ -5323,13 +5323,15 @@ body.is-site-dragging {
     line-height: 1.45;
   }
   .request-log-card-left {
-    width: 20%;
-    flex: 0 0 20%;
+    width: 26%;
+    flex: 0 0 26%;
     display: flex;
     flex-direction: column;
     justify-content: center;
+    align-items: center;
+    text-align: center;
     gap: 6px;
-    padding-right: 8px;
+    padding-right: 9px;
     border-right: 1px solid rgba(255, 255, 255, 0.06);
   }
   .request-log-card-left .request-log-time { font-size: 12.5px; line-height: 1.35; }
@@ -5363,7 +5365,9 @@ body.is-site-dragging {
     border: 1px solid var(--glass-border);
     border-radius: 999px;
     background: var(--surface);
-    font-size: 12.5px;
+    font-size: 12px;
+    white-space: nowrap;
+    max-width: 100%;
   }
   .request-log-card .request-log-ip {
     color: var(--white-87);

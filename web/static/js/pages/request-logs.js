@@ -793,21 +793,18 @@ function requestLogCardHTML(entry) {
   const exactTime = recordedAtMS ? requestLogFormatDateTime(recordedAtMS) : '未写入时间线';
   const requestTitle = `${String(entry.method || 'GET')} ${String(entry.path || '/')}`;
 
-  // Two columns: time + node on the left (20%), details filling
-  // the rest. The ban button sits inline after the IP, right-aligned,
-  // so the middle gets the full remaining width.
+  // Two columns: time + node + status + category on the left (26%,
+  // center-aligned), details filling the rest. The ban button sits
+  // inline after the IP, right-aligned.
   const left = [];
   if (show.timeline) left.push(`<time class="request-log-time"${recordedAtMS ? ` datetime="${new Date(recordedAtMS).toISOString()}"` : ''} title="${esc(exactTime)}">${esc(requestLogRelativeTime(recordedAtMS))}</time>`);
   if (show.node) left.push(`<span class="request-log-card-node">${esc(entry.site_name || '—')}</span>`);
+  if (show.status) left.push(`<span class="request-log-status ${requestLogStatusClass(status)}">${status || '—'}</span>`);
+  if (show.category) left.push(`<span class="request-log-category">${esc(requestLogCategoryLabel(entry.resource_category))}</span>`);
 
   const lines = [];
-  const meta = [];
-  if (show.status) meta.push(`<span class="request-log-status ${requestLogStatusClass(status)}">${status || '—'}</span>`);
-  if (show.category) meta.push(`<span class="request-log-category">${esc(requestLogCategoryLabel(entry.resource_category))}</span>`);
-  if (meta.length) lines.push(`<div class="request-log-card-line">${meta.join('')}</div>`);
   // IP gets its own line pinned to the middle column's left edge, so
-  // it sits at the exact same position in every card regardless of
-  // badge/category widths.
+  // it sits at the exact same position in every card.
   if (show.client_ip) {
     const clientIP = String(entry.client_ip || '—');
     const city = esc(requestLogCityLabel(entry.client_region));
