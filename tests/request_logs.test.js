@@ -285,7 +285,9 @@ test('request logs keep fixed columns inside a horizontally scrollable table', (
   for (const column of ['node', 'category', 'status', 'ip', 'time']) {
     assert.match(css, new RegExp('\\.request-log-col-' + column + '\\s*\\{[^}]*width:\\s*\\d+px;'));
   }
-  assert.match(css, /\.request-log-category,\s*\.request-log-node,\s*\.request-log-status\s*\{[^}]*white-space:\s*nowrap;/);
+  assert.match(css, /\.request-log-status\s*\{[^}]*white-space:\s*nowrap;/);
+  // Node names wrap in full instead of truncating with an ellipsis.
+  assert.match(css, /\.request-log-node\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
   assert.doesNotMatch(css, /\.request-log-table tbody tr\s*\{\s*height:/);
 });
 
@@ -402,4 +404,15 @@ test('ban dialog pauses refresh and preserves scroll position on close', () => {
   // Buttons wired before mount; overlay tap is an escape hatch.
   assert.ok(source.indexOf("request-log-ban-cancel').onclick") < source.indexOf('  requestLogMountBanOverlay(overlay);'));
   assert.match(source, /event\.target === overlay/);
+});
+
+test('log node names wrap in full and few-column table fits viewport', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
+  const nodeBlock = css.match(/\.request-log-node \{[^}]*\}/)[0];
+  assert.match(nodeBlock, /white-space: normal/);
+  assert.match(nodeBlock, /overflow-wrap: anywhere/);
+  assert.doesNotMatch(nodeBlock, /ellipsis|nowrap/);
+  assert.match(css, /\.request-log-table\.request-log-table-fit \{\s*min-width: 0;/);
+  const source = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/request-logs.js'), 'utf8');
+  assert.match(source, /classList\.toggle\('request-log-table-fit', visibleColumns <= 5\)/);
 });

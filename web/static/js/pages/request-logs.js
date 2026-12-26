@@ -177,6 +177,12 @@ function requestLogApplyColumnVisibility() {
   document.querySelectorAll('[data-log-field="upstream-ua"]').forEach(node => { node.hidden = !requestLogDisplaySettings.upstream_ua; });
   document.querySelectorAll('[data-log-field="backend-address"]').forEach(node => { node.hidden = !requestLogDisplaySettings.backend_address; });
   document.querySelectorAll('[data-log-field="timeline"]').forEach(node => { node.hidden = !requestLogDisplaySettings.timeline; });
+  // With only a few columns visible the table fits the viewport width
+  // (node names wrap in full, IP column is not clipped); with many
+  // columns it keeps a readable minimum width and scrolls sideways.
+  const visibleColumns = Object.values(requestLogDisplaySettings).filter(Boolean).length;
+  const table = document.querySelector ? document.querySelector('.request-log-table') : null;
+  if (table) table.classList.toggle('request-log-table-fit', visibleColumns <= 5);
 }
 
 function requestLogDateInputValue(date) {

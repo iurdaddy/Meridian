@@ -3288,8 +3288,14 @@ body.is-site-dragging {
   overflow: auto;
 }
 .request-log-table {
+  width: 100%;
   min-width: 1080px;
   table-layout: fixed;
+}
+/* Few visible columns: fit the viewport instead of forcing a wide
+   table that clips the IP column on phones. */
+.request-log-table.request-log-table-fit {
+  min-width: 0;
 }
 .request-log-table thead {
   position: sticky;
@@ -3306,10 +3312,10 @@ body.is-site-dragging {
   vertical-align: top;
 }
 .request-log-col-node {
-  width: 115px;
+  width: 150px;
 }
 .request-log-col-category {
-  width: 105px;
+  width: 100px;
 }
 .request-log-col-status {
   width: 70px;
@@ -3329,7 +3335,12 @@ body.is-site-dragging {
 .request-log-col-time {
   width: 110px;
 }
-.request-log-node,
+.request-log-node {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
 .request-log-backend {
   display: block;
   overflow: hidden;
@@ -3390,8 +3401,10 @@ body.is-site-dragging {
 .request-log-table td {
   overflow-wrap: anywhere;
 }
-.request-log-category,
-.request-log-node,
+.request-log-category {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .request-log-status {
   white-space: nowrap;
 }
@@ -4074,6 +4087,16 @@ body.is-site-dragging {
   .request-log-controls {
     padding: 19px 17px;
     gap: 16px 12px;
+  }
+  .request-log-table {
+    min-width: 720px;
+  }
+  .request-log-table.request-log-table-fit {
+    min-width: 0;
+  }
+  .request-log-table th,
+  .request-log-table td {
+    padding: 11px 8px;
   }
   .request-log-search-row {
     gap: 16px;
