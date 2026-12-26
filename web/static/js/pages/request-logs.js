@@ -350,11 +350,11 @@ function renderRequestLogs() {
       <div class="request-log-table-scroll">
         <table class="request-log-table">
           <colgroup>
-            <col class="request-log-col-node" data-log-field="node"><col class="request-log-col-category" data-log-field="category"><col class="request-log-col-status" data-log-field="status">
-            <col class="request-log-col-ip" data-log-field="ip"><col class="request-log-col-ua" data-log-field="ua"><col class="request-log-col-upstream-ua" data-log-field="upstream-ua"><col class="request-log-col-backend" data-log-field="backend-address"><col class="request-log-col-time" data-log-field="timeline">
+            <col class="request-log-col-time" data-log-field="timeline"><col class="request-log-col-node" data-log-field="node"><col class="request-log-col-category" data-log-field="category"><col class="request-log-col-status" data-log-field="status">
+            <col class="request-log-col-ip" data-log-field="ip"><col class="request-log-col-ua" data-log-field="ua"><col class="request-log-col-upstream-ua" data-log-field="upstream-ua"><col class="request-log-col-backend" data-log-field="backend-address">
           </colgroup>
           <thead><tr>
-            <th data-log-field="node">节点</th><th data-log-field="category">资源类别</th><th data-log-field="status">状态</th><th data-log-field="ip">客户端 IP</th><th data-log-field="ua">客户端 UA</th><th data-log-field="upstream-ua">上游 UA</th><th data-log-field="backend-address">后端地址</th><th data-log-field="timeline">时间线</th>
+            <th data-log-field="timeline">时间线</th><th data-log-field="node">节点</th><th data-log-field="category">资源类别</th><th data-log-field="status">状态</th><th data-log-field="ip">客户端 IP</th><th data-log-field="ua">客户端 UA</th><th data-log-field="upstream-ua">上游 UA</th><th data-log-field="backend-address">后端地址</th>
           </tr></thead>
           <tbody id="request-log-body">
             <tr><td colspan="8" class="request-log-empty">正在加载…</td></tr>
@@ -610,6 +610,7 @@ function renderRequestLogRows(logs) {
     const requestTitle = `${String(entry.method || 'GET')} ${String(entry.path || '/')}`;
     return `
       <tr data-log-id="${esc(entry.id || '')}" title="${esc(requestTitle)}">
+        <td data-log-field="timeline"><time class="request-log-time"${recordedAtMS ? ` datetime="${new Date(recordedAtMS).toISOString()}"` : ''} title="${esc(exactTime)}">${esc(requestLogRelativeTime(recordedAtMS))}</time></td>
         <td data-log-field="node"><span class="request-log-node">${esc(entry.site_name || '—')}</span></td>
         <td data-log-field="category"><span class="request-log-category">${esc(requestLogCategoryLabel(entry.resource_category))}</span></td>
         <td data-log-field="status"><span class="request-log-status ${requestLogStatusClass(status)}">${status || '—'}</span></td>
@@ -617,7 +618,6 @@ function renderRequestLogRows(logs) {
         <td data-log-field="ua"><span class="request-log-ua">${esc(entry.user_agent || '—')}</span></td>
         <td data-log-field="upstream-ua"><span class="request-log-ua">${esc(entry.upstream_user_agent || '—')}</span></td>
         <td data-log-field="backend-address"><span class="request-log-backend mono">${esc(entry.backend_address || '—')}</span></td>
-        <td data-log-field="timeline"><time class="request-log-time"${recordedAtMS ? ` datetime="${new Date(recordedAtMS).toISOString()}"` : ''} title="${esc(exactTime)}">${esc(requestLogRelativeTime(recordedAtMS))}</time></td>
       </tr>
     `;
   }).join('');

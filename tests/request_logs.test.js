@@ -246,7 +246,7 @@ test('request log timeline heading aligns with timeline values', () => {
     path.join(__dirname, '..', 'web', 'static', 'css', 'style.css'),
     'utf8',
   );
-  assert.match(source, /\.request-log-table th\[data-log-field="timeline"\],\s*\.request-log-table td\[data-log-field="timeline"\]\s*\{\s*text-align:\s*right;\s*\}/);
+  assert.match(source, /\.request-log-table th\[data-log-field="timeline"\],\s*\.request-log-table td\[data-log-field="timeline"\]\s*\{\s*text-align:\s*center;\s*\}/);
 });
 
 test('request log UA columns are fixed and cannot be resized', () => {
@@ -415,4 +415,19 @@ test('log node names wrap in full and few-column table fits viewport', () => {
   assert.match(css, /\.request-log-table\.request-log-table-fit \{\s*min-width: 0;/);
   const source = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/request-logs.js'), 'utf8');
   assert.match(source, /classList\.toggle\('request-log-table-fit', visibleColumns <= 5\)/);
+});
+
+test('timeline column is leftmost and log cells are compact and centered', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/request-logs.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
+  const fields = ['timeline', 'node', 'category', 'status', 'ip', 'ua', 'upstream-ua', 'backend-address'];
+  for (const tag of ['col', 'th', 'td']) {
+    const order = Array.from(source.matchAll(new RegExp(`<${tag}[^>]*data-log-field="([^"]+)"`, 'g')), m => m[1]);
+    assert.deepEqual(order, fields, tag);
+  }
+  assert.match(css, /\.request-log-table th,\s*\.request-log-table td \{[^}]*padding: 8px 10px;[^}]*text-align: center;[^}]*vertical-align: middle;/s);
+  assert.match(css, /\.request-log-table td \{[^}]*line-height: 1\.35;/s);
+  assert.match(css, /\.request-log-ban-btn \{ margin-top: 4px; \}/);
+  // Mobile tap target for the ban button stays at least 36px tall.
+  assert.match(css, /@media \(max-width: 768px\) \{[\s\S]*?\.request-log-ban-btn,[\s\S]*?min-height: 36px;/);
 });
