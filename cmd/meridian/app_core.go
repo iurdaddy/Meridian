@@ -104,6 +104,13 @@ func isLoopbackHealthProbe(r *http.Request) bool {
 
 func (a *App) publicHostRouter(panel http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// IP blocklist (allowlist wins) covers the panel and site routes
+		// alike; the country restriction is enforced in the site handler
+		// only, so the panel stays reachable from any region.
+		if a.db != nil && !isLoopbackHealthProbe(r) &&
+			accessDenied(w, r, a.db.currentSystemSettings(), a.trustedProxies, false) {
+			return
+		}
 		host := requestPublicHost(r.Host)
 		directTLSHost := ""
 		if a.panelTLSEnabled && r.TLS != nil && !isLoopbackHealthProbe(r) {

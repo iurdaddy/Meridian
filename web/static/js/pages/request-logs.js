@@ -17,6 +17,118 @@ let currentRenderedLogs = [];
 let requestLogUserInteracting = false;
 let requestLogDisplaySettings = { node: true, category: true, status: true, client_ip: true, ua: true, upstream_ua: true, backend_address: true, timeline: true };
 
+
+let requestLogAccessState = { allow: [], block: [] };
+
+function requestLogParseIPv4(value) {
+  const parts = String(value || '').trim().split('.');
+  if (parts.length !== 4) return null;
+  let result = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const n = Number(part);
+    if (n > 255) return null;
+    result = result * 256 + n;
+  }
+  return result;
+}
+
+function requestLogParseIPv6(value) {
+  let text = String(value || '').trim().toLowerCase();
+  if (!text.includes(':')) return null;
+  const v4 = text.match(/(\d+\.\d+\.\d+\.\d+)$/);
+  if (v4) {
+    const n = requestLogParseIPv4(v4[1]);
+    if (n === null) return null;
+    text = text.slice(0, -v4[1].length) + Math.floor(n / 65536).toString(16) + ':' + (n % 65536).toString(16);
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const parse = part => part === '' ? [] : part.split(':').map(g => /^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN);
+  let groups;
+  if (halves.length === 2) {
+    const left = parse(halves[0]), right = parse(halves[1]);
+    if (left.length + right.length > 7) return null;
+    groups = [...left, ...Array(8 - left.length - right.length).fill(0), ...right];
+  } else {
+    groups = parse(text);
+    if (groups.length !== 8) return null;
+  }
+  if (groups.some(g => Number.isNaN(g))) return null;
+  return groups;
+}
+
+function requestLogIPMatches(ip, entry) {
+  const target = String(entry || '').trim();
+  if (!target) return false;
+  const [base, prefixText] = target.split('/');
+  const ip4 = requestLogParseIPv4(ip), base4 = requestLogParseIPv4(base);
+  if (ip4 !== null && base4 !== null) {
+    if (prefixText === undefined) return ip4 === base4;
+    const prefix = Number(prefixText);
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return false;
+    if (prefix === 0) return true;
+    const divisor = 2 ** (32 - prefix);
+    return Math.floor(ip4 / divisor) === Math.floor(base4 / divisor);
+  }
+  const ip6 = requestLogParseIPv6(ip), base6 = requestLogParseIPv6(base);
+  if (ip6 && base6) {
+    let prefix = 128;
+    if (prefixText !== undefined) {
+      prefix = Number(prefixText);
+      if (!Number.isInteger(prefix) || prefix < 0 || prefix > 128) return false;
+    }
+    for (let i = 0; i < 8; i++) {
+      const bits = Math.max(0, Math.min(16, prefix - i * 16));
+      if (!bits) break;
+      const mask = (0xffff << (16 - bits)) & 0xffff;
+      if ((ip6[i] & mask) !== (base6[i] & mask)) return false;
+    }
+    return true;
+  }
+  return String(ip).trim().toLowerCase() === target.toLowerCase();
+}
+
+function requestLogIPAccessState(ip, state, nowSeconds) {
+  const now = nowSeconds || Math.floor(Date.now() / 1000);
+  if ((state?.allow || []).some(entry => requestLogIPMatches(ip, entry))) return 'allow';
+  const blocked = (state?.block || []).some(entry => {
+    const expires = Number(entry?.expires_at_unix) || 0;
+    return (!expires || expires > now) && requestLogIPMatches(ip, entry?.ip_or_cidr);
+  });
+  return blocked ? 'blocked' : 'none';
+}
+
+function requestLogApplyAccessSettings(settings) {
+  let block = [];
+  try {
+    const parsed = JSON.parse(settings?.ip_blocklist || '[]');
+    if (Array.isArray(parsed)) block = parsed.filter(entry => entry && entry.ip_or_cidr);
+  } catch (_) { block = []; }
+  requestLogAccessState = {
+    allow: String(settings?.ip_allowlist || '').split(/[\n,]/).map(v => v.trim()).filter(Boolean),
+    block,
+  };
+  requestLogRefreshBanButtons();
+}
+
+function requestLogBanButtonHTML(ip) {
+  if (!ip || ip === 'hidden' || ip === 'unknown') return '';
+  const state = requestLogIPAccessState(ip, requestLogAccessState);
+  if (state === 'allow') return '<span class="request-log-allow-tag">白名单</span>';
+  if (state === 'blocked') return `<button type="button" class="request-log-ban-btn is-blocked" data-unban-ip="${esc(ip)}" title="点击解除拉黑">已拉黑</button>`;
+  return `<button type="button" class="request-log-ban-btn" data-ban-ip="${esc(ip)}">拉黑</button>`;
+}
+
+function requestLogRefreshBanButtons() {
+  document.querySelectorAll('[data-ban-ip], [data-unban-ip]').forEach(button => {
+    const ip = button.dataset.banIp || button.dataset.unbanIp;
+    const holder = document.createElement('span');
+    holder.innerHTML = requestLogBanButtonHTML(ip);
+    if (holder.firstChild) button.replaceWith(holder.firstChild);
+  });
+}
+
 function requestLogDateOnlyValue(value) {
   if (typeof meridianDateOnlyValue === 'function') return meridianDateOnlyValue(value);
   const date = value instanceof Date ? value : new Date(value);
@@ -262,6 +374,7 @@ function renderRequestLogs() {
     if (typeof meridianSetTimezoneName === 'function' && settings?.schedule_timezone) meridianSetTimezoneName(settings.schedule_timezone);
     if (typeof meridianSetTimezoneOffset === 'function') meridianSetTimezoneOffset(settings?.schedule_timezone_offset);
     requestLogApplyDisplaySettings(settings);
+    requestLogApplyAccessSettings(settings);
   }).catch(() => requestLogApplyDisplaySettings(null));
   const scroller = document.querySelector ? document.querySelector('.request-log-table-scroll') : null;
   if (scroller) {
@@ -271,6 +384,18 @@ function renderRequestLogs() {
   const logBody = document.getElementById('request-log-body');
   if (logBody && logBody.addEventListener) {
     logBody.addEventListener('click', event => {
+      const banButton = event.target.closest ? event.target.closest('[data-ban-ip]') : null;
+      if (banButton) {
+        event.stopPropagation();
+        openRequestLogBanDialog(banButton.dataset.banIp);
+        return;
+      }
+      const unbanButton = event.target.closest ? event.target.closest('[data-unban-ip]') : null;
+      if (unbanButton) {
+        event.stopPropagation();
+        openRequestLogUnbanDialog(unbanButton.dataset.unbanIp);
+        return;
+      }
       const row = event.target.closest ? event.target.closest('tr[data-log-id]') : null;
       if (!row) return;
       const logId = row.dataset.logId;
@@ -421,7 +546,7 @@ function renderRequestLogRows(logs) {
         <td data-log-field="node"><span class="request-log-node">${esc(entry.site_name || '—')}</span></td>
         <td data-log-field="category"><span class="request-log-category">${esc(requestLogCategoryLabel(entry.resource_category))}</span></td>
         <td data-log-field="status"><span class="request-log-status ${requestLogStatusClass(status)}">${status || '—'}</span></td>
-        <td data-log-field="ip"><span class="request-log-ip mono">${esc(entry.client_ip || '—')}</span><small class="request-log-region">${esc(entry.client_region || '')}</small></td>
+        <td data-log-field="ip"><span class="request-log-ip mono">${esc(entry.client_ip || '—')}</span><small class="request-log-region">${esc(entry.client_region || '')}</small>${requestLogBanButtonHTML(entry.client_ip)}</td>
         <td data-log-field="ua"><span class="request-log-ua">${esc(entry.user_agent || '—')}</span></td>
         <td data-log-field="upstream-ua"><span class="request-log-ua">${esc(entry.upstream_user_agent || '—')}</span></td>
         <td data-log-field="backend-address"><span class="request-log-backend mono">${esc(entry.backend_address || '—')}</span></td>
@@ -451,4 +576,80 @@ async function clearAssetCache() {
   } catch (error) {
     Toast.error(error.message);
   }
+}
+
+function openRequestLogBanDialog(ip) {
+  document.querySelector('.request-log-ban-overlay')?.remove();
+  const overlay = document.createElement('div');
+  overlay.className = 'request-log-ban-overlay';
+  overlay.innerHTML = `<div class="request-log-ban-dialog" role="dialog" aria-label="拉黑 IP">
+    <h3>拉黑 ${esc(ip)}</h3>
+    <p>拉黑后该 IP 访问 Emby 站点和后台面板都会被拒绝，白名单里的 IP 不受影响。</p>
+    <label class="settings-field"><span>拉黑时长</span><div><select class="form-select" id="request-log-ban-duration">
+      <option value="3600">1 小时</option><option value="86400">1 天</option>
+      <option value="604800">7 天</option><option value="0" selected>永久</option>
+    </select></div></label>
+    <div class="settings-save-bar">
+      <button type="button" class="telegram-btn" id="request-log-ban-cancel">取消</button>
+      <button type="button" class="telegram-btn danger danger-filled" id="request-log-ban-confirm">确认拉黑</button>
+    </div>
+  </div>`;
+  document.body.appendChild(overlay);
+  overlay.querySelector('#request-log-ban-cancel').onclick = () => overlay.remove();
+  overlay.addEventListener('click', event => { if (event.target === overlay) overlay.remove(); });
+  overlay.querySelector('#request-log-ban-confirm').onclick = async () => {
+    const button = overlay.querySelector('#request-log-ban-confirm');
+    button.disabled = true;
+    try {
+      const duration = Number(overlay.querySelector('#request-log-ban-duration').value) || 0;
+      await API.blockIP({ ip, duration_seconds: duration, note: '请求日志一键拉黑' });
+      requestLogAccessState.block = requestLogAccessState.block.filter(entry => entry.ip_or_cidr !== ip);
+      requestLogAccessState.block.push({ ip_or_cidr: ip, expires_at_unix: duration ? Math.floor(Date.now() / 1000) + duration : 0, note: '请求日志一键拉黑', created_at: Math.floor(Date.now() / 1000) });
+      requestLogRefreshBanButtons();
+      Toast.success(`已拉黑 ${ip}`);
+      overlay.remove();
+    } catch (error) {
+      Toast.error('拉黑失败：' + error.message);
+      button.disabled = false;
+    }
+  };
+}
+
+function openRequestLogUnbanDialog(ip) {
+  document.querySelector('.request-log-ban-overlay')?.remove();
+  const covering = requestLogAccessState.block.filter(entry => {
+    const expires = Number(entry.expires_at_unix) || 0;
+    return (!expires || expires > Math.floor(Date.now() / 1000)) && requestLogIPMatches(ip, entry.ip_or_cidr);
+  });
+  const viaRange = covering.some(entry => String(entry.ip_or_cidr).includes('/'));
+  const overlay = document.createElement('div');
+  overlay.className = 'request-log-ban-overlay';
+  overlay.innerHTML = `<div class="request-log-ban-dialog" role="dialog" aria-label="解除拉黑">
+    <h3>解除拉黑 ${esc(ip)}？</h3>
+    <p>${viaRange ? '这个 IP 是被网段规则拉黑的，解除会同时移除整条网段规则。' : '解除后该 IP 可以重新访问 Emby 站点和后台面板。'}</p>
+    <div class="settings-save-bar">
+      <button type="button" class="telegram-btn" id="request-log-unban-cancel">取消</button>
+      <button type="button" class="telegram-btn primary" id="request-log-unban-confirm">确认解除</button>
+    </div>
+  </div>`;
+  document.body.appendChild(overlay);
+  overlay.querySelector('#request-log-unban-cancel').onclick = () => overlay.remove();
+  overlay.addEventListener('click', event => { if (event.target === overlay) overlay.remove(); });
+  overlay.querySelector('#request-log-unban-confirm').onclick = async () => {
+    const button = overlay.querySelector('#request-log-unban-confirm');
+    button.disabled = true;
+    try {
+      const settings = await API.getSystemSettings();
+      let entries = [];
+      try { entries = JSON.parse(settings.ip_blocklist || '[]'); } catch (_) { entries = []; }
+      settings.ip_blocklist = JSON.stringify((Array.isArray(entries) ? entries : []).filter(entry => !requestLogIPMatches(ip, entry?.ip_or_cidr)));
+      await API.saveSystemSettings(settings);
+      requestLogApplyAccessSettings(settings);
+      Toast.success(`已解除拉黑 ${ip}`);
+      overlay.remove();
+    } catch (error) {
+      Toast.error('解除失败：' + error.message);
+      button.disabled = false;
+    }
+  };
 }

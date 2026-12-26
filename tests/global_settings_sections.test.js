@@ -13,6 +13,7 @@ test('every global settings section renderer is defined', () => {
   for (const renderer of [
     'renderSystemUIForm',
     'renderDomainBindingForm',
+    'renderAccessControlForm',
     'renderLogSettingsForm',
     'renderUpdateSettings',
   ]) {

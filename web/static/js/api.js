@@ -205,6 +205,7 @@ const API = {
   },
   getSystemSettings() { return this.request('GET', '/api/system-settings'); },
   saveSystemSettings(data) { return this.request('POST', '/api/system-settings', data); },
+  blockIP(data) { return this.request('POST', '/api/access-control/block', data); },
 
   // Sites
   ingressCapabilities() { return this.request('GET', '/api/ingress-capabilities'); },

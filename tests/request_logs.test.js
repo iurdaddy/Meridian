@@ -348,3 +348,33 @@ test('log source selection persists, review is temporary and manual exclusions s
   assert.equal(sandbox.requestLogSavedCrawlerMode(), 'all');
   assert.deepEqual(Array.from(saved.values()), ['all']);
 });
+
+test('log ban state distinguishes allowlist, blocked, expired and CIDR entries', () => {
+  const helpers = loadRequestLogHelpers();
+  const now = 1700000000;
+  const state = {
+    allow: ['198.51.100.0/24', '2001:db8::1'],
+    block: [
+      { ip_or_cidr: '203.0.113.99', expires_at_unix: 0 },
+      { ip_or_cidr: '192.0.2.0/24', expires_at_unix: now + 3600 },
+      { ip_or_cidr: '203.0.113.100', expires_at_unix: now - 10 },
+      { ip_or_cidr: '198.51.100.7', expires_at_unix: 0 },
+      { ip_or_cidr: '2001:db8:1::/48', expires_at_unix: 0 },
+    ],
+  };
+  assert.equal(helpers.requestLogIPAccessState('203.0.113.99', state, now), 'blocked');
+  assert.equal(helpers.requestLogIPAccessState('192.0.2.55', state, now), 'blocked');
+  assert.equal(helpers.requestLogIPAccessState('203.0.113.100', state, now), 'none');
+  assert.equal(helpers.requestLogIPAccessState('198.51.100.7', state, now), 'allow');
+  assert.equal(helpers.requestLogIPAccessState('2001:db8::1', state, now), 'allow');
+  assert.equal(helpers.requestLogIPAccessState('2001:db8:1::5', state, now), 'blocked');
+  assert.equal(helpers.requestLogIPAccessState('203.0.113.1', state, now), 'none');
+});
+
+test('log ban dialog defaults to permanent with filled confirm button', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'web', 'static', 'js', 'pages', 'request-logs.js'), 'utf8');
+  assert.match(source, /<option value="0" selected>永久<\/option>/);
+  assert.match(source, /danger danger-filled/);
+  const settings = fs.readFileSync(path.join(__dirname, '..', 'web', 'static', 'js', 'pages', 'global-settings.js'), 'utf8');
+  assert.match(settings, /<option value="0" selected>永久<\/option>/);
+});

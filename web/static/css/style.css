@@ -30,6 +30,11 @@
   --surface-active: rgba(255, 255, 255, 0.1);
   --glass: #111419;
   --glass-border: #242830;
+  /* Frosted-glass modal surface (iOS-style): translucent panel + backdrop blur */
+  --glass-surface: rgba(24, 28, 36, 0.72);
+  --glass-surface-fallback: rgba(20, 24, 31, 0.97);
+  --glass-edge: rgba(255, 255, 255, 0.1);
+  --glass-blur: blur(20px) saturate(160%);
   --panel-border: var(--glass-border);
   --white: #f2f4f8;
   --white-87: #d4d9e2;
@@ -1983,6 +1988,7 @@ body.is-site-dragging {
   justify-content: center;
   padding: 28px;
   background: rgba(0, 0, 0, 0.7);
+  -webkit-backdrop-filter: blur(7px);
   backdrop-filter: blur(7px);
 }
 .modal-overlay.active {
@@ -1995,10 +2001,12 @@ body.is-site-dragging {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid #363e4b;
+  border: 1px solid var(--glass-edge);
   border-radius: max(var(--ui-radius), 12px);
-  background: var(--panel);
-  box-shadow: 0 28px 100px rgba(0, 0, 0, 0.5);
+  background: var(--glass-surface);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 28px 100px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   animation: fadeUp 0.2s var(--ease);
 }
 .modal-header {
@@ -4990,3 +4998,128 @@ body.is-site-dragging {
 .account-reminder-history-row.is-failed { border-color: rgba(239, 68, 68, .42); }
 .account-reminder-history-actions { display: flex; gap: 8px; margin-top: 4px; }
 .account-reminder-history-actions .btn-ghost { padding: 3px 8px; font-size: 12px; }
+
+.access-block-row {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06);
+  font-size: 13px; color: var(--white-87);
+}
+.access-block-row .access-unblock-btn { margin-left: auto; }
+.request-log-ban-btn,
+.access-unblock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 14px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--panel-raised);
+  color: var(--white-87);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.08s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.request-log-ban-btn { margin-top: 7px; }
+.request-log-ban-btn:hover,
+.request-log-ban-btn:focus-visible {
+  border-color: #414b5b;
+  background: var(--surface-hover);
+  color: var(--white);
+}
+.request-log-ban-btn.is-blocked {
+  border-color: #c93a44;
+  background: #c93a44;
+  color: #fff;
+}
+.request-log-ban-btn.is-blocked:hover,
+.request-log-ban-btn.is-blocked:focus-visible {
+  border-color: #d64550;
+  background: #d64550;
+  color: #fff;
+}
+.request-log-allow-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  margin-top: 7px;
+  padding: 4px 14px;
+  border: 1px solid color-mix(in srgb, var(--green, #4caf7d) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--green, #4caf7d) 14%, transparent);
+  color: var(--green, #4caf7d);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.telegram-btn.danger.danger-filled {
+  border-color: #c93a44;
+  background: #c93a44;
+  color: #fff;
+}
+.telegram-btn.danger.danger-filled:hover:not(:disabled) {
+  border-color: #d64550;
+  background: #d64550;
+  color: #fff;
+}
+.telegram-btn.danger.danger-filled:disabled { opacity: 0.55; }
+.request-log-ban-btn:active { transform: scale(0.96); }
+.access-unblock-btn {
+  border-color: var(--glass-border);
+  background: var(--panel-raised);
+  color: var(--white-87);
+  font-weight: 500;
+}
+.access-unblock-btn:hover,
+.access-unblock-btn:focus-visible {
+  border-color: #414b5b;
+  background: var(--surface-hover);
+  color: var(--white);
+}
+.access-unblock-btn:active { transform: scale(0.96); }
+@media (max-width: 768px) {
+  .request-log-ban-btn,
+  .access-unblock-btn,
+  .request-log-allow-tag {
+    min-height: 36px;
+    min-width: 64px;
+    padding: 6px 16px;
+    font-size: 13px;
+  }
+  .request-log-ban-btn { margin-top: 8px; }
+  .access-block-row { gap: 8px 12px; }
+  .request-log-ban-overlay { padding: 14px; align-items: flex-end; }
+  .request-log-ban-dialog { padding: 18px; border-radius: 18px 18px 14px 14px; }
+  .request-log-ban-dialog .settings-save-bar > button {
+    flex: 1;
+    min-height: 44px;
+  }
+}
+.request-log-ban-overlay {
+  position: fixed; inset: 0; z-index: 1000; display: flex;
+  align-items: center; justify-content: center; padding: 20px;
+  background: rgba(0,0,0,0.55);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.request-log-ban-dialog {
+  width: min(420px, 100%); padding: 20px; border-radius: 16px;
+  background: var(--glass-surface); color: var(--white-87);
+  border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  animation: fadeUp 0.2s var(--ease);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .modal, .request-log-ban-dialog { background: var(--glass-surface-fallback); }
+}
+.request-log-ban-dialog h3 { margin: 0 0 8px; font-size: 16px; overflow-wrap: anywhere; }
+.request-log-ban-dialog p { margin: 0 0 14px; font-size: 13px; color: var(--white-60); }

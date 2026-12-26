@@ -23,7 +23,7 @@ async function loadAppliedSystemSettings() {
 function globalSettingsNav(active) {
   const button = (id, label) => `<button type="button" class="settings-nav-item ${active === id ? 'active' : ''}" data-settings-section="${id}">${label}</button>`;
   return `<aside class="settings-section-nav">
-    ${button('system-ui', '系统设置')}${button('domains', '多域名绑定')}${button('logs', '日志设置')}${button('updates', '版本更新')}
+    ${button('system-ui', '系统设置')}${button('domains', '多域名绑定')}${button('access', '访问控制')}${button('logs', '日志设置')}${button('updates', '版本更新')}
     <a href="#settings-tls" class="settings-nav-item ${active === 'tls' ? 'active' : ''}">TLS 设置</a>
     <a href="#telegram-report" class="settings-nav-item ${active === 'telegram' ? 'active' : ''}">Telegram Bot</a>
     <a href="#backup-restore" class="settings-nav-item ${active === 'backup' ? 'active' : ''}">备份与恢复</a>
@@ -206,8 +206,11 @@ function paintGlobalSettings(page = document.getElementById('page-global-setting
     ? renderLogSettingsForm(globalSettingsCache)
     : globalSettingsSection === 'domains'
       ? renderDomainBindingForm(globalSettingsCache)
-      : renderSystemUIForm(globalSettingsCache);
+      : globalSettingsSection === 'access'
+        ? renderAccessControlForm(globalSettingsCache)
+        : renderSystemUIForm(globalSettingsCache);
   bindUpdateSettings(page);
+  bindAccessControl(page);
   const saveButton = page.querySelector('#settings-save');
   if (saveButton) saveButton.onclick = saveGlobalSettings;
   page.querySelectorAll('[data-setting-choice]').forEach(button => {
@@ -341,6 +344,13 @@ async function saveGlobalSettings() {
     const timezoneInput = document.getElementById('setting-schedule-timezone');
     s.schedule_timezone = timezoneInput ? timezoneInput.value : (s.schedule_timezone || 'Asia/Shanghai');
     s.schedule_timezone_offset = numericSetting('setting-schedule-timezone-offset', s.schedule_timezone_offset);
+  } else if (globalSettingsSection === 'access') {
+    s.ip_allowlist = document.getElementById('setting-ip-allowlist')?.value.trim() || '';
+    s.ip_blocklist = JSON.stringify(accessBlockEntries);
+    s.geo_restriction_mode = document.getElementById('setting-geo-mode')?.value || 'off';
+    const codes = [...document.querySelectorAll('[data-geo-country]:checked')].map(input => input.dataset.geoCountry);
+    const extra = (document.getElementById('setting-geo-extra')?.value || '').split(/[\s,;]+/).filter(Boolean);
+    s.geo_countries = [...new Set([...codes, ...extra.map(code => code.toUpperCase())])].join(',');
   } else if (globalSettingsSection === 'domains') {
     const pathHostsInput = document.getElementById('setting-path-ingress-hosts');
     if (pathHostsInput) s.path_ingress_hosts = pathHostsInput.value.trim();
@@ -398,6 +408,98 @@ async function saveGlobalSettings() {
       button.textContent = '保存设置';
     }
   }
+}
+
+
+const GEO_COMMON_COUNTRIES = [['CN', '大陆'], ['TW', '台湾'], ['HK', '香港'], ['MO', '澳门'], ['JP', '日本'], ['KR', '韩国'], ['SG', '新加坡'], ['US', '美国']];
+let accessBlockEntries = [];
+
+function parseAccessBlocklist(raw) {
+  try {
+    const entries = JSON.parse(raw || '[]');
+    return Array.isArray(entries) ? entries.filter(entry => entry && entry.ip_or_cidr) : [];
+  } catch (_) { return []; }
+}
+
+function accessBlockExpiryLabel(entry) {
+  const expires = Number(entry.expires_at_unix) || 0;
+  if (!expires) return '永久';
+  return '至 ' + new Date(expires * 1000).toLocaleString('zh-CN', { hour12: false });
+}
+
+function renderAccessBlockRows() {
+  if (!accessBlockEntries.length) return '<p class="settings-panel-help">黑名单为空。也可以在请求日志里点 IP 旁边的「拉黑」直接添加。</p>';
+  return accessBlockEntries.map((entry, index) => `<div class="access-block-row">
+    <span class="mono">${esc(entry.ip_or_cidr)}</span>
+    <span>${esc(entry.note || '')}</span>
+    <span>${esc(accessBlockExpiryLabel(entry))}</span>
+    <button type="button" class="access-unblock-btn" data-access-unblock="${index}">解除</button>
+  </div>`).join('');
+}
+
+function renderAccessControlForm(s) {
+  accessBlockEntries = parseAccessBlocklist(s.ip_blocklist);
+  const selected = new Set(String(s.geo_countries || '').split(',').map(code => code.trim().toUpperCase()).filter(Boolean));
+  const commonCodes = new Set(GEO_COMMON_COUNTRIES.map(([code]) => code));
+  const extra = [...selected].filter(code => !commonCodes.has(code)).join(', ');
+  const mode = s.geo_restriction_mode || 'off';
+  return `<section class="settings-panel"><header><h2>IP 白名单</h2></header>
+    <p class="settings-panel-help">白名单里的 IP 永远放行，不受黑名单和地区限制影响。开启地区限制前，先把你自己常用的 IP 加进来。每行一个 IP 或网段，如 203.0.113.10 或 203.0.113.0/24。</p>
+    <label class="settings-field"><span>白名单</span><div><textarea class="form-input" id="setting-ip-allowlist" rows="4" spellcheck="false" placeholder="每行一个 IP 或网段">${esc(s.ip_allowlist || '')}</textarea></div></label>
+  </section>
+  <section class="settings-panel"><header><h2>IP 黑名单</h2></header>
+    <p class="settings-panel-help">黑名单里的 IP 访问 Emby 站点和后台面板都会被拒绝。到期自动解除，解除后记得点保存。</p>
+    <div id="access-block-rows">${renderAccessBlockRows()}</div>
+    <div class="settings-grid">
+      ${settingsText('access-block-ip', 'IP 或网段', '', '如 203.0.113.99', '')}
+      <label class="settings-field"><span>拉黑时长</span><div><select class="form-select" id="access-block-duration">
+        <option value="3600">1 小时</option><option value="86400">1 天</option>
+        <option value="604800">7 天</option><option value="0" selected>永久</option>
+      </select></div></label>
+      ${settingsText('access-block-note', '备注', '', '可选', '')}
+    </div>
+    <div class="settings-save-bar"><button class="telegram-btn" type="button" id="access-block-add">加入黑名单</button></div>
+  </section>
+  <section class="settings-panel"><header><h2>地区限制</h2></header>
+    <p class="settings-panel-help">按 Cloudflare 判断的访客地区限制 Emby 站点，后台面板不受影响。没走 Cloudflare 的直连访问判断不了地区，会直接放行。</p>
+    <label class="settings-field"><span>限制方式</span><div><select class="form-select" id="setting-geo-mode">
+      <option value="off" ${mode === 'off' ? 'selected' : ''}>关闭</option>
+      <option value="allow" ${mode === 'allow' ? 'selected' : ''}>仅允许所选地区</option>
+      <option value="block" ${mode === 'block' ? 'selected' : ''}>拦截所选地区</option>
+    </select></div></label>
+    <div class="settings-check-grid">
+      ${GEO_COMMON_COUNTRIES.map(([code, label]) => `<label class="settings-check"><input type="checkbox" data-geo-country="${code}" ${selected.has(code) ? 'checked' : ''}><span class="settings-check-copy"><strong>${label} ${code}</strong></span></label>`).join('')}
+    </div>
+    ${settingsText('setting-geo-extra', '其他地区代码', extra, '如 GB, DE', '两位字母代码，逗号分隔。')}
+  </section>${settingsSaveBar()}`;
+}
+
+function bindAccessControl(page) {
+  const rows = page.querySelector('#access-block-rows');
+  if (!rows) return;
+  rows.onclick = event => {
+    const button = event.target.closest('[data-access-unblock]');
+    if (!button) return;
+    accessBlockEntries.splice(Number(button.dataset.accessUnblock), 1);
+    rows.innerHTML = renderAccessBlockRows();
+  };
+  const add = page.querySelector('#access-block-add');
+  if (add) add.onclick = () => {
+    const ip = page.querySelector('#access-block-ip').value.trim();
+    if (!ip) return Toast.error('请填写要拉黑的 IP 或网段');
+    const duration = Number(page.querySelector('#access-block-duration').value) || 0;
+    accessBlockEntries = accessBlockEntries.filter(entry => entry.ip_or_cidr !== ip);
+    accessBlockEntries.push({
+      ip_or_cidr: ip,
+      expires_at_unix: duration ? Math.floor(Date.now() / 1000) + duration : 0,
+      note: page.querySelector('#access-block-note').value.trim(),
+      created_at: Math.floor(Date.now() / 1000),
+    });
+    rows.innerHTML = renderAccessBlockRows();
+    page.querySelector('#access-block-ip').value = '';
+    page.querySelector('#access-block-note').value = '';
+    Toast.success('已加入黑名单，点保存设置后生效');
+  };
 }
 
 function renderUpdateSettings() {

@@ -340,6 +340,9 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			pm.database.EnqueueRequestLog(requestLogEntry)
 		}()
 		w = requestLogWriter
+		if accessDenied(w, r, pm.database.currentSystemSettings(), inst.trustedProxies, true) {
+			return
+		}
 		requestCtx, requestCancel := context.WithCancel(r.Context())
 		requestCtx = context.WithValue(requestCtx, originalRequestContextKey{}, clientRequestContext)
 		backendTracker := &backendAddressTracker{}
