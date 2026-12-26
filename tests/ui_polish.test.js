@@ -209,3 +209,14 @@ test('dialog overlays do not swallow button taps on iOS', () => {
   assert.match(cssSource, /\.request-log-ban-dialog button[^{]*\{[^}]*touch-action: manipulation;/);
   assert.match(cssSource, /\.modal button[^{]*\{[^}]*pointer-events: auto;/);
 });
+
+test('floating back-to-top button watches window and log scrollers', () => {
+  assert.match(indexSource, /class="back-to-top" id="back-to-top"[^>]*aria-label="回到顶部"/);
+  assert.match(appSource, /querySelector\('\.page\.active \.request-log-table-scroll'\)/);
+  assert.match(appSource, /Math\.max\(windowTop, innerTop\) > 400/);
+  assert.match(appSource, /document\.addEventListener\('scroll'[\s\S]*?\}, true\);/);
+  assert.match(appSource, /scroller\.scrollTo\(\{ top: 0, behavior \}\)/);
+  assert.match(appSource, /window\.scrollTo\(\{ top: 0, left: 0, behavior \}\)/);
+  assert.match(cssSource, /\.back-to-top \{[^}]*position: fixed;[^}]*right: max\(18px, env\(safe-area-inset-right\)\);[^}]*bottom: calc\(18px \+ env\(safe-area-inset-bottom\)\);[^}]*z-index: 900;[^}]*border-radius: 50%;[^}]*backdrop-filter: var\(--glass-blur\);[^}]*visibility: hidden;/s);
+  assert.match(cssSource, /\.back-to-top\.visible \{[^}]*opacity: 1;[^}]*visibility: visible;[^}]*pointer-events: auto;/s);
+});

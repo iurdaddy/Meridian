@@ -116,6 +116,80 @@
 
   document.getElementById('modal-close').addEventListener('click', closeModal);
 
+  // Floating back-to-top control. The document scrolls most pages, while
+  // the request-log list has its own inner scroller, so watch both: show
+  // the button when either is deep enough and reset both on click.
+  const backToTopButtonEl = document.getElementById('back-to-top');
+  const backToTopScrollers = new Set();
+  let backToTopTicking = false;
+
+  function collectBackToTopScrollers() {
+    if (typeof document.querySelector === 'function') {
+      const logScroller = document.querySelector('.page.active .request-log-table-scroll');
+      if (logScroller) backToTopScrollers.add(logScroller);
+    }
+    for (const scroller of [...backToTopScrollers]) {
+      const page = scroller && typeof scroller.closest === 'function' ? scroller.closest('.page') : null;
+      if (!scroller || scroller.isConnected === false || (page && !page.classList.contains('active'))) {
+        backToTopScrollers.delete(scroller);
+      }
+    }
+    return [...backToTopScrollers];
+  }
+
+  function updateBackToTopVisibility() {
+    backToTopTicking = false;
+    if (!backToTopButtonEl) return;
+    const shellActive = !shellEl || !shellEl.classList || shellEl.classList.contains('active');
+    const modalActive = document.getElementById('modal-overlay')?.classList?.contains('active');
+    const banDialogActive = typeof document.querySelector === 'function' &&
+      !!document.querySelector('.request-log-ban-overlay');
+    const windowTop = window.scrollY || document.documentElement?.scrollTop || 0;
+    const innerTop = collectBackToTopScrollers()
+      .reduce((deepest, scroller) => Math.max(deepest, scroller.scrollTop || 0), 0);
+    const visible = shellActive && !modalActive && !banDialogActive &&
+      Math.max(windowTop, innerTop) > 400;
+    backToTopButtonEl.classList.toggle('visible', visible);
+    backToTopButtonEl.setAttribute('aria-hidden', String(!visible));
+    backToTopButtonEl.tabIndex = visible ? 0 : -1;
+  }
+
+  function scheduleBackToTopUpdate() {
+    if (backToTopTicking) return;
+    backToTopTicking = true;
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(updateBackToTopVisibility);
+    } else {
+      updateBackToTopVisibility();
+    }
+  }
+
+  if (backToTopButtonEl) {
+    document.addEventListener('scroll', function(event) {
+      const target = event && event.target;
+      if (target && target.nodeType === 1 && typeof target.scrollTop === 'number' &&
+          !target.closest?.('.modal-overlay, .request-log-ban-overlay, .sidebar')) {
+        backToTopScrollers.add(target);
+      }
+      scheduleBackToTopUpdate();
+    }, true);
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('scroll', scheduleBackToTopUpdate, { passive: true });
+      window.addEventListener('hashchange', scheduleBackToTopUpdate);
+      window.addEventListener('resize', scheduleBackToTopUpdate, { passive: true });
+    }
+    backToTopButtonEl.addEventListener('click', function() {
+      const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        ? 'auto' : 'smooth';
+      for (const scroller of collectBackToTopScrollers()) {
+        if (typeof scroller.scrollTo === 'function') scroller.scrollTo({ top: 0, behavior });
+        else scroller.scrollTop = 0;
+      }
+      window.scrollTo({ top: 0, left: 0, behavior });
+    });
+    updateBackToTopVisibility();
+  }
+
   document.addEventListener('keydown', function(e) {
     if (!document.getElementById('modal-overlay').classList.contains('active')) return;
     if (e.key === 'Escape') closeModal();
@@ -522,6 +596,7 @@
     stopLoginRetryCountdown();
     loginEl.classList.add('hidden');
     shellEl.classList.add('active');
+    scheduleBackToTopUpdate();
 
     const avatar = document.getElementById('avatar-initial');
     if (avatar) avatar.textContent = (API.username || 'A')[0].toUpperCase();
@@ -572,6 +647,7 @@
     await API.logout();
     loginEl.classList.remove('hidden');
     shellEl.classList.remove('active');
+    scheduleBackToTopUpdate();
     showLoginMode();
     document.getElementById('inp-password').value = '';
     Toast.info('已退出登录');
