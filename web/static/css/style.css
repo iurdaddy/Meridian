@@ -5035,12 +5035,75 @@ body.is-site-dragging {
 .account-reminder-history-actions { display: flex; gap: 8px; margin-top: 4px; }
 .account-reminder-history-actions .btn-ghost { padding: 3px 8px; font-size: 12px; }
 
+/* Access control: collapsible compact sections */
+.access-panel { padding: 18px 22px; }
+.access-panel .settings-panel-help { margin-bottom: 12px; line-height: 1.65; }
+.access-section-head {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  min-height: 40px; padding: 2px 0; border: 0; background: none;
+  color: inherit; text-align: left; cursor: pointer;
+}
+.access-section-summary {
+  margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--white-38); font-size: 12px;
+}
+.access-section-chevron {
+  flex: 0 0 auto; color: var(--white-38); font-size: 18px; line-height: 1;
+  transform: rotate(90deg); transition: transform 0.16s ease;
+}
+.access-panel.is-collapsed .access-section-chevron { transform: rotate(0deg); }
+.access-panel.is-collapsed .access-section-body { display: none; }
+.access-section-body { margin-top: 10px; }
+.access-empty { margin: 0; color: var(--white-38); font-size: 12px; line-height: 1.6; }
+.access-block-list {
+  max-height: 236px; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; scrollbar-width: thin;
+}
 .access-block-row {
-  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-  padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center; gap: 10px; min-height: 46px;
+  padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.06);
   font-size: 13px; color: var(--white-87);
 }
-.access-block-row .access-unblock-btn { margin-left: auto; }
+.access-block-row:last-child { border-bottom: 0; }
+.access-block-main { min-width: 0; display: grid; gap: 1px; }
+.access-block-ip, .access-block-note {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.access-block-note { color: var(--white-38); font-size: 11px; }
+.access-block-expiry { color: var(--white-60); font-size: 12px; white-space: nowrap; }
+.access-add-toggle {
+  display: inline-flex; align-items: center; min-height: 38px; margin-top: 10px;
+  padding: 6px 16px; border: 1px solid var(--glass-border); border-radius: 999px;
+  background: var(--panel-raised); color: var(--white-87);
+  font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.access-add-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px; margin-top: 14px;
+}
+.access-auto-grid { gap: 14px; }
+.access-geo-mode { max-width: 320px; margin-bottom: 14px; }
+.access-geo-chips {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+}
+.access-geo-chip {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 40px; padding: 7px 6px; border: 1px solid var(--glass-border);
+  border-radius: 999px; background: var(--panel-soft); cursor: pointer;
+  font-size: 12px; white-space: nowrap;
+}
+.access-geo-chip:has(input:checked) { border-color: #334663; background: var(--blue-dim); color: #b8d3ff; }
+.access-geo-chip input { margin: 0; flex: 0 0 auto; }
+.access-geo-extra { margin-top: 14px; max-width: 420px; }
+@media (max-width: 768px) {
+  .access-panel { padding: 14px 16px; }
+  .access-add-grid { grid-template-columns: 1fr 1fr; }
+  .access-add-grid > :first-child { grid-column: 1 / -1; }
+  .access-geo-chips { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .access-geo-chip { min-height: 38px; padding: 6px 2px; font-size: 11px; gap: 4px; }
+  .access-block-list { max-height: 240px; }
+}
 .request-log-ban-btn,
 .access-unblock-btn {
   display: inline-flex;
@@ -5130,7 +5193,6 @@ body.is-site-dragging {
     font-size: 13px;
   }
   .request-log-ban-btn { margin-top: 8px; }
-  .access-block-row { gap: 8px 12px; }
   .request-log-ban-overlay { padding: 14px; align-items: flex-end; }
   .request-log-ban-dialog { padding: 18px; border-radius: 18px 18px 14px 14px; }
   .request-log-ban-dialog .settings-save-bar > button {

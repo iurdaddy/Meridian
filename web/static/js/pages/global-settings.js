@@ -428,17 +428,49 @@ function parseAccessBlocklist(raw) {
 function accessBlockExpiryLabel(entry) {
   const expires = Number(entry.expires_at_unix) || 0;
   if (!expires) return '永久';
-  return '至 ' + new Date(expires * 1000).toLocaleString('zh-CN', { hour12: false });
+  const d = new Date(expires * 1000);
+  const pad = n => String(n).padStart(2, '0');
+  const year = d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '-';
+  return `至 ${year}${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function renderAccessBlockRows() {
-  if (!accessBlockEntries.length) return '<p class="settings-panel-help">黑名单为空。也可以在请求日志里点 IP 旁边的「拉黑」直接添加。</p>';
+  if (!accessBlockEntries.length) return '<p class="access-empty">黑名单为空，也可以在请求日志里点「拉黑」添加。</p>';
   return accessBlockEntries.map((entry, index) => `<div class="access-block-row">
-    <span class="mono">${esc(entry.ip_or_cidr)}</span>
-    <span>${esc(entry.note || '')}</span>
-    <span>${esc(accessBlockExpiryLabel(entry))}</span>
+    <span class="access-block-main"><span class="mono access-block-ip" title="${esc(entry.ip_or_cidr)}">${esc(entry.ip_or_cidr)}</span>${entry.note ? `<span class="access-block-note" title="${esc(entry.note)}">${esc(entry.note)}</span>` : ''}</span>
+    <span class="access-block-expiry">${esc(accessBlockExpiryLabel(entry))}</span>
     <button type="button" class="access-unblock-btn" data-access-unblock="${index}">解除</button>
   </div>`).join('');
+}
+
+const ACCESS_SECTION_STATE_KEY = 'meridian.accessSections.v1';
+function accessSectionOpen(key, defaultOpen) {
+  try {
+    const state = JSON.parse(localStorage.getItem(ACCESS_SECTION_STATE_KEY) || '{}');
+    if (typeof state[key] === 'boolean') return state[key];
+  } catch (_) { /* storage optional */ }
+  return defaultOpen;
+}
+function saveAccessSectionOpen(key, open) {
+  try {
+    const state = JSON.parse(localStorage.getItem(ACCESS_SECTION_STATE_KEY) || '{}');
+    state[key] = open;
+    localStorage.setItem(ACCESS_SECTION_STATE_KEY, JSON.stringify(state));
+  } catch (_) { /* storage optional */ }
+}
+
+// Collapsible access-control section: header carries a one-line summary so a
+// collapsed section still shows its current setting.
+function accessSection(key, title, summary, body, defaultOpen) {
+  const open = accessSectionOpen(key, defaultOpen);
+  return `<section class="settings-panel access-panel${open ? '' : ' is-collapsed'}" data-access-section="${key}">
+    <button type="button" class="access-section-head" data-access-toggle="${key}" aria-expanded="${open}">
+      <h2>${title}</h2>
+      <span class="access-section-summary" data-access-summary="${key}">${esc(summary)}</span>
+      <span class="access-section-chevron" aria-hidden="true">›</span>
+    </button>
+    <div class="access-section-body">${body}</div>
+  </section>`;
 }
 
 function renderAccessControlForm(s) {
@@ -447,27 +479,35 @@ function renderAccessControlForm(s) {
   const commonCodes = new Set(GEO_COMMON_COUNTRIES.map(([code]) => code));
   const extra = [...selected].filter(code => !commonCodes.has(code)).join(', ');
   const mode = s.geo_restriction_mode || 'off';
-  return `<section class="settings-panel"><header><h2>IP 白名单</h2></header>
+  const allowCount = String(s.ip_allowlist || '').split('\n').map(line => line.trim()).filter(Boolean).length;
+  const geoSummary = mode === 'off' ? '关闭'
+    : `${mode === 'allow' ? '仅允许' : '拦截'} ${[...selected].join(', ') || '（未选地区）'}`;
+  const autoBanOn = s.auto_ban_panel_enabled !== false;
+  const autoSummary = autoBanOn
+    ? `开启 · ${s.auto_ban_panel_threshold || 5} 次/${s.auto_ban_panel_window_minutes || 10} 分钟封 ${s.auto_ban_panel_minutes || 60} 分钟`
+    : '关闭';
+  return accessSection('allow', 'IP 白名单', `${allowCount} 条`, `
     <p class="settings-panel-help">白名单里的 IP 永远放行，不受黑名单和地区限制影响。首次登录时已自动加入服务器公网 IP 与首次登录 IP（优先 IPv4，IPv6 以 /64 网段加入），可手动删除。开启地区限制前，先把你自己常用的 IP 加进来。每行一个 IP 或网段，如 203.0.113.10 或 203.0.113.0/24。</p>
-    <label class="settings-field"><span>白名单</span><div><textarea class="form-input" id="setting-ip-allowlist" rows="4" spellcheck="false" placeholder="每行一个 IP 或网段">${esc(s.ip_allowlist || '')}</textarea></div></label>
-  </section>
-  <section class="settings-panel"><header><h2>IP 黑名单</h2></header>
+    <label class="settings-field"><span>白名单</span><div><textarea class="form-input" id="setting-ip-allowlist" rows="3" spellcheck="false" placeholder="每行一个 IP 或网段">${esc(s.ip_allowlist || '')}</textarea></div></label>`, true)
+  + accessSection('block', 'IP 黑名单', `${accessBlockEntries.length} 条`, `
     <p class="settings-panel-help">黑名单里的 IP 访问 Emby 站点和后台面板都会被拒绝。到期自动解除，解除后记得点保存。</p>
-    <div id="access-block-rows">${renderAccessBlockRows()}</div>
-    <div class="settings-grid">
-      ${settingsText('access-block-ip', 'IP 或网段', '', '如 203.0.113.99', '')}
-      <label class="settings-field"><span>拉黑时长</span><div><select class="form-select" id="access-block-duration">
-        <option value="3600">1 小时</option><option value="86400">1 天</option>
-        <option value="604800">7 天</option><option value="0" selected>永久</option>
-      </select></div></label>
-      ${settingsText('access-block-note', '备注', '', '可选', '')}
-    </div>
-    <div class="settings-save-bar"><button class="telegram-btn" type="button" id="access-block-add">加入黑名单</button></div>
-  </section>
-  <section class="settings-panel"><header><h2>自动拉黑</h2></header>
+    <div id="access-block-rows" class="access-block-list">${renderAccessBlockRows()}</div>
+    <button type="button" class="access-add-toggle" id="access-block-add-toggle" aria-expanded="false">＋ 手动添加</button>
+    <div id="access-block-add-form" hidden>
+      <div class="access-add-grid">
+        ${settingsText('access-block-ip', 'IP 或网段', '', '如 203.0.113.99', '')}
+        <label class="settings-field"><span>拉黑时长</span><div><select class="form-select" id="access-block-duration">
+          <option value="3600">1 小时</option><option value="86400">1 天</option>
+          <option value="604800">7 天</option><option value="0" selected>永久</option>
+        </select></div></label>
+        ${settingsText('access-block-note', '备注', '', '可选', '')}
+      </div>
+      <div class="settings-save-bar"><button class="telegram-btn" type="button" id="access-block-add">加入黑名单</button></div>
+    </div>`, true)
+  + accessSection('auto', '自动拉黑', autoSummary, `
     <p class="settings-panel-help">同一 IP 在规定时间内多次登录后台面板失败，会自动加入黑名单。白名单 IP 不受影响，登录成功后失败次数清零。已配置 Telegram Bot 时，自动拉黑会发通知。</p>
-    <div class="settings-grid">
-    ${settingsCheck('setting-auto-ban-enabled', '自动拉黑后台登录失败', s.auto_ban_panel_enabled !== false, '默认开启。自己输错密码多次也会被拉黑，先把常用 IP 加进白名单更稳妥。')}
+    <div class="settings-grid access-auto-grid">
+    ${settingsCheck('setting-auto-ban-enabled', '自动拉黑后台登录失败', autoBanOn, '默认开启。自己输错密码多次也会被拉黑，先把常用 IP 加进白名单更稳妥。')}
     <label class="settings-field"><span>失败次数</span><div><select class="form-select" id="setting-auto-ban-threshold">
       ${[3, 5, 10].map(n => `<option value="${n}" ${(s.auto_ban_panel_threshold || 5) === n ? 'selected' : ''}>${n} 次</option>`).join('')}
     </select></div></label>
@@ -477,30 +517,51 @@ function renderAccessControlForm(s) {
     <label class="settings-field"><span>拉黑时长</span><div><select class="form-select" id="setting-auto-ban-minutes">
       ${[[30, '30 分钟'], [60, '1 小时'], [360, '6 小时'], [1440, '1 天']].map(([n, label]) => `<option value="${n}" ${(s.auto_ban_panel_minutes || 60) === n ? 'selected' : ''}>${label}</option>`).join('')}
     </select></div></label>
-    </div>
-  </section>
-  <section class="settings-panel"><header><h2>地区限制</h2></header>
+    </div>`, false)
+  + accessSection('geo', '地区限制', geoSummary, `
     <p class="settings-panel-help">按 Cloudflare 判断的访客地区限制 Emby 站点，后台面板不受影响。没走 Cloudflare 的直连访问判断不了地区，会直接放行。</p>
-    <label class="settings-field"><span>限制方式</span><div><select class="form-select" id="setting-geo-mode">
+    <label class="settings-field access-geo-mode"><span>限制方式</span><div><select class="form-select" id="setting-geo-mode">
       <option value="off" ${mode === 'off' ? 'selected' : ''}>关闭</option>
       <option value="allow" ${mode === 'allow' ? 'selected' : ''}>仅允许所选地区</option>
       <option value="block" ${mode === 'block' ? 'selected' : ''}>拦截所选地区</option>
     </select></div></label>
-    <div class="settings-check-grid">
-      ${GEO_COMMON_COUNTRIES.map(([code, label]) => `<label class="settings-check"><input type="checkbox" data-geo-country="${code}" ${selected.has(code) ? 'checked' : ''}><span class="settings-check-copy"><strong>${label} ${code}</strong></span></label>`).join('')}
+    <div class="access-geo-chips">
+      ${GEO_COMMON_COUNTRIES.map(([code, label]) => `<label class="access-geo-chip"><input type="checkbox" data-geo-country="${code}" ${selected.has(code) ? 'checked' : ''}><span>${label} ${code}</span></label>`).join('')}
     </div>
-    ${settingsText('setting-geo-extra', '其他地区代码', extra, '如 GB, DE', '两位字母代码，逗号分隔。')}
-  </section>${settingsSaveBar()}`;
+    <div class="access-geo-extra">${settingsText('setting-geo-extra', '其他地区代码', extra, '如 GB, DE', '两位字母代码，逗号分隔。')}</div>`, false)
+  + settingsSaveBar();
 }
 
 function bindAccessControl(page) {
   const rows = page.querySelector('#access-block-rows');
   if (!rows) return;
+  page.querySelectorAll('[data-access-toggle]').forEach(head => {
+    head.onclick = () => {
+      const section = head.closest('[data-access-section]');
+      const open = section.classList.toggle('is-collapsed') === false;
+      head.setAttribute('aria-expanded', String(open));
+      saveAccessSectionOpen(head.dataset.accessToggle, open);
+    };
+  });
+  const refreshBlockSummary = () => {
+    const summary = page.querySelector('[data-access-summary="block"]');
+    if (summary) summary.textContent = `${accessBlockEntries.length} 条`;
+  };
   rows.onclick = event => {
     const button = event.target.closest('[data-access-unblock]');
     if (!button) return;
     accessBlockEntries.splice(Number(button.dataset.accessUnblock), 1);
     rows.innerHTML = renderAccessBlockRows();
+    refreshBlockSummary();
+  };
+  const addToggle = page.querySelector('#access-block-add-toggle');
+  const addForm = page.querySelector('#access-block-add-form');
+  if (addToggle && addForm) addToggle.onclick = () => {
+    const show = addForm.hidden;
+    addForm.hidden = !show;
+    addToggle.setAttribute('aria-expanded', String(show));
+    addToggle.textContent = show ? '收起' : '＋ 手动添加';
+    if (show) page.querySelector('#access-block-ip')?.focus();
   };
   const add = page.querySelector('#access-block-add');
   if (add) add.onclick = () => {
@@ -515,6 +576,8 @@ function bindAccessControl(page) {
       created_at: Math.floor(Date.now() / 1000),
     });
     rows.innerHTML = renderAccessBlockRows();
+    refreshBlockSummary();
+    rows.scrollTop = rows.scrollHeight;
     page.querySelector('#access-block-ip').value = '';
     page.querySelector('#access-block-note').value = '';
     Toast.success('已加入黑名单，点保存设置后生效');

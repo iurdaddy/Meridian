@@ -20,3 +20,22 @@ test('every global settings section renderer is defined', () => {
     assert.match(source, new RegExp(`function ${renderer}\\(`), `${renderer} must be defined`);
   }
 });
+
+test('access control page is compact and collapsible', () => {
+  const js = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/global-settings.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
+  // Collapsible sections with summaries; geo/auto-ban default collapsed.
+  assert.match(js, /function accessSection\(/);
+  assert.match(js, /meridian\.accessSections\.v1/);
+  assert.match(js, /accessSection\('geo', '地区限制', geoSummary,[\s\S]*?`, false\)/);
+  assert.match(js, /accessSection\('auto', '自动拉黑', autoSummary,[\s\S]*?`, false\)/);
+  assert.match(js, /accessSection\('block', 'IP 黑名单', `\$\{accessBlockEntries\.length\} 条`/);
+  // Manual-add form hidden behind a toggle.
+  assert.match(js, /id="access-block-add-toggle"/);
+  assert.match(js, /id="access-block-add-form" hidden/);
+  // Geo countries as chips, not full-width check rows.
+  assert.match(js, /access-geo-chips/);
+  assert.match(css, /\.access-block-list \{[^}]*max-height: 236px;[^}]*overflow-y: auto;/s);
+  assert.match(css, /\.access-geo-chips \{[^}]*grid-template-columns: repeat\(4,/s);
+  assert.match(css, /\.access-panel\.is-collapsed \.access-section-body \{ display: none; \}/);
+});
