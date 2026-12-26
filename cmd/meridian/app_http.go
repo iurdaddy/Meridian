@@ -426,6 +426,7 @@ func (a *App) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.limiter().reset(client)
+	a.autoBanTracker().reset(client)
 	token, err := generateToken(id, req.Username)
 	if err != nil {
 		a.jsonErr(w, 500, err.Error())
@@ -473,6 +474,7 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		blocked, retryAfter := a.limiter().recordFailure(client, time.Now())
 		if errors.Is(err, errInvalidCredentials) {
+			a.notePanelLoginFailure(client, time.Now())
 			if blocked {
 				a.authRateLimitErr(w, "too many login attempts; try again later", retryAfter)
 				return
@@ -488,6 +490,7 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.limiter().reset(client)
+	a.autoBanTracker().reset(client)
 	token, err := generateToken(id, username)
 	if err != nil {
 		a.jsonErr(w, 500, err.Error())

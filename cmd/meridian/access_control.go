@@ -298,29 +298,9 @@ func (a *App) handleAccessBlock(w http.ResponseWriter, r *http.Request) {
 		a.jsonErr(w, http.StatusBadRequest, "该 IP 在白名单里，白名单永远放行；请先从白名单移除再拉黑")
 		return
 	}
-	entries, err := parseIPBlocklist(settings.IPBlocklist)
+	encoded, err := addIPBlockEntry(settings.IPBlocklist, canonical, req.DurationSeconds, strings.TrimSpace(req.Note), now)
 	if err != nil {
 		a.jsonErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	kept := entries[:0]
-	for _, entry := range entries {
-		if entry.IPOrCIDR == canonical {
-			continue
-		}
-		if entry.ExpiresAt > 0 && entry.ExpiresAt <= now.Unix() {
-			continue
-		}
-		kept = append(kept, entry)
-	}
-	entry := ipBlockEntry{IPOrCIDR: canonical, Note: strings.TrimSpace(req.Note), CreatedAt: now.Unix()}
-	if req.DurationSeconds > 0 {
-		entry.ExpiresAt = now.Unix() + req.DurationSeconds
-	}
-	kept = append(kept, entry)
-	encoded, err := json.Marshal(kept)
-	if err != nil {
-		a.jsonErr(w, http.StatusInternalServerError, "encode blocklist")
 		return
 	}
 	settings.IPBlocklist = string(encoded)

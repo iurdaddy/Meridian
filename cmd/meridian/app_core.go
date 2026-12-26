@@ -24,6 +24,8 @@ type App struct {
 	setupToken        string
 	loginLimiter      *loginRateLimiter
 	loginLimiterOnce  sync.Once
+	panelLoginFailures *panelLoginFailureTracker
+	autoBanOnce       sync.Once
 	trustedProxies    []*net.IPNet
 	clientIPRegions   *clientIPRegionResolver
 	panelHost         string

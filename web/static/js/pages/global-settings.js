@@ -351,6 +351,10 @@ async function saveGlobalSettings() {
     const codes = [...document.querySelectorAll('[data-geo-country]:checked')].map(input => input.dataset.geoCountry);
     const extra = (document.getElementById('setting-geo-extra')?.value || '').split(/[\s,;]+/).filter(Boolean);
     s.geo_countries = [...new Set([...codes, ...extra.map(code => code.toUpperCase())])].join(',');
+    s.auto_ban_panel_enabled = checkedSetting('setting-auto-ban-enabled', s.auto_ban_panel_enabled !== false);
+    s.auto_ban_panel_threshold = numericSetting('setting-auto-ban-threshold', s.auto_ban_panel_threshold || 5);
+    s.auto_ban_panel_window_minutes = numericSetting('setting-auto-ban-window', s.auto_ban_panel_window_minutes || 10);
+    s.auto_ban_panel_minutes = numericSetting('setting-auto-ban-minutes', s.auto_ban_panel_minutes || 60);
   } else if (globalSettingsSection === 'domains') {
     const pathHostsInput = document.getElementById('setting-path-ingress-hosts');
     if (pathHostsInput) s.path_ingress_hosts = pathHostsInput.value.trim();
@@ -459,6 +463,21 @@ function renderAccessControlForm(s) {
       ${settingsText('access-block-note', '备注', '', '可选', '')}
     </div>
     <div class="settings-save-bar"><button class="telegram-btn" type="button" id="access-block-add">加入黑名单</button></div>
+  </section>
+  <section class="settings-panel"><header><h2>自动拉黑</h2></header>
+    <p class="settings-panel-help">同一 IP 在规定时间内多次登录后台面板失败，会自动加入黑名单。白名单 IP 不受影响，登录成功后失败次数清零。已配置 Telegram Bot 时，自动拉黑会发通知。</p>
+    <div class="settings-grid">
+    ${settingsCheck('setting-auto-ban-enabled', '自动拉黑后台登录失败', s.auto_ban_panel_enabled !== false, '默认开启。自己输错密码多次也会被拉黑，先把常用 IP 加进白名单更稳妥。')}
+    <label class="settings-field"><span>失败次数</span><div><select class="form-select" id="setting-auto-ban-threshold">
+      ${[3, 5, 10].map(n => `<option value="${n}" ${(s.auto_ban_panel_threshold || 5) === n ? 'selected' : ''}>${n} 次</option>`).join('')}
+    </select></div></label>
+    <label class="settings-field"><span>统计窗口</span><div><select class="form-select" id="setting-auto-ban-window">
+      ${[5, 10, 30].map(n => `<option value="${n}" ${(s.auto_ban_panel_window_minutes || 10) === n ? 'selected' : ''}>${n} 分钟内</option>`).join('')}
+    </select></div></label>
+    <label class="settings-field"><span>拉黑时长</span><div><select class="form-select" id="setting-auto-ban-minutes">
+      ${[[30, '30 分钟'], [60, '1 小时'], [360, '6 小时'], [1440, '1 天']].map(([n, label]) => `<option value="${n}" ${(s.auto_ban_panel_minutes || 60) === n ? 'selected' : ''}>${label}</option>`).join('')}
+    </select></div></label>
+    </div>
   </section>
   <section class="settings-panel"><header><h2>地区限制</h2></header>
     <p class="settings-panel-help">按 Cloudflare 判断的访客地区限制 Emby 站点，后台面板不受影响。没走 Cloudflare 的直连访问判断不了地区，会直接放行。</p>
