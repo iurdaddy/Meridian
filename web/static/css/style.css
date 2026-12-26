@@ -2058,9 +2058,9 @@ body.is-site-dragging {
   top: 12px;
   z-index: 3;
   display: flex;
-  gap: 22px;
+  gap: 0;
   margin: 14px 0 26px;
-  padding: 0 16px;
+  padding: 0 8px;
   border: 1px solid var(--glass-edge);
   border-radius: 14px;
   background: rgba(30, 34, 44, 0.72);
@@ -2070,20 +2070,35 @@ body.is-site-dragging {
 }
 .site-modal-tab {
   position: relative;
-  flex-shrink: 0;
+  flex: 1 1 0;
   min-height: 57px;
   padding: 16px 2px;
-  border-bottom: 2px solid transparent;
-  color: var(--white-38);
-  font-size: 12px;
+  color: #c7cedb;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
   white-space: nowrap;
 }
+.site-modal-tab::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: min(72px, 60%);
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transform: translateX(-50%);
+}
 .site-modal-tab:hover {
-  color: var(--white-87);
+  color: #eef1f6;
 }
 .site-modal-tab.active {
-  border-bottom-color: var(--blue);
   color: var(--blue);
+  font-weight: 600;
+}
+.site-modal-tab.active::after {
+  background: var(--blue);
 }
 .site-modal-panel {
   display: none;
@@ -4187,14 +4202,11 @@ body.is-site-dragging {
     min-height: 44px;
   }
   .site-modal-tabs {
-    gap: 20px;
-    overflow-x: auto;
-    scrollbar-width: none;
     margin-bottom: 22px;
   }
   .site-modal-tab {
     min-height: 52px;
-    font-size: 12px;
+    font-size: 13px;
   }
   .site-modal-tab:focus-visible {
     outline-offset: -3px;
@@ -4415,9 +4427,6 @@ body.is-site-dragging {
   }
   .site-actions .btn-ghost {
     padding-inline: 10px;
-  }
-  .site-modal-tabs {
-    gap: 14px;
   }
   .site-config-modal .modal-body {
     padding-inline: 15px;
