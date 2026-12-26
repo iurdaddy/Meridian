@@ -84,6 +84,7 @@ type RequestLogFilter struct {
 	Category    string
 	StatusGroup string
 	Crawlers    string
+	UA          string
 	Exclude     string
 	Query       string
 	Limit       int
@@ -228,6 +229,11 @@ func (d *DB) ListRequestLogs(filter RequestLogFilter) ([]RequestLog, error) {
 	if err != nil {
 		return nil, err
 	}
+	uaConditions, err := filter.uaConditions()
+	if err != nil {
+		return nil, err
+	}
+	conditions = append(conditions, uaConditions...)
 	if err := d.flushDynamicObservations(); err != nil {
 		return nil, err
 	}
@@ -660,6 +666,7 @@ func (a *App) handleRequestLogs(w http.ResponseWriter, r *http.Request) {
 			StatusGroup: strings.ToLower(strings.TrimSpace(query.Get("status"))),
 			Query:       query.Get("q"),
 			Crawlers:    strings.ToLower(strings.TrimSpace(query.Get("crawlers"))),
+			UA:          strings.ToLower(strings.TrimSpace(query.Get("ua"))),
 			Exclude:     query.Get("exclude"),
 		}
 		for name, target := range map[string]*int64{"from_ms": &filter.FromMS, "to_ms": &filter.ToMS} {

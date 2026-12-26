@@ -1,5 +1,9 @@
 # 更新记录
 
+## v1.14.2-custom.40
+
+- 日志记录新增 UA 筛选：预设 SenPlayer、Infuse、VidHub、Fileball、Hills、Yamby、nPlayer、VLC、Emby、Jellyfin、浏览器、其它，匹配忽略版本号，服务端筛选，选择会记住。
+
 ## v1.14.2-custom.39
 
 - 拉黑/解除弹窗激进简化，继续修复 iOS 间歇点击卡死：弹窗去掉毛玻璃模糊与动画，改近不透明深色面；滚动锁定改为轻量方式，不再钉住 body；按钮先绑定再显示，打开失败自动清理并提示，点遮罩始终可关闭。

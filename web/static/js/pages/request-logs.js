@@ -1,6 +1,15 @@
 let requestLogCategoryFilter = 'all';
 let requestLogStatusFilter = 'all';
 const requestLogCrawlerKey = 'meridian.requestLogs.crawlers';
+const requestLogUAKey = 'meridian.requestLogs.ua';
+const requestLogUAPresets = ['all', 'senplayer', 'infuse', 'vidhub', 'fileball', 'hills', 'yamby', 'nplayer', 'vlc', 'emby', 'jellyfin', 'browser', 'other'];
+function requestLogSavedUAMode() {
+  try {
+    const mode = localStorage.getItem(requestLogUAKey);
+    if (requestLogUAPresets.includes(mode)) return mode;
+  } catch { /* Storage may be unavailable in a private tab. */ }
+  return 'all';
+}
 function requestLogSavedCrawlerMode() {
   try {
     const mode = localStorage.getItem(requestLogCrawlerKey);
@@ -295,6 +304,25 @@ function renderRequestLogs() {
       </div>
 
       <div class="request-log-filter-row request-log-source-filter">
+        <label class="request-log-filter-label" for="request-log-ua">UA 筛选</label>
+        <select class="form-select request-log-filter-select" id="request-log-ua">
+          <option value="all">全部 UA</option>
+          <option value="senplayer">SenPlayer</option>
+          <option value="infuse">Infuse</option>
+          <option value="vidhub">VidHub</option>
+          <option value="fileball">Fileball</option>
+          <option value="hills">Hills</option>
+          <option value="yamby">Yamby</option>
+          <option value="nplayer">nPlayer</option>
+          <option value="vlc">VLC</option>
+          <option value="emby">Emby</option>
+          <option value="jellyfin">Jellyfin</option>
+          <option value="browser">浏览器</option>
+          <option value="other">其它</option>
+        </select>
+      </div>
+
+      <div class="request-log-filter-row request-log-source-filter">
         <label class="request-log-filter-label" for="request-log-exclude">手动排除</label>
         <input type="search" id="request-log-exclude" class="form-input request-log-filter-select"
           placeholder="IP 或 UA 关键词，逗号分隔" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="256">
@@ -354,6 +382,15 @@ function renderRequestLogs() {
       if (crawlerSelect.value !== 'only_browser') {
         try { localStorage.setItem(requestLogCrawlerKey, crawlerSelect.value); } catch { /* optional */ }
       }
+      requestLogLoadGeneration++;
+      loadRequestLogs();
+    };
+  }
+  const uaSelect = document.getElementById('request-log-ua');
+  if (uaSelect) {
+    uaSelect.value = requestLogSavedUAMode();
+    uaSelect.onchange = () => {
+      try { localStorage.setItem(requestLogUAKey, uaSelect.value); } catch { /* optional */ }
       requestLogLoadGeneration++;
       loadRequestLogs();
     };
@@ -521,6 +558,7 @@ async function loadRequestLogs(options = {}) {
       category: requestLogCategoryFilter,
       status: requestLogStatusFilter,
       crawlers: document.getElementById('request-log-crawlers')?.value || 'hide_browser',
+      ua: document.getElementById('request-log-ua')?.value || 'all',
       exclude: document.getElementById('request-log-exclude')?.value.trim() || '',
       q: document.getElementById('request-log-search').value.trim(),
       limit: 500,

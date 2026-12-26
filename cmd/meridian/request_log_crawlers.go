@@ -16,7 +16,14 @@ const requestLogBrowserUA = `(user_agent LIKE 'Mozilla/%'
 	AND user_agent NOT LIKE '%Infuse/%'
 	AND user_agent NOT LIKE '%Emby Theater/%'
 	AND user_agent NOT LIKE '%Emby for %'
-	AND user_agent NOT LIKE '%EmbyMobile/%')`
+	AND user_agent NOT LIKE '%EmbyMobile/%'
+	AND lower(user_agent) NOT LIKE '%vidhub%'
+	AND lower(user_agent) NOT LIKE '%fileball%'
+	AND lower(user_agent) NOT LIKE '%hills%'
+	AND lower(user_agent) NOT LIKE '%yamby%'
+	AND lower(user_agent) NOT LIKE '%nplayer%'
+	AND lower(user_agent) NOT LIKE '%vlc%'
+	AND lower(user_agent) NOT LIKE '%jellyfin%')`
 
 const requestLogBrowserError = `(status_code IN (404,429)
 	AND resource_category IN ('api','')
