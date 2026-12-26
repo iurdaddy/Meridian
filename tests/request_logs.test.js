@@ -468,6 +468,11 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.match(body.innerHTML, /播放状态同步/);
   assert.match(body.innerHTML, /203\.0\.113\.9/);
   assert.match(body.innerHTML, /data-ban-ip="203\.0\.113\.9"/);
+  assert.match(body.innerHTML, /China · Guangdong/);
+  const leftAt = body.innerHTML.indexOf('request-log-card-left');
+  const midAt = body.innerHTML.indexOf('request-log-card-mid');
+  const rightAt = body.innerHTML.indexOf('request-log-card-right');
+  assert.ok(leftAt > -1 && leftAt < midAt && midAt < rightAt, 'card columns in left/mid/right order');
   // Identical client/upstream UA shows once, no separate upstream line.
   assert.equal((body.innerHTML.match(/SenPlayer\/6\.4\.3/g) || []).length, 1);
   assert.doesNotMatch(body.innerHTML, /上游/);
@@ -485,10 +490,13 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   const mobile = css.slice(css.lastIndexOf('@media (max-width: 768px)'));
   assert.match(mobile, /\.request-log-table \{ min-width: 0; \}/);
   assert.match(mobile, /\.request-log-table thead,\s*\.request-log-table colgroup \{ display: none; \}/);
-  assert.match(mobile, /\.request-log-card \{[^}]*text-align: center;/s);
-  // Readability balance: roomy padding, clear type hierarchy, card gaps.
-  assert.match(mobile, /\.request-log-card \{[^}]*padding: 12px 14px;/s);
-  assert.match(mobile, /\.request-log-card \{[^}]*font-size: 13px;/s);
-  assert.match(mobile, /\.request-log-card-line \+ \.request-log-card-line \{ margin-top: 7px; \}/);
+  // Three columns: time+node left 20%, details middle, narrow
+  // vertical ban button right.
+  assert.match(mobile, /\.request-log-card \{[^}]*display: flex;/s);
+  assert.match(mobile, /\.request-log-card \{[^}]*padding: 12px 8px 12px 10px;/s);
+  assert.match(mobile, /\.request-log-card-left \{[^}]*width: 20%;/s);
+  assert.match(mobile, /\.request-log-card-left \{[^}]*border-right:/s);
+  assert.match(mobile, /\.request-log-card-right \{[^}]*width: 32px;/s);
+  assert.match(mobile, /\.request-log-card-right \.request-log-ban-btn,[\s\S]*?writing-mode: vertical-rl;/);
   assert.match(mobile, /td\.request-log-card-cell \{ padding: 4px 10px; \}/);
 });

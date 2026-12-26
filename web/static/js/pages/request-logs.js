@@ -624,48 +624,46 @@ function requestLogCardHTML(entry) {
   const recordedAtMS = Number(entry.recorded_at_ms || 0);
   const exactTime = recordedAtMS ? requestLogFormatDateTime(recordedAtMS) : '未写入时间线';
   const requestTitle = `${String(entry.method || 'GET')} ${String(entry.path || '/')}`;
+
+  // Three columns: time + node on the left (20%), details in the
+  // middle, a narrow vertical ban button on the right.
+  const left = [];
+  if (show.timeline) left.push(`<time class="request-log-time"${recordedAtMS ? ` datetime="${new Date(recordedAtMS).toISOString()}"` : ''} title="${esc(exactTime)}">${esc(requestLogRelativeTime(recordedAtMS))}</time>`);
+  if (show.node) left.push(`<span class="request-log-card-node">${esc(entry.site_name || '—')}</span>`);
+
   const lines = [];
-
-  const head = [];
-  if (show.timeline) head.push(`<time class="request-log-time"${recordedAtMS ? ` datetime="${new Date(recordedAtMS).toISOString()}"` : ''} title="${esc(exactTime)}">${esc(requestLogRelativeTime(recordedAtMS))}</time>`);
-  if (show.node) head.push(`<span class="request-log-card-node">${esc(entry.site_name || '—')}</span>`);
-  if (show.status) head.push(`<span class="request-log-status ${requestLogStatusClass(status)}">${status || '—'}</span>`);
-  if (head.length) lines.push(`<div class="request-log-card-line request-log-card-head">${head.join('<span class="request-log-card-sep">·</span>')}</div>`);
-
   const meta = [];
+  if (show.status) meta.push(`<span class="request-log-status ${requestLogStatusClass(status)}">${status || '—'}</span>`);
   if (show.category) meta.push(`<span class="request-log-category">${esc(requestLogCategoryLabel(entry.resource_category))}</span>`);
+  if (meta.length) lines.push(`<div class="request-log-card-line">${meta.join('')}</div>`);
+  // IP gets its own line pinned to the middle column's left edge, so
+  // it sits at the exact same position in every card regardless of
+  // badge/category widths.
   if (show.client_ip) {
-    meta.push(`<span class="request-log-ip mono">${esc(entry.client_ip || '—')}</span>`);
-    if (entry.client_region) meta.push(`<span class="request-log-card-region">${esc(entry.client_region)}</span>`);
+    lines.push(`<div class="request-log-card-line request-log-card-ipline"><span class="request-log-ip mono">${esc(entry.client_ip || '—')}</span><span class="request-log-card-region">${esc(entry.client_region || '未知')}</span></div>`);
   }
-  if (meta.length) lines.push(`<div class="request-log-card-line">${meta.join('<span class="request-log-card-sep">·</span>')}</div>`);
 
   // UA line: identical client/upstream UA shows once; upstream only
-  // appears separately when it actually differs (rewritten UA).
+  // appears on its own line when it actually differs (rewritten UA).
   const clientUA = String(entry.user_agent || '');
   const upstreamUA = String(entry.upstream_user_agent || '');
-  const uaParts = [];
-  if (show.ua && clientUA) uaParts.push(`<span class="request-log-card-ua"><span class="request-log-card-label">客户端</span>${esc(clientUA)}</span>`);
-  if (show.upstream_ua && upstreamUA && upstreamUA !== clientUA) {
-    uaParts.push(`<span class="request-log-card-ua"><span class="request-log-card-label">上游</span>${esc(upstreamUA)}</span>`);
-  } else if (!show.ua && show.upstream_ua && upstreamUA && upstreamUA === clientUA) {
-    uaParts.push(`<span class="request-log-card-ua"><span class="request-log-card-label">上游</span>${esc(upstreamUA)}</span>`);
+  if (show.ua && clientUA) {
+    lines.push(`<div class="request-log-card-line request-log-card-ua"><span class="request-log-card-label">客户端</span>${esc(clientUA)}</div>`);
   }
-  if (uaParts.length) lines.push(`<div class="request-log-card-line request-log-card-uas">${uaParts.join('')}</div>`);
+  if (show.upstream_ua && upstreamUA && (upstreamUA !== clientUA || !show.ua)) {
+    lines.push(`<div class="request-log-card-line request-log-card-ua"><span class="request-log-card-label">上游</span>${esc(upstreamUA)}</div>`);
+  }
 
-  const foot = [];
   if (show.backend_address && entry.backend_address) {
-    foot.push(`<span class="request-log-backend mono"><span class="request-log-card-label">后端</span>${esc(entry.backend_address)}</span>`);
+    lines.push(`<div class="request-log-card-line request-log-card-backend"><span class="request-log-card-label">后端</span><span class="request-log-backend mono">${esc(entry.backend_address)}</span></div>`);
   }
-  if (show.client_ip) {
-    const ban = requestLogBanButtonHTML(entry.client_ip);
-    if (ban) foot.push(ban);
-  }
-  if (foot.length) lines.push(`<div class="request-log-card-line request-log-card-foot">${foot.join('')}</div>`);
 
+  const ban = show.client_ip ? requestLogBanButtonHTML(entry.client_ip) : '';
+  const leftHTML = left.length ? `<div class="request-log-card-left">${left.join('')}</div>` : '';
+  const rightHTML = ban ? `<div class="request-log-card-right">${ban}</div>` : '';
   return `
       <tr data-log-id="${esc(entry.id || '')}" title="${esc(requestTitle)}">
-        <td colspan="8" class="request-log-card-cell"><div class="request-log-card">${lines.join('')}</div></td>
+        <td colspan="8" class="request-log-card-cell"><div class="request-log-card">${leftHTML}<div class="request-log-card-mid">${lines.join('')}</div>${rightHTML}</div></td>
       </tr>
     `;
 }
