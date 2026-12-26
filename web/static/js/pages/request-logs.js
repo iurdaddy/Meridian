@@ -488,6 +488,7 @@ function renderRequestLogs() {
       if (typeof row.after === 'function') row.after(detailTr);
     });
   }
+  requestLogWatchCardBreakpoint();
   loadRequestLogs({ showLoading: true });
   if (requestLogRefreshTimer) clearInterval(requestLogRefreshTimer);
   requestLogRefreshTimer = setInterval(() => {
@@ -595,12 +596,90 @@ async function loadRequestLogs(options = {}) {
   }
 }
 
+// Phones get compact cards instead of a horizontally scrolling table:
+// every field stays fully visible, one entry per card, no sideways drag.
+function requestLogIsMobileCards() {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(max-width: 768px)').matches;
+}
+
+let requestLogCardMediaQuery = null;
+function requestLogWatchCardBreakpoint() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+  const mq = window.matchMedia('(max-width: 768px)');
+  if (requestLogCardMediaQuery === mq) return;
+  requestLogCardMediaQuery = mq;
+  const onChange = () => {
+    if (Router.current === 'request-logs' && currentRenderedLogs.length) {
+      renderRequestLogRows(currentRenderedLogs);
+    }
+  };
+  if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onChange);
+  else if (typeof mq.addListener === 'function') mq.addListener(onChange);
+}
+
+function requestLogCardHTML(entry) {
+  const show = requestLogDisplaySettings;
+  const status = Number(entry.status_code || 0);
+  const recordedAtMS = Number(entry.recorded_at_ms || 0);
+  const exactTime = recordedAtMS ? requestLogFormatDateTime(recordedAtMS) : '未写入时间线';
+  const requestTitle = `${String(entry.method || 'GET')} ${String(entry.path || '/')}`;
+  const lines = [];
+
+  const head = [];
+  if (show.timeline) head.push(`<time class="request-log-time"${recordedAtMS ? ` datetime="${new Date(recordedAtMS).toISOString()}"` : ''} title="${esc(exactTime)}">${esc(requestLogRelativeTime(recordedAtMS))}</time>`);
+  if (show.node) head.push(`<span class="request-log-card-node">${esc(entry.site_name || '—')}</span>`);
+  if (show.status) head.push(`<span class="request-log-status ${requestLogStatusClass(status)}">${status || '—'}</span>`);
+  if (head.length) lines.push(`<div class="request-log-card-line request-log-card-head">${head.join('<span class="request-log-card-sep">·</span>')}</div>`);
+
+  const meta = [];
+  if (show.category) meta.push(`<span class="request-log-category">${esc(requestLogCategoryLabel(entry.resource_category))}</span>`);
+  if (show.client_ip) {
+    meta.push(`<span class="request-log-ip mono">${esc(entry.client_ip || '—')}</span>`);
+    if (entry.client_region) meta.push(`<span class="request-log-card-region">${esc(entry.client_region)}</span>`);
+  }
+  if (meta.length) lines.push(`<div class="request-log-card-line">${meta.join('<span class="request-log-card-sep">·</span>')}</div>`);
+
+  // UA line: identical client/upstream UA shows once; upstream only
+  // appears separately when it actually differs (rewritten UA).
+  const clientUA = String(entry.user_agent || '');
+  const upstreamUA = String(entry.upstream_user_agent || '');
+  const uaParts = [];
+  if (show.ua && clientUA) uaParts.push(`<span class="request-log-card-ua"><span class="request-log-card-label">UA</span>${esc(clientUA)}</span>`);
+  if (show.upstream_ua && upstreamUA && upstreamUA !== clientUA) {
+    uaParts.push(`<span class="request-log-card-ua"><span class="request-log-card-label">上游</span>${esc(upstreamUA)}</span>`);
+  } else if (!show.ua && show.upstream_ua && upstreamUA && upstreamUA === clientUA) {
+    uaParts.push(`<span class="request-log-card-ua"><span class="request-log-card-label">上游</span>${esc(upstreamUA)}</span>`);
+  }
+  if (uaParts.length) lines.push(`<div class="request-log-card-line request-log-card-uas">${uaParts.join('')}</div>`);
+
+  const foot = [];
+  if (show.backend_address && entry.backend_address) {
+    foot.push(`<span class="request-log-backend mono">${esc(entry.backend_address)}</span>`);
+  }
+  if (show.client_ip) {
+    const ban = requestLogBanButtonHTML(entry.client_ip);
+    if (ban) foot.push(ban);
+  }
+  if (foot.length) lines.push(`<div class="request-log-card-line request-log-card-foot">${foot.join('')}</div>`);
+
+  return `
+      <tr data-log-id="${esc(entry.id || '')}" title="${esc(requestTitle)}">
+        <td colspan="8" class="request-log-card-cell"><div class="request-log-card">${lines.join('')}</div></td>
+      </tr>
+    `;
+}
+
 function renderRequestLogRows(logs) {
   const body = document.getElementById('request-log-body');
   if (!body) return;
   currentRenderedLogs = Array.isArray(logs) ? logs : [];
   if (!logs.length) {
     body.innerHTML = '<tr><td colspan="8" class="request-log-empty">当前条件下暂无日志</td></tr>';
+    return;
+  }
+  if (requestLogIsMobileCards()) {
+    body.innerHTML = logs.map(requestLogCardHTML).join('');
     return;
   }
   body.innerHTML = logs.map(entry => {

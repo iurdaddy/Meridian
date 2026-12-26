@@ -443,3 +443,47 @@ test('mobile rear log columns are narrower and backend wraps', () => {
   assert.match(backendBlock, /overflow-wrap: anywhere/);
   assert.doesNotMatch(backendBlock, /ellipsis|nowrap/);
 });
+
+test('mobile log cards show full content without horizontal scrolling', () => {
+  const sandbox = loadRequestLogHelpers();
+  sandbox.esc = value => String(value ?? '');
+  sandbox.window = { matchMedia: () => ({ matches: true }) };
+  const body = { innerHTML: '' };
+  sandbox.document = {
+    getElementById() { return body; },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+  };
+  const entry = {
+    id: 7, site_name: 'SNTP守候-路径后缀', resource_category: 'playback_sync',
+    status_code: 409, client_ip: '203.0.113.9', client_region: 'China · Guangdong',
+    user_agent: 'SenPlayer/6.4.3', upstream_user_agent: 'SenPlayer/6.4.3',
+    backend_address: 'https://example.com:443', recorded_at_ms: Date.now() - 20 * 60000,
+    method: 'GET', path: '/Sessions/Playing',
+  };
+  sandbox.renderRequestLogRows([entry]);
+  assert.match(body.innerHTML, /request-log-card/);
+  assert.match(body.innerHTML, /SNTP守候-路径后缀/);
+  assert.match(body.innerHTML, /20 分钟前/);
+  assert.match(body.innerHTML, /播放状态同步/);
+  assert.match(body.innerHTML, /203\.0\.113\.9/);
+  assert.match(body.innerHTML, /data-ban-ip="203\.0\.113\.9"/);
+  // Identical client/upstream UA shows once, no separate upstream line.
+  assert.equal((body.innerHTML.match(/SenPlayer\/6\.4\.3/g) || []).length, 1);
+  assert.doesNotMatch(body.innerHTML, /上游/);
+  // Rewritten upstream UA appears separately.
+  sandbox.renderRequestLogRows([{ ...entry, upstream_user_agent: 'Other/1.0' }]);
+  assert.match(body.innerHTML, /上游/);
+  assert.match(body.innerHTML, /Other\/1\.0/);
+  // Display toggles omit hidden fields in card layout too.
+  sandbox.requestLogApplyDisplaySettings({ log_display_ua: false, log_display_upstream_ua: false, log_display_backend_address: false });
+  sandbox.renderRequestLogRows([entry]);
+  assert.doesNotMatch(body.innerHTML, /SenPlayer/);
+  assert.doesNotMatch(body.innerHTML, /example\.com/);
+  assert.match(body.innerHTML, /data-ban-ip/);
+  const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
+  const mobile = css.slice(css.lastIndexOf('@media (max-width: 768px)'));
+  assert.match(mobile, /\.request-log-table \{ min-width: 0; \}/);
+  assert.match(mobile, /\.request-log-table thead,\s*\.request-log-table colgroup \{ display: none; \}/);
+  assert.match(mobile, /\.request-log-card \{[^}]*text-align: center;/s);
+});
