@@ -49,7 +49,10 @@
     document.documentElement.classList.remove('modal-open');
     document.body.classList.remove('modal-open');
     document.body.style.top = '';
-    window.scrollTo(0, bodyScrollLockY);
+    // html has scroll-behavior:smooth; restoring must be instant or the
+    // page visibly animates from the top and can be interrupted mid-way,
+    // leaving the user at the top of the list.
+    window.scrollTo({ top: bodyScrollLockY, left: 0, behavior: 'instant' });
   };
   let authMode = 'checking';
   let authSubmissionInFlight = false;

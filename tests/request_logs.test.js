@@ -378,3 +378,21 @@ test('log ban dialog defaults to permanent with filled confirm button', () => {
   const settings = fs.readFileSync(path.join(__dirname, '..', 'web', 'static', 'js', 'pages', 'global-settings.js'), 'utf8');
   assert.match(settings, /<option value="0" selected>永久<\/option>/);
 });
+
+test('ban dialog pauses refresh and preserves scroll position on close', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/request-logs.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
+  // Auto-refresh must not re-render rows under the open ban dialog.
+  assert.match(source, /!document\.querySelector\('\.request-log-ban-overlay'\)/);
+  // Touch scrolling pauses refresh too (no mouseenter on iOS).
+  assert.match(source, /addEventListener\('touchstart'/);
+  // Cancel/confirm restore the exact scroller + window position instantly.
+  assert.match(source, /scroller\.scrollTop = saved\.scrollerTop/);
+  assert.match(source, /behavior: 'instant'/);
+  // Refresh re-render anchors on the first visible row instead of height math only.
+  assert.match(source, /anchorLogId/);
+  // Dialog animation must not animate transform over backdrop-filter (iOS hang).
+  const dialogBlock = css.match(/\.request-log-ban-dialog \{[^}]*backdrop-filter[^}]*\}/)[0];
+  assert.match(dialogBlock, /animation: fadeIn/);
+  assert.doesNotMatch(dialogBlock, /animation: fadeUp/);
+});

@@ -380,6 +380,18 @@ function renderRequestLogs() {
   if (scroller) {
     scroller.addEventListener('mouseenter', () => { requestLogUserInteracting = true; });
     scroller.addEventListener('mouseleave', () => { requestLogUserInteracting = false; });
+    // Touch devices never fire mouseenter: without this the 5s refresh
+    // re-renders 500 rows under the user's finger (and under the ban
+    // dialog's backdrop blur, which hangs iOS compositing).
+    let touchResumeTimer = null;
+    scroller.addEventListener('touchstart', () => {
+      requestLogUserInteracting = true;
+      if (touchResumeTimer) clearTimeout(touchResumeTimer);
+    }, { passive: true });
+    scroller.addEventListener('touchend', () => {
+      if (touchResumeTimer) clearTimeout(touchResumeTimer);
+      touchResumeTimer = setTimeout(() => { requestLogUserInteracting = false; }, 4000);
+    }, { passive: true });
   }
   const logBody = document.getElementById('request-log-body');
   if (logBody && logBody.addEventListener) {
@@ -442,7 +454,7 @@ function renderRequestLogs() {
   loadRequestLogs({ showLoading: true });
   if (requestLogRefreshTimer) clearInterval(requestLogRefreshTimer);
   requestLogRefreshTimer = setInterval(() => {
-    if (Router.current === 'request-logs' && !requestLogUserInteracting && !document.querySelector('.log-detail-row')) {
+    if (Router.current === 'request-logs' && !requestLogUserInteracting && !document.querySelector('.log-detail-row') && !document.querySelector('.request-log-ban-overlay')) {
       loadRequestLogs({ showLoading: false });
     }
   }, 5000);
@@ -488,6 +500,17 @@ async function loadRequestLogs(options = {}) {
   const previousScrollTop = scroller ? scroller.scrollTop : 0;
   const previousScrollHeight = scroller ? scroller.scrollHeight : 0;
   const preserveViewport = previousScrollTop > 0;
+  // Anchor on the first visible row: replacing tbody collapses scrollTop
+  // to 0, and height-delta math drifts when rows change size. Restoring
+  // by row identity keeps the exact row under the user's eye.
+  let anchorLogId = null, anchorOffset = 0;
+  if (scroller && preserveViewport) {
+    const scrollerTop = scroller.getBoundingClientRect().top;
+    for (const row of body.querySelectorAll('tr[data-log-id]')) {
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom > scrollerTop) { anchorLogId = row.dataset.logId; anchorOffset = rect.top - scrollerTop; break; }
+    }
+  }
   requestLogLoading = true;
   if (options.showLoading === true && !body.querySelector('tr[data-log-id]')) {
     body.innerHTML = '<tr><td colspan="8" class="request-log-empty">正在加载…</td></tr>';
@@ -505,8 +528,14 @@ async function loadRequestLogs(options = {}) {
     if (generation !== requestLogLoadGeneration || Router.current !== 'request-logs' || !response) return;
     renderRequestLogRows(response.logs || []);
     if (scroller && preserveViewport) {
-      const addedHeight = Math.max(0, scroller.scrollHeight - previousScrollHeight);
-      scroller.scrollTop = previousScrollTop + addedHeight;
+      const anchorRow = anchorLogId ? body.querySelector(`tr[data-log-id="${anchorLogId}"]`) : null;
+      if (anchorRow) {
+        const delta = anchorRow.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchorOffset;
+        scroller.scrollTop += delta;
+      } else {
+        const addedHeight = Math.max(0, scroller.scrollHeight - previousScrollHeight);
+        scroller.scrollTop = previousScrollTop + addedHeight;
+      }
     }
     const dropped = Number(response.dropped_logs || 0);
     document.getElementById('request-log-summary').textContent = dropped > 0
@@ -578,11 +607,36 @@ async function clearAssetCache() {
   }
 }
 
+let requestLogBanSavedScroll = null;
+
+function requestLogCaptureBanScroll() {
+  const scroller = document.querySelector('.request-log-table-scroll');
+  requestLogBanSavedScroll = {
+    windowY: window.scrollY || 0,
+    scrollerTop: scroller ? scroller.scrollTop : 0,
+    scrollerLeft: scroller ? scroller.scrollLeft : 0,
+  };
+  // Keep auto-refresh paused through the dialog and a grace period after
+  // it closes, so the list never re-renders under the dialog or jumps
+  // right after confirm/cancel.
+  requestLogUserInteracting = true;
+}
+
 function closeRequestLogBanOverlay(overlay) {
   if (!overlay || overlay.dataset.scrollLockReleased) return;
   overlay.dataset.scrollLockReleased = '1';
   overlay.remove();
   if (typeof unlockBodyScroll === 'function') unlockBodyScroll();
+  // Restore exact positions instantly: cancel/confirm must leave the
+  // user on the same row, not back at the top of the list.
+  const saved = requestLogBanSavedScroll;
+  requestLogBanSavedScroll = null;
+  if (saved) {
+    const scroller = document.querySelector('.request-log-table-scroll');
+    if (scroller) { scroller.scrollTop = saved.scrollerTop; scroller.scrollLeft = saved.scrollerLeft; }
+    window.scrollTo({ top: saved.windowY, left: 0, behavior: 'instant' });
+  }
+  setTimeout(() => { if (!document.querySelector('.request-log-ban-overlay')) requestLogUserInteracting = false; }, 6000);
 }
 
 function openRequestLogBanDialog(ip) {
@@ -601,6 +655,7 @@ function openRequestLogBanDialog(ip) {
       <button type="button" class="telegram-btn danger danger-filled" id="request-log-ban-confirm">确认拉黑</button>
     </div>
   </div>`;
+  requestLogCaptureBanScroll();
   document.body.appendChild(overlay);
   if (typeof lockBodyScroll === 'function') lockBodyScroll();
   overlay.querySelector('#request-log-ban-cancel').onclick = () => closeRequestLogBanOverlay(overlay);
@@ -640,6 +695,7 @@ function openRequestLogUnbanDialog(ip) {
       <button type="button" class="telegram-btn primary" id="request-log-unban-confirm">确认解除</button>
     </div>
   </div>`;
+  requestLogCaptureBanScroll();
   document.body.appendChild(overlay);
   if (typeof lockBodyScroll === 'function') lockBodyScroll();
   overlay.querySelector('#request-log-unban-cancel').onclick = () => closeRequestLogBanOverlay(overlay);

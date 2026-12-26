@@ -99,6 +99,7 @@ body {
 html.modal-open {
   overflow: hidden;
   overscroll-behavior: none;
+  scroll-behavior: auto;
 }
 body.modal-open {
   position: fixed;
@@ -5132,7 +5133,7 @@ body.is-site-dragging {
   }
 }
 .request-log-ban-overlay {
-  position: fixed; inset: 0; z-index: 1000; display: flex;
+  position: fixed; inset: 0; z-index: 1200; display: flex;
   align-items: center; justify-content: center; padding: 20px;
   background: rgba(0,0,0,0.35);
   overscroll-behavior: contain;
@@ -5148,7 +5149,11 @@ body.is-site-dragging {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  animation: fadeUp 0.2s var(--ease);
+  /* Opacity only: animating transform on a backdrop-filter element over a
+     500-row table intermittently hangs iOS Safari compositing and taps
+     stop landing. contain keeps dialog paint isolated from the list. */
+  contain: layout paint style;
+  animation: fadeIn 0.15s var(--ease);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .modal, .request-log-ban-dialog, .sites-tool-menu-popover { background: var(--glass-surface-fallback); }

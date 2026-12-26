@@ -190,7 +190,7 @@ test('dialogs lock background scroll including iOS Safari', () => {
   assert.match(appSource, /window\.lockBodyScroll = function/);
   assert.match(appSource, /bodyScrollLockCount\+\+/);
   assert.match(appSource, /document\.body\.style\.top = `-\$\{bodyScrollLockY\}px`/);
-  assert.match(appSource, /window\.scrollTo\(0, bodyScrollLockY\)/);
+  assert.match(appSource, /window\.scrollTo\(\{ top: bodyScrollLockY, left: 0, behavior: 'instant' \}\)/);
   assert.match(cssSource, /html\.modal-open \{[\s\S]*?overflow: hidden;/);
   assert.match(cssSource, /body\.modal-open \{[\s\S]*?position: fixed;/);
   assert.match(cssSource, /\.modal-overlay \{[\s\S]*?overscroll-behavior: contain;/);
