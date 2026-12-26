@@ -1998,7 +1998,9 @@ body.is-site-dragging {
   padding: 28px;
   background: rgba(0, 0, 0, 0.35);
   overscroll-behavior: contain;
-  touch-action: none;
+  /* No touch-action none here: on iOS Safari it swallows taps on dialog
+     buttons inside the overlay. Body scroll lock + overscroll contain
+     already stop the background from moving. */
 }
 .modal-overlay.active {
   display: flex;
@@ -5134,12 +5136,12 @@ body.is-site-dragging {
   align-items: center; justify-content: center; padding: 20px;
   background: rgba(0,0,0,0.35);
   overscroll-behavior: contain;
-  touch-action: none;
+  /* See .modal-overlay: that value breaks button taps on iOS. */
 }
 .request-log-ban-dialog {
   width: min(420px, 100%); max-height: calc(100dvh - 40px);
   overflow-y: auto; overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch; touch-action: pan-y;
+  -webkit-overflow-scrolling: touch; touch-action: manipulation;
   padding: 20px; border-radius: 16px;
   background: var(--glass-surface); color: var(--white-87);
   border: 1px solid var(--glass-edge);
@@ -5153,3 +5155,11 @@ body.is-site-dragging {
 }
 .request-log-ban-dialog h3 { margin: 0 0 8px; font-size: 16px; overflow-wrap: anywhere; }
 .request-log-ban-dialog p { margin: 0 0 14px; font-size: 13px; color: var(--white-60); }
+
+/* Dialog controls must always receive taps/clicks above the overlay. */
+.modal, .request-log-ban-dialog { position: relative; }
+.modal button, .modal select, .modal input,
+.request-log-ban-dialog button, .request-log-ban-dialog select {
+  touch-action: manipulation;
+  pointer-events: auto;
+}

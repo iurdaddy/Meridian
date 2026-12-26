@@ -198,3 +198,11 @@ test('dialogs lock background scroll including iOS Safari', () => {
   assert.match(requestLogsSource, /function closeRequestLogBanOverlay/);
   assert.equal((requestLogsSource.match(/(?<!un)lockBodyScroll\(\)/g) || []).length, 2);
 });
+
+test('dialog overlays do not swallow button taps on iOS', () => {
+  const overlayBlocks = cssSource.match(/\.(?:modal-overlay|request-log-ban-overlay) \{[^}]*\}/g) || [];
+  assert.ok(overlayBlocks.length >= 2);
+  for (const block of overlayBlocks) assert.doesNotMatch(block, /touch-action:\s*none/);
+  assert.match(cssSource, /\.request-log-ban-dialog button[^{]*\{[^}]*touch-action: manipulation;/);
+  assert.match(cssSource, /\.modal button[^{]*\{[^}]*pointer-events: auto;/);
+});
