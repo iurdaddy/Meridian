@@ -626,7 +626,8 @@ function closeRequestLogBanOverlay(overlay) {
   if (!overlay || overlay.dataset.scrollLockReleased) return;
   overlay.dataset.scrollLockReleased = '1';
   overlay.remove();
-  if (typeof unlockBodyScroll === 'function') unlockBodyScroll();
+  document.documentElement.classList.remove('ban-dialog-open');
+  document.body.classList.remove('ban-dialog-open');
   // Restore exact positions instantly: cancel/confirm must leave the
   // user on the same row, not back at the top of the list.
   const saved = requestLogBanSavedScroll;
@@ -639,7 +640,22 @@ function closeRequestLogBanOverlay(overlay) {
   setTimeout(() => { if (!document.querySelector('.request-log-ban-overlay')) requestLogUserInteracting = false; }, 6000);
 }
 
+// Mount a ban/unban overlay with buttons already wired, a light scroll
+// lock (no body position:fixed), and an overlay-tap escape hatch. Any
+// failure cleans up and toasts instead of leaving a frozen overlay.
+function requestLogMountBanOverlay(overlay) {
+  overlay.addEventListener('click', event => { if (event.target === overlay) closeRequestLogBanOverlay(overlay); });
+  overlay.addEventListener('touchmove', event => {
+    if (event.target === overlay) event.preventDefault();
+  }, { passive: false });
+  requestLogCaptureBanScroll();
+  document.documentElement.classList.add('ban-dialog-open');
+  document.body.classList.add('ban-dialog-open');
+  document.body.appendChild(overlay);
+}
+
 function openRequestLogBanDialog(ip) {
+  try {
   closeRequestLogBanOverlay(document.querySelector('.request-log-ban-overlay'));
   const overlay = document.createElement('div');
   overlay.className = 'request-log-ban-overlay';
@@ -655,11 +671,7 @@ function openRequestLogBanDialog(ip) {
       <button type="button" class="telegram-btn danger danger-filled" id="request-log-ban-confirm">确认拉黑</button>
     </div>
   </div>`;
-  requestLogCaptureBanScroll();
-  document.body.appendChild(overlay);
-  if (typeof lockBodyScroll === 'function') lockBodyScroll();
   overlay.querySelector('#request-log-ban-cancel').onclick = () => closeRequestLogBanOverlay(overlay);
-  overlay.addEventListener('click', event => { if (event.target === overlay) closeRequestLogBanOverlay(overlay); });
   overlay.querySelector('#request-log-ban-confirm').onclick = async () => {
     const button = overlay.querySelector('#request-log-ban-confirm');
     button.disabled = true;
@@ -676,9 +688,17 @@ function openRequestLogBanDialog(ip) {
       button.disabled = false;
     }
   };
+  requestLogMountBanOverlay(overlay);
+  } catch (error) {
+    document.querySelectorAll('.request-log-ban-overlay').forEach(el => el.remove());
+    document.documentElement.classList.remove('ban-dialog-open');
+    document.body.classList.remove('ban-dialog-open');
+    Toast.error('打开拉黑弹窗失败：' + error.message);
+  }
 }
 
 function openRequestLogUnbanDialog(ip) {
+  try {
   closeRequestLogBanOverlay(document.querySelector('.request-log-ban-overlay'));
   const covering = requestLogAccessState.block.filter(entry => {
     const expires = Number(entry.expires_at_unix) || 0;
@@ -695,11 +715,7 @@ function openRequestLogUnbanDialog(ip) {
       <button type="button" class="telegram-btn primary" id="request-log-unban-confirm">确认解除</button>
     </div>
   </div>`;
-  requestLogCaptureBanScroll();
-  document.body.appendChild(overlay);
-  if (typeof lockBodyScroll === 'function') lockBodyScroll();
   overlay.querySelector('#request-log-unban-cancel').onclick = () => closeRequestLogBanOverlay(overlay);
-  overlay.addEventListener('click', event => { if (event.target === overlay) closeRequestLogBanOverlay(overlay); });
   overlay.querySelector('#request-log-unban-confirm').onclick = async () => {
     const button = overlay.querySelector('#request-log-unban-confirm');
     button.disabled = true;
@@ -717,4 +733,11 @@ function openRequestLogUnbanDialog(ip) {
       button.disabled = false;
     }
   };
+  requestLogMountBanOverlay(overlay);
+  } catch (error) {
+    document.querySelectorAll('.request-log-ban-overlay').forEach(el => el.remove());
+    document.documentElement.classList.remove('ban-dialog-open');
+    document.body.classList.remove('ban-dialog-open');
+    Toast.error('打开解除弹窗失败：' + error.message);
+  }
 }

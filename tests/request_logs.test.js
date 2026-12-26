@@ -391,8 +391,15 @@ test('ban dialog pauses refresh and preserves scroll position on close', () => {
   assert.match(source, /behavior: 'instant'/);
   // Refresh re-render anchors on the first visible row instead of height math only.
   assert.match(source, /anchorLogId/);
-  // Dialog animation must not animate transform over backdrop-filter (iOS hang).
-  const dialogBlock = css.match(/\.request-log-ban-dialog \{[^}]*backdrop-filter[^}]*\}/)[0];
-  assert.match(dialogBlock, /animation: fadeIn/);
-  assert.doesNotMatch(dialogBlock, /animation: fadeUp/);
+  // Ban dialog is deliberately plain: no blur, no animation (iOS tap freeze).
+  const dialogBlock = css.match(/\.request-log-ban-dialog \{[^}]*backdrop-filter: none[^}]*\}/)[0];
+  assert.match(dialogBlock, /backdrop-filter: none/);
+  assert.match(dialogBlock, /animation: none/);
+  assert.match(dialogBlock, /rgba\(24, 28, 36, 0\.92\)/);
+  // Light scroll lock only; body position:fixed lock must not be used here.
+  assert.match(source, /ban-dialog-open/);
+  assert.doesNotMatch(source, /lockBodyScroll\(\)/);
+  // Buttons wired before mount; overlay tap is an escape hatch.
+  assert.ok(source.indexOf("request-log-ban-cancel').onclick") < source.indexOf('  requestLogMountBanOverlay(overlay);'));
+  assert.match(source, /event\.target === overlay/);
 });

@@ -196,7 +196,10 @@ test('dialogs lock background scroll including iOS Safari', () => {
   assert.match(cssSource, /\.modal-overlay \{[\s\S]*?overscroll-behavior: contain;/);
   assert.match(cssSource, /\.modal-body \{[\s\S]*?touch-action: pan-y;/);
   assert.match(requestLogsSource, /function closeRequestLogBanOverlay/);
-  assert.equal((requestLogsSource.match(/(?<!un)lockBodyScroll\(\)/g) || []).length, 2);
+  // Ban dialog uses light lock (no body pinning; it broke iOS taps).
+  assert.match(requestLogsSource, /ban-dialog-open/);
+  assert.equal((requestLogsSource.match(/(?<!un)lockBodyScroll\(\)/g) || []).length, 0);
+  assert.match(cssSource, /body\.ban-dialog-open/);
 });
 
 test('dialog overlays do not swallow button taps on iOS', () => {

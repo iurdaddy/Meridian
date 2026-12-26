@@ -109,6 +109,12 @@ body.modal-open {
   overflow: hidden;
   overscroll-behavior: none;
 }
+/* Ban/unban dialog uses a light lock only: pinning body position:fixed
+   under a fixed dialog intermittently breaks tap hit-testing on iOS. */
+html.ban-dialog-open, body.ban-dialog-open {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
 [hidden] {
   display: none !important;
 }
@@ -5140,23 +5146,24 @@ body.is-site-dragging {
   /* See .modal-overlay: that value breaks button taps on iOS. */
 }
 .request-log-ban-dialog {
+  /* Deliberately plain: no backdrop-filter, no animation, no contain.
+     Frosted-glass compositing over the log list intermittently froze
+     taps on iOS; a near-opaque fill keeps the look without the blur. */
   width: min(420px, 100%); max-height: calc(100dvh - 40px);
   overflow-y: auto; overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch; touch-action: manipulation;
   padding: 20px; border-radius: 16px;
-  background: var(--glass-surface); color: var(--white-87);
+  background: rgba(24, 28, 36, 0.92); color: var(--white-87);
   border: 1px solid var(--glass-edge);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  /* Opacity only: animating transform on a backdrop-filter element over a
-     500-row table intermittently hangs iOS Safari compositing and taps
-     stop landing. contain keeps dialog paint isolated from the list. */
-  contain: layout paint style;
-  animation: fadeIn 0.15s var(--ease);
+  animation: none;
+  transition: none;
+  pointer-events: auto;
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .modal, .request-log-ban-dialog, .sites-tool-menu-popover { background: var(--glass-surface-fallback); }
+  .modal, .sites-tool-menu-popover { background: var(--glass-surface-fallback); }
 }
 .request-log-ban-dialog h3 { margin: 0 0 8px; font-size: 16px; overflow-wrap: anywhere; }
 .request-log-ban-dialog p { margin: 0 0 14px; font-size: 13px; color: var(--white-60); }
