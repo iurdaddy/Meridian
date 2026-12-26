@@ -31,7 +31,7 @@
   --glass: #111419;
   --glass-border: #242830;
   /* Frosted-glass modal surface (iOS-style): translucent panel + backdrop blur */
-  --glass-surface: rgba(36, 40, 50, 0.55);
+  --glass-surface: rgba(36, 40, 50, 0.50);
   --glass-surface-fallback: rgba(20, 24, 31, 0.97);
   --glass-edge: rgba(255, 255, 255, 0.16);
   --glass-blur: blur(24px) saturate(180%) brightness(1.15);
