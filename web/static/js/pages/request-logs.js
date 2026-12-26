@@ -2,7 +2,7 @@ let requestLogCategoryFilter = 'all';
 let requestLogStatusFilter = 'all';
 const requestLogCrawlerKey = 'meridian.requestLogs.crawlers';
 const requestLogUAKey = 'meridian.requestLogs.ua';
-const requestLogUAPresets = ['all', 'senplayer', 'infuse', 'vidhub', 'fileball', 'hills', 'yamby', 'nplayer', 'vlc', 'emby', 'jellyfin', 'browser', 'other'];
+const requestLogUAPresets = ['all', 'senplayer', 'rex', 'infuse', 'vidhub', 'hills', 'yamby', 'fileball', 'forward', 'lenna', 'eplayerx', 'capyplayer', 'nplayer', 'vlc', 'emby', 'jellyfin', 'browser', 'other'];
 function requestLogSavedUAMode() {
   try {
     const mode = localStorage.getItem(requestLogUAKey);
@@ -308,11 +308,16 @@ function renderRequestLogs() {
         <select class="form-select request-log-filter-select" id="request-log-ua">
           <option value="all">全部 UA</option>
           <option value="senplayer">SenPlayer</option>
+          <option value="rex">Rex</option>
           <option value="infuse">Infuse</option>
           <option value="vidhub">VidHub</option>
-          <option value="fileball">Fileball</option>
           <option value="hills">Hills</option>
           <option value="yamby">Yamby</option>
+          <option value="fileball">Fileball</option>
+          <option value="forward">Forward</option>
+          <option value="lenna">Lenna</option>
+          <option value="eplayerx">EPlayerX</option>
+          <option value="capyplayer">CapyPlayer</option>
           <option value="nplayer">nPlayer</option>
           <option value="vlc">VLC</option>
           <option value="emby">Emby</option>

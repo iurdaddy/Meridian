@@ -1,5 +1,9 @@
 # 更新记录
 
+## v1.14.2-custom.41
+
+- 请求日志 UA 筛选新增 Rex、Forward、Lenna、EPlayerX、CapyPlayer 预设，全部预设按社区热度排序（SenPlayer、Rex 居前）。
+
 ## v1.14.2-custom.40
 
 - 日志记录新增 UA 筛选：预设 SenPlayer、Infuse、VidHub、Fileball、Hills、Yamby、nPlayer、VLC、Emby、Jellyfin、浏览器、其它，匹配忽略版本号，服务端筛选，选择会记住。

@@ -24,6 +24,14 @@ func TestRequestLogUAFilter(t *testing.T) {
 		"VLC/3.0.20",
 		"Emby Theater/3.0",
 		"Jellyfin/10.9",
+		"Rex/1.2",
+		"EPlayerX/10.0.24",
+		"Forward/1.3.18",
+		"CapyPlayer/1.1.8",
+		"Lenna/1.0.18",
+		"RexPlayer/9.9",       // must not match rex
+		"ForwardedFor/1.0",    // must not match forward
+		"Mozilla/5.0 Rex/1.2", // embedded token, not browser
 		"Mozilla/5.0 (Windows NT 10.0) Chrome/120.0",
 		"Mozilla/5.0 (iPhone) Safari/604.1",
 		"SomeRandomClient/1.0",
@@ -39,7 +47,8 @@ func TestRequestLogUAFilter(t *testing.T) {
 		{"all", len(rows)}, {"", len(rows)},
 		{"senplayer", 3}, {"infuse", 1}, {"vidhub", 1}, {"fileball", 1},
 		{"hills", 1}, {"yamby", 1}, {"nplayer", 1}, {"vlc", 1},
-		{"emby", 1}, {"jellyfin", 1}, {"browser", 2}, {"other", 2},
+		{"emby", 1}, {"jellyfin", 1}, {"browser", 2}, {"other", 4},
+		{"rex", 2}, {"eplayerx", 1}, {"forward", 1}, {"capyplayer", 1}, {"lenna", 1},
 	} {
 		logs, err := app.db.ListRequestLogs(RequestLogFilter{UA: tc.ua})
 		if err != nil || len(logs) != tc.want {
