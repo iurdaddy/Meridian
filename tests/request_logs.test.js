@@ -456,7 +456,7 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   };
   const entry = {
     id: 7, site_name: 'SNTP守候-路径后缀', resource_category: 'playback_sync',
-    status_code: 409, client_ip: '203.0.113.9', client_region: 'China · Guangdong',
+    status_code: 409, client_ip: '203.0.113.9', client_region: 'China · Guangdong · Guangzhou',
     user_agent: 'SenPlayer/6.4.3', upstream_user_agent: 'SenPlayer/6.4.3',
     backend_address: 'https://example.com:443', recorded_at_ms: Date.now() - 20 * 60000,
     method: 'GET', path: '/Sessions/Playing',
@@ -468,7 +468,17 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.match(body.innerHTML, /播放状态同步/);
   assert.match(body.innerHTML, /203\.0\.113\.9/);
   assert.match(body.innerHTML, /data-ban-ip="203\.0\.113\.9"/);
-  assert.match(body.innerHTML, /China · Guangdong/);
+  assert.match(body.innerHTML, /广州/);
+  assert.doesNotMatch(body.innerHTML, /China|Guangdong|Guangzhou/);
+  // City-only Chinese label: known city, unknown city keeps English,
+  // no city falls back to the Chinese country name.
+  assert.equal(sandbox.requestLogCityLabel('Japan · Chiba · Chiba'), '千叶');
+  assert.equal(sandbox.requestLogCityLabel('Taiwan · Taipei'), '台北');
+  assert.equal(sandbox.requestLogCityLabel('United States · Illinois · Chicago'), '芝加哥');
+  assert.equal(sandbox.requestLogCityLabel('China · Guangdong'), '中国');
+  assert.equal(sandbox.requestLogCityLabel('China · Guangdong · Nowhereville'), 'Nowhereville');
+  assert.equal(sandbox.requestLogCityLabel(''), '未知');
+  assert.equal(sandbox.requestLogCityLabel('查询中'), '查询中');
   const leftAt = body.innerHTML.indexOf('request-log-card-left');
   const midAt = body.innerHTML.indexOf('request-log-card-mid');
   const rightAt = body.innerHTML.indexOf('request-log-card-right');
@@ -493,7 +503,10 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   // Three columns: time+node left 20%, details middle, narrow
   // vertical ban button right.
   assert.match(mobile, /\.request-log-card \{[^}]*display: flex;/s);
-  assert.match(mobile, /\.request-log-card \{[^}]*padding: 12px 8px 12px 10px;/s);
+  assert.match(mobile, /\.request-log-card \{[^}]*padding: 14px 8px 14px 10px;/s);
+  assert.match(mobile, /\.request-log-card \.request-log-ip \{[^}]*font-size: 16px;[^}]*white-space: nowrap;/s);
+  assert.match(mobile, /\.request-log-card-mid \{[^}]*font-size: 14\.5px;/s);
+  assert.match(mobile, /\.request-log-card-region \{[^}]*white-space: nowrap;/s);
   assert.match(mobile, /\.request-log-card-left \{[^}]*width: 20%;/s);
   assert.match(mobile, /\.request-log-card-left \{[^}]*border-right:/s);
   assert.match(mobile, /\.request-log-card-right \{[^}]*width: 32px;/s);

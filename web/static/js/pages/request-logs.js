@@ -618,6 +618,253 @@ function requestLogWatchCardBreakpoint() {
   else if (typeof mq.addListener === 'function') mq.addListener(onChange);
 }
 
+
+// Geo display: city only, in Chinese where we have a mapping. The
+// backend region string is "Country · Region · City" (api.ip.sb);
+// cards and the desktop table show just the city to save space.
+// Unknown cities keep their English name; when no city is present
+// the Chinese country name is shown instead.
+const requestLogCityNamesZH = {
+  // China
+  Guangzhou: '广州', Shenzhen: '深圳', Shanghai: '上海', Beijing: '北京',
+  Hangzhou: '杭州', Chengdu: '成都', Wuhan: '武汉', "Xi'an": '西安', Xian: '西安',
+  Nanjing: '南京', Chongqing: '重庆', Tianjin: '天津', Suzhou: '苏州',
+  Dongguan: '东莞', Foshan: '佛山', Zhuhai: '珠海', Zhongshan: '中山',
+  Huizhou: '惠州', Shantou: '汕头', Xiamen: '厦门', Fuzhou: '福州',
+  Quanzhou: '泉州', Ningbo: '宁波', Wenzhou: '温州', Jiaxing: '嘉兴',
+  Shaoxing: '绍兴', Jinhua: '金华', Hefei: '合肥', Zhengzhou: '郑州',
+  Luoyang: '洛阳', Changsha: '长沙', Nanchang: '南昌', Kunming: '昆明',
+  Guiyang: '贵阳', Nanning: '南宁', Haikou: '海口', Sanya: '三亚',
+  Lanzhou: '兰州', Xining: '西宁', Yinchuan: '银川', Hohhot: '呼和浩特',
+  Urumqi: '乌鲁木齐', Lhasa: '拉萨', Harbin: '哈尔滨', Changchun: '长春',
+  Shenyang: '沈阳', Dalian: '大连', Qingdao: '青岛', Jinan: '济南',
+  Yantai: '烟台', Weihai: '威海', Shijiazhuang: '石家庄', Taiyuan: '太原',
+  Tangshan: '唐山', Baoding: '保定', Handan: '邯郸', Wuxi: '无锡',
+  Changzhou: '常州', Nantong: '南通', Xuzhou: '徐州', Yangzhou: '扬州',
+  Yancheng: '盐城', Taizhou: '泰州', Zhenjiang: '镇江', Lianyungang: '连云港',
+  'Huai\'an': '淮安', Mianyang: '绵阳', Deyang: '德阳', Leshan: '乐山',
+  Yibin: '宜宾', Nanchong: '南充', Dazhou: '达州', Zunyi: '遵义',
+  Liuzhou: '柳州', Guilin: '桂林', Beihai: '北海', Wuhu: '芜湖',
+  Anqing: '安庆', Bengbu: '蚌埠', 'Ma\'anshan': '马鞍山', Fuyang: '阜阳',
+  Yichang: '宜昌', Xiangyang: '襄阳', Jingzhou: '荆州', Huanggang: '黄冈',
+  Xiaogan: '孝感', Zhuzhou: '株洲', Xiangtan: '湘潭', Hengyang: '衡阳',
+  Yueyang: '岳阳', Changde: '常德', Ganzhou: '赣州', Jiujiang: '九江',
+  Shangrao: '上饶', Yichun: '宜春', 'Ji\'an': '吉安', Putian: '莆田',
+  Zhangzhou: '漳州', Longyan: '龙岩', Sanming: '三明', Nanping: '南平',
+  Ningde: '宁德', Jiangmen: '江门', Zhanjiang: '湛江', Maoming: '茂名',
+  Zhaoqing: '肇庆', Jieyang: '揭阳', Chaozhou: '潮州', Meizhou: '梅州',
+  Heyuan: '河源', Yangjiang: '阳江', Qingyuan: '清远', Shaoguan: '韶关',
+  Shanwei: '汕尾', Yunfu: '云浮', Kaifeng: '开封', Xinxiang: '新乡',
+  Nanyang: '南阳', Xuchang: '许昌', Pingdingshan: '平顶山', Anyang: '安阳',
+  Jiaozuo: '焦作', Shangqiu: '商丘', Zhoukou: '周口', Zhumadian: '驻马店',
+  Xinyang: '信阳', Datong: '大同', Yuncheng: '运城', Linfen: '临汾',
+  Jinzhong: '晋中', Changzhi: '长治', Xinzhou: '忻州', Jincheng: '晋城',
+  Qinhuangdao: '秦皇岛', Zhangjiakou: '张家口', Chengde: '承德',
+  Cangzhou: '沧州', Langfang: '廊坊', Hengshui: '衡水', Xingtai: '邢台',
+  Linyi: '临沂', Weifang: '潍坊', Jining: '济宁', 'Tai\'an': '泰安',
+  Zibo: '淄博', Dongying: '东营', Dezhou: '德州', Liaocheng: '聊城',
+  Binzhou: '滨州', Heze: '菏泽', Zaozhuang: '枣庄', Rizhao: '日照',
+  Anshan: '鞍山', Fushun: '抚顺', Benxi: '本溪', Dandong: '丹东',
+  Jinzhou: '锦州', Yingkou: '营口', Fuxin: '阜新', Liaoyang: '辽阳',
+  Panjin: '盘锦', Tieling: '铁岭', Chaoyang: '朝阳', Huludao: '葫芦岛',
+  Jilin: '吉林', Siping: '四平', Liaoyuan: '辽源', Tonghua: '通化',
+  Baishan: '白山', Songyuan: '松原', Baicheng: '白城', Yanji: '延吉',
+  Qiqihar: '齐齐哈尔', Mudanjiang: '牡丹江', Jiamusi: '佳木斯',
+  Daqing: '大庆', Jixi: '鸡西', Hegang: '鹤岗', Shuangyashan: '双鸭山',
+  YichunCity: '伊春', Qitaihe: '七台河', Heihe: '黑河', Suihua: '绥化',
+  Baotou: '包头', Ordos: '鄂尔多斯', Chifeng: '赤峰', Tongliao: '通辽',
+  Bayannur: '巴彦淖尔', Ulanqab: '乌兰察布', Hulunbuir: '呼伦贝尔',
+  Wuhai: '乌海', Xilinhot: '锡林浩特', Baoji: '宝鸡', Xianyang: '咸阳',
+  Weinan: '渭南', 'Yan\'an': '延安', Hanzhong: '汉中', Yulin: '榆林',
+  Ankang: '安康', Shangluo: '商洛', Tianshui: '天水', Wuwei: '武威',
+  Zhangye: '张掖', Pingliang: '平凉', Jiuquan: '酒泉', Qingyang: '庆阳',
+  Dingxi: '定西', Longnan: '陇南', Baiyin: '白银', Jinchang: '金昌',
+  Jiayuguan: '嘉峪关', Golmud: '格尔木', Korla: '库尔勒', Aksu: '阿克苏',
+  Kashgar: '喀什', Hotan: '和田', Turpan: '吐鲁番', Hami: '哈密',
+  Karamay: '克拉玛依', Yining: '伊宁', Shihezi: '石河子', Dali: '大理',
+  Lijiang: '丽江', Yuxi: '玉溪', Qujing: '曲靖', Zhaotong: '昭通',
+  'Pu\'er': '普洱', Baoshan: '保山', Lincang: '临沧', Chuxiong: '楚雄',
+  Honghe: '红河', Wenshan: '文山', Xishuangbanna: '西双版纳',
+  // Taiwan / Hong Kong / Macau
+  Taipei: '台北', 'Taipei City': '台北', 'New Taipei': '新北',
+  'New Taipei City': '新北', Taichung: '台中', Kaohsiung: '高雄',
+  Tainan: '台南', Taoyuan: '桃园', Hsinchu: '新竹', Keelung: '基隆',
+  Chiayi: '嘉义', Changhua: '彰化', Yunlin: '云林', Nantou: '南投',
+  Yilan: '宜兰', Hualien: '花莲', Taitung: '台东', Pingtung: '屏东',
+  Miaoli: '苗栗', 'Hong Kong': '香港', Macau: '澳门', Macao: '澳门',
+  // Japan / Korea
+  Tokyo: '东京', Osaka: '大阪', Chiba: '千叶', Yokohama: '横滨',
+  Nagoya: '名古屋', Fukuoka: '福冈', Kyoto: '京都', Kobe: '神户',
+  Sapporo: '札幌', Sendai: '仙台', Hiroshima: '广岛', Kitakyushu: '北九州',
+  Kawasaki: '川崎', Saitama: '埼玉', Sakai: '堺', Niigata: '新潟',
+  Hamamatsu: '浜松', Kumamoto: '熊本', Sagamihara: '相模原',
+  Shizuoka: '静冈', Okayama: '冈山', Funabashi: '船桥', Kagoshima: '鹿儿岛',
+  Hachioji: '八王子', Utsunomiya: '宇都宫', Matsuyama: '松山',
+  Kanazawa: '金泽', Nagasaki: '长崎', Toyama: '富山', Gifu: '岐阜',
+  Asahikawa: '旭川', Nara: '奈良', Wakayama: '和歌山', Takamatsu: '高松',
+  Oita: '大分', Miyazaki: '宫崎', Nagano: '长野', Fukuyama: '福山',
+  Amagasaki: '尼崎', Akita: '秋田', Morioka: '盛冈', Aomori: '青森',
+  Seoul: '首尔', Busan: '釜山', Incheon: '仁川', Daegu: '大邱',
+  Daejeon: '大田', Gwangju: '光州', Suwon: '水原', Ulsan: '蔚山',
+  Seongnam: '城南', Jeju: '济州', 'Jeju City': '济州',
+  // Southeast Asia
+  Singapore: '新加坡', 'Kuala Lumpur': '吉隆坡', Penang: '槟城',
+  'George Town': '槟城', Johor: '新山', 'Johor Bahru': '新山',
+  Bangkok: '曼谷', 'Chiang Mai': '清迈', Phuket: '普吉', Pattaya: '芭提雅',
+  'Ho Chi Minh City': '胡志明市', Saigon: '胡志明市', Hanoi: '河内',
+  'Da Nang': '岘港', Jakarta: '雅加达', Surabaya: '泗水', Bandung: '万隆',
+  Manila: '马尼拉', 'Quezon City': '奎松', Cebu: '宿务', Davao: '达沃',
+  'Phnom Penh': '金边', Yangon: '仰光', Vientiane: '万象',
+  // North America
+  Chicago: '芝加哥', 'Los Angeles': '洛杉矶', 'New York': '纽约',
+  Seattle: '西雅图', 'San Jose': '圣何塞', 'San Francisco': '旧金山',
+  'San Diego': '圣地亚哥', Dallas: '达拉斯', Houston: '休斯顿',
+  Austin: '奥斯汀', Phoenix: '凤凰城', Denver: '丹佛', Atlanta: '亚特兰大',
+  Miami: '迈阿密', Boston: '波士顿', Washington: '华盛顿',
+  'Washington D.C.': '华盛顿', Philadelphia: '费城', Portland: '波特兰',
+  'Las Vegas': '拉斯维加斯', Detroit: '底特律', Minneapolis: '明尼阿波利斯',
+  'Kansas City': '堪萨斯城', 'Salt Lake City': '盐湖城', Charlotte: '夏洛特',
+  Nashville: '纳什维尔', Columbus: '哥伦布', Indianapolis: '印第安纳波利斯',
+  Cleveland: '克利夫兰', Pittsburgh: '匹兹堡', Cincinnati: '辛辛那提',
+  'St. Louis': '圣路易斯', 'Saint Louis': '圣路易斯', Baltimore: '巴尔的摩',
+  Sacramento: '萨克拉门托', 'Oklahoma City': '俄克拉何马城', Tulsa: '塔尔萨',
+  Albuquerque: '阿尔伯克基', Tucson: '图森', Fresno: '弗雷斯诺',
+  Mesa: '梅萨', Omaha: '奥马哈', Wichita: '威奇托', Arlington: '阿灵顿',
+  Tampa: '坦帕', Orlando: '奥兰多', Jacksonville: '杰克逊维尔',
+  Raleigh: '罗利', Richmond: '里士满', Buffalo: '布法罗', Rochester: '罗切斯特',
+  Ashburn: '阿什本', Fremont: '弗里蒙特', Irvine: '尔湾', Riverside: '河滨',
+  'Santa Clara': '圣克拉拉', Sunnyvale: '森尼韦尔', 'Palo Alto': '帕洛阿尔托',
+  'Mountain View': '山景城', Cupertino: '库比蒂诺', Redmond: '雷德蒙德',
+  Bellevue: '贝尔维尤', Toronto: '多伦多', Vancouver: '温哥华',
+  Montreal: '蒙特利尔', Calgary: '卡尔加里', Ottawa: '渥太华',
+  Edmonton: '埃德蒙顿', Winnipeg: '温尼伯', 'Quebec City': '魁北克',
+  Hamilton: '汉密尔顿', 'Mexico City': '墨西哥城', Guadalajara: '瓜达拉哈拉',
+  Monterrey: '蒙特雷',
+  // Europe
+  London: '伦敦', Paris: '巴黎', Frankfurt: '法兰克福', Amsterdam: '阿姆斯特丹',
+  Berlin: '柏林', Munich: '慕尼黑', Hamburg: '汉堡', Cologne: '科隆',
+  Stuttgart: '斯图加特', 'Düsseldorf': '杜塞尔多夫', Dusseldorf: '杜塞尔多夫',
+  Dortmund: '多特蒙德', Essen: '埃森', Leipzig: '莱比锡', Bremen: '不来梅',
+  Dresden: '德累斯顿', Hanover: '汉诺威', Nuremberg: '纽伦堡',
+  Madrid: '马德里', Barcelona: '巴塞罗那', Valencia: '瓦伦西亚',
+  Seville: '塞维利亚', Rome: '罗马', Milan: '米兰', Naples: '那不勒斯',
+  Turin: '都灵', Florence: '佛罗伦萨', Venice: '威尼斯', Bologna: '博洛尼亚',
+  Vienna: '维也纳', Zurich: '苏黎世', Geneva: '日内瓦', Basel: '巴塞尔',
+  Brussels: '布鲁塞尔', Antwerp: '安特卫普', Rotterdam: '鹿特丹',
+  'The Hague': '海牙', Utrecht: '乌得勒支', Stockholm: '斯德哥尔摩',
+  Gothenburg: '哥德堡', Oslo: '奥斯陆', Bergen: '卑尔根',
+  Copenhagen: '哥本哈根', Helsinki: '赫尔辛基', Dublin: '都柏林',
+  Lisbon: '里斯本', Porto: '波尔图', Athens: '雅典', Warsaw: '华沙',
+  Krakow: '克拉科夫', Prague: '布拉格', Budapest: '布达佩斯',
+  Bucharest: '布加勒斯特', Sofia: '索非亚', Zagreb: '萨格勒布',
+  Belgrade: '贝尔格莱德', Bratislava: '布拉迪斯拉发', Ljubljana: '卢布尔雅那',
+  Tallinn: '塔林', Riga: '里加', Vilnius: '维尔纽斯', Kyiv: '基辅',
+  Kiev: '基辅', Moscow: '莫斯科', 'Saint Petersburg': '圣彼得堡',
+  'St Petersburg': '圣彼得堡', Minsk: '明斯克', Istanbul: '伊斯坦布尔',
+  Ankara: '安卡拉', Izmir: '伊兹密尔', Manchester: '曼彻斯特',
+  Birmingham: '伯明翰', Leeds: '利兹', Glasgow: '格拉斯哥',
+  Liverpool: '利物浦', Edinburgh: '爱丁堡', Bristol: '布里斯托',
+  Sheffield: '谢菲尔德', Newcastle: '纽卡斯尔', Cardiff: '卡迪夫',
+  Belfast: '贝尔法斯特', Marseille: '马赛', Lyon: '里昂',
+  Toulouse: '图卢兹', Nice: '尼斯', Nantes: '南特', Strasbourg: '斯特拉斯堡',
+  Bordeaux: '波尔多', Lille: '里尔',
+  // Oceania / Middle East / South Asia / others
+  Sydney: '悉尼', Melbourne: '墨尔本', Brisbane: '布里斯班', Perth: '珀斯',
+  Adelaide: '阿德莱德', Canberra: '堪培拉', Auckland: '奥克兰',
+  Wellington: '惠灵顿', Christchurch: '基督城', Dubai: '迪拜',
+  'Abu Dhabi': '阿布扎比', Doha: '多哈', Riyadh: '利雅得', Jeddah: '吉达',
+  'Tel Aviv': '特拉维夫', Jerusalem: '耶路撒冷', Mumbai: '孟买',
+  Delhi: '德里', 'New Delhi': '新德里', Bangalore: '班加罗尔',
+  Bengaluru: '班加罗尔', Hyderabad: '海得拉巴', Chennai: '金奈',
+  Kolkata: '加尔各答', Pune: '浦那', Ahmedabad: '艾哈迈达巴德',
+  Karachi: '卡拉奇', Lahore: '拉合尔', Islamabad: '伊斯兰堡',
+  Dhaka: '达卡', Colombo: '科伦坡', Kathmandu: '加德满都',
+  'Sao Paulo': '圣保罗', 'São Paulo': '圣保罗', 'Rio de Janeiro': '里约热内卢',
+  'Buenos Aires': '布宜诺斯艾利斯', Santiago: '圣地亚哥', Lima: '利马',
+  Bogota: '波哥大', 'Bogotá': '波哥大', Cairo: '开罗', Lagos: '拉各斯',
+  Nairobi: '内罗毕', Johannesburg: '约翰内斯堡', 'Cape Town': '开普敦',
+  Casablanca: '卡萨布兰卡', Algiers: '阿尔及尔', Tunis: '突尼斯',
+  Tehran: '德黑兰', Baghdad: '巴格达', Kabul: '喀布尔',
+};
+
+const requestLogCountryNamesZH = {
+  China: '中国', Taiwan: '台湾', 'Hong Kong': '香港', Macau: '澳门',
+  Macao: '澳门', Japan: '日本', 'South Korea': '韩国', Korea: '韩国',
+  Singapore: '新加坡', Malaysia: '马来西亚', Thailand: '泰国',
+  Vietnam: '越南', Indonesia: '印度尼西亚', Philippines: '菲律宾',
+  Cambodia: '柬埔寨', Myanmar: '缅甸', Laos: '老挝', Brunei: '文莱',
+  'United States': '美国', USA: '美国', Canada: '加拿大', Mexico: '墨西哥',
+  'United Kingdom': '英国', UK: '英国', Germany: '德国', France: '法国',
+  Netherlands: '荷兰', Spain: '西班牙', Italy: '意大利', Austria: '奥地利',
+  Switzerland: '瑞士', Belgium: '比利时', Sweden: '瑞典', Norway: '挪威',
+  Denmark: '丹麦', Finland: '芬兰', Ireland: '爱尔兰', Portugal: '葡萄牙',
+  Greece: '希腊', Poland: '波兰', 'Czech Republic': '捷克', Czechia: '捷克',
+  Hungary: '匈牙利', Romania: '罗马尼亚', Bulgaria: '保加利亚',
+  Croatia: '克罗地亚', Serbia: '塞尔维亚', Slovakia: '斯洛伐克',
+  Slovenia: '斯洛文尼亚', Estonia: '爱沙尼亚', Latvia: '拉脱维亚',
+  Lithuania: '立陶宛', Ukraine: '乌克兰', Russia: '俄罗斯',
+  Belarus: '白俄罗斯', Turkey: '土耳其', 'Türkiye': '土耳其',
+  Australia: '澳大利亚', 'New Zealand': '新西兰',
+  'United Arab Emirates': '阿联酋', Qatar: '卡塔尔',
+  'Saudi Arabia': '沙特阿拉伯', Israel: '以色列', India: '印度',
+  Pakistan: '巴基斯坦', Bangladesh: '孟加拉国', 'Sri Lanka': '斯里兰卡',
+  Nepal: '尼泊尔', Brazil: '巴西', Argentina: '阿根廷', Chile: '智利',
+  Peru: '秘鲁', Colombia: '哥伦比亚', Egypt: '埃及', Nigeria: '尼日利亚',
+  Kenya: '肯尼亚', 'South Africa': '南非', Morocco: '摩洛哥',
+  Algeria: '阿尔及利亚', Tunisia: '突尼斯', Iran: '伊朗', Iraq: '伊拉克',
+  Afghanistan: '阿富汗', Mongolia: '蒙古', Kazakhstan: '哈萨克斯坦',
+  Uzbekistan: '乌兹别克斯坦', Kyrgyzstan: '吉尔吉斯斯坦',
+  Tajikistan: '塔吉克斯坦', Turkmenistan: '土库曼斯坦', Georgia: '格鲁吉亚',
+  Armenia: '亚美尼亚', Azerbaijan: '阿塞拜疆', Iceland: '冰岛',
+  Luxembourg: '卢森堡', Malta: '马耳他', Cyprus: '塞浦路斯',
+};
+
+// Region/state names that appear in the middle slot; a two-part
+// "Country · Region" string has no city, so the country is shown.
+const requestLogRegionNames = new Set([
+  'Guangdong', 'Jiangsu', 'Zhejiang', 'Shandong', 'Sichuan', 'Henan',
+  'Hebei', 'Hunan', 'Hubei', 'Anhui', 'Fujian', 'Shaanxi', 'Jiangxi',
+  'Liaoning', 'Yunnan', 'Guangxi', 'Shanxi', 'Guizhou', 'Heilongjiang',
+  'Jilin', 'Inner Mongolia', 'Xinjiang', 'Gansu', 'Hainan', 'Ningxia',
+  'Qinghai', 'Tibet', 'Xizang', 'California', 'Texas', 'New York State',
+  'Florida', 'Illinois', 'Washington State', 'Virginia', 'Ohio',
+  'Georgia State', 'North Carolina', 'Michigan', 'New Jersey',
+  'Arizona', 'Massachusetts', 'Tennessee', 'Indiana', 'Missouri',
+  'Maryland', 'Wisconsin', 'Colorado', 'Minnesota', 'South Carolina',
+  'Alabama', 'Louisiana', 'Kentucky', 'Oregon', 'Oklahoma',
+  'Connecticut', 'Utah', 'Iowa', 'Nevada', 'Arkansas', 'Mississippi',
+  'Kansas', 'Nebraska', 'Idaho', 'Hawaii', 'Alaska', 'Ontario',
+  'Quebec', 'British Columbia', 'Alberta', 'Manitoba', 'Saskatchewan',
+  'Bavaria', 'Baden-Wurttemberg', 'Baden-Württemberg',
+  'North Rhine-Westphalia', 'Hesse', 'Saxony', 'Lower Saxony',
+  'Rhineland-Palatinate', 'England', 'Scotland', 'Wales',
+  'New South Wales', 'Victoria', 'Queensland', 'Western Australia',
+  'South Australia', 'Tasmania', 'Kanto', 'Kansai', 'Chubu', 'Kyushu',
+  'Hokkaido', 'Tohoku', 'Chugoku', 'Shikoku',
+]);
+
+function requestLogCityLabel(region) {
+  const raw = String(region || '').trim();
+  if (!raw) return '未知';
+  if (raw === '未知' || raw === '查询中' || raw === '内网/保留地址') return raw;
+  const parts = raw.split('·').map(part => part.trim()).filter(Boolean);
+  if (!parts.length) return '未知';
+  if (parts.length === 1) {
+    return requestLogCityNamesZH[parts[0]]
+      || requestLogCountryNamesZH[parts[0]] || parts[0];
+  }
+  if (parts.length >= 3) {
+    const city = parts[parts.length - 1];
+    return requestLogCityNamesZH[city] || city;
+  }
+  const second = parts[1];
+  if (requestLogCityNamesZH[second]) return requestLogCityNamesZH[second];
+  if (requestLogRegionNames.has(second)) {
+    return requestLogCountryNamesZH[parts[0]] || parts[0];
+  }
+  return second;
+}
+
 function requestLogCardHTML(entry) {
   const show = requestLogDisplaySettings;
   const status = Number(entry.status_code || 0);
@@ -640,7 +887,7 @@ function requestLogCardHTML(entry) {
   // it sits at the exact same position in every card regardless of
   // badge/category widths.
   if (show.client_ip) {
-    lines.push(`<div class="request-log-card-line request-log-card-ipline"><span class="request-log-ip mono">${esc(entry.client_ip || '—')}</span><span class="request-log-card-region">${esc(entry.client_region || '未知')}</span></div>`);
+    lines.push(`<div class="request-log-card-line request-log-card-ipline"><span class="request-log-ip mono">${esc(entry.client_ip || '—')}</span><span class="request-log-card-region">${esc(requestLogCityLabel(entry.client_region))}</span></div>`);
   }
 
   // UA line: identical client/upstream UA shows once; upstream only
@@ -691,7 +938,7 @@ function renderRequestLogRows(logs) {
         <td data-log-field="node"><span class="request-log-node">${esc(entry.site_name || '—')}</span></td>
         <td data-log-field="category"><span class="request-log-category">${esc(requestLogCategoryLabel(entry.resource_category))}</span></td>
         <td data-log-field="status"><span class="request-log-status ${requestLogStatusClass(status)}">${status || '—'}</span></td>
-        <td data-log-field="ip"><span class="request-log-ip mono">${esc(entry.client_ip || '—')}</span><small class="request-log-region">${esc(entry.client_region || '')}</small>${requestLogBanButtonHTML(entry.client_ip)}</td>
+        <td data-log-field="ip"><span class="request-log-ip mono">${esc(entry.client_ip || '—')}</span><small class="request-log-region">${esc(requestLogCityLabel(entry.client_region))}</small>${requestLogBanButtonHTML(entry.client_ip)}</td>
         <td data-log-field="ua"><span class="request-log-ua">${esc(entry.user_agent || '—')}</span></td>
         <td data-log-field="upstream-ua"><span class="request-log-ua">${esc(entry.upstream_user_agent || '—')}</span></td>
         <td data-log-field="backend-address"><span class="request-log-backend mono">${esc(entry.backend_address || '—')}</span></td>
