@@ -498,7 +498,16 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.match(body.innerHTML, /data-ban-ip/);
   const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
   const mobile = css.slice(css.lastIndexOf('@media (max-width: 768px)'));
-  assert.match(mobile, /\.request-log-table \{ min-width: 0; \}/);
+  // Regression: the card list must not inherit the wide table's
+  // minimum width or a stale horizontal scroll offset, which pushed
+  // the left time/node column off-screen with empty space right.
+  assert.match(mobile, /\.request-log-table-card,\s*\.request-log-table-scroll,\s*\.request-log-table,\s*\.request-log-table tbody,\s*\.request-log-table tr,\s*\.request-log-table td \{[^}]*box-sizing: border-box;[^}]*width: 100%;[^}]*max-width: 100%;[^}]*min-width: 0;/s);
+  assert.match(mobile, /\.request-log-table-scroll \{[^}]*overflow-x: hidden;[^}]*overflow-y: auto;/s);
+  assert.match(mobile, /\.request-log-table \{[^}]*display: block;[^}]*table-layout: auto;/s);
+  assert.match(mobile, /\.request-log-table tbody,\s*\.request-log-table tr,\s*\.request-log-table td \{\s*display: block;/);
+  assert.match(mobile, /\.request-log-card \{[^}]*box-sizing: border-box;[^}]*width: 100%;[^}]*max-width: 100%;[^}]*min-width: 0;/s);
+  const logSource = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/request-logs.js'), 'utf8');
+  assert.match(logSource, /scroller\.scrollLeft = 0;/);
   assert.match(mobile, /\.request-log-table thead,\s*\.request-log-table colgroup \{ display: none; \}/);
   // Three columns: time+node left 20%, details middle, narrow
   // vertical ban button right.

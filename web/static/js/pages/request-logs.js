@@ -925,6 +925,13 @@ function renderRequestLogRows(logs) {
   }
   if (requestLogIsMobileCards()) {
     body.innerHTML = logs.map(requestLogCardHTML).join('');
+    // A horizontal offset retained from the wide-table layout (or
+    // restored by the browser) would push the cards' left column
+    // off-screen and leave empty space on the right. Cards are
+    // full-width, so the scroller must always start at x=0.
+    const scroller = typeof body.closest === 'function'
+      ? body.closest('.request-log-table-scroll') : null;
+    if (scroller) scroller.scrollLeft = 0;
     return;
   }
   body.innerHTML = logs.map(entry => {

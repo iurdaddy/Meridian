@@ -5276,12 +5276,43 @@ body.is-site-dragging {
    every field fully visible. Balanced density: roomy enough to scan,
    still far shorter than the old wide table rows. */
 @media (max-width: 768px) {
-  .request-log-table { min-width: 0; }
+  /* Cards replace the wide table entirely on phones. Neutralize every
+     table/scroller width that could retain the desktop table's 640px+
+     minimum or a stale horizontal scroll offset: the card list is
+     exactly the visible container width, never wider. */
+  .request-log-table-card,
+  .request-log-table-scroll,
+  .request-log-table,
+  .request-log-table tbody,
+  .request-log-table tr,
+  .request-log-table td {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .request-log-table-scroll {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .request-log-table {
+    display: block;
+    table-layout: auto;
+  }
+  .request-log-table tbody,
+  .request-log-table tr,
+  .request-log-table td {
+    display: block;
+  }
   .request-log-table thead,
   .request-log-table colgroup { display: none; }
   .request-log-table td.request-log-card-cell { padding: 4px 10px; }
   .request-log-table tr + tr td.request-log-card-cell { border-top: 0; }
   .request-log-card {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     display: flex;
     align-items: stretch;
     padding: 14px 8px 14px 10px;
