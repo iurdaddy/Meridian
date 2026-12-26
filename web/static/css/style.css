@@ -5272,51 +5272,85 @@ body.is-site-dragging {
   pointer-events: auto;
 }
 
-/* Mobile request-log cards: one compact card per entry, no sideways
-   scrolling, every field fully visible and centered. */
+/* Mobile request-log cards: one card per entry, no sideways scrolling,
+   every field fully visible. Balanced density: roomy enough to scan,
+   still far shorter than the old wide table rows. */
 @media (max-width: 768px) {
   .request-log-table { min-width: 0; }
   .request-log-table thead,
   .request-log-table colgroup { display: none; }
-  .request-log-table td.request-log-card-cell { padding: 0; }
+  .request-log-table td.request-log-card-cell { padding: 4px 10px; }
+  .request-log-table tr + tr td.request-log-card-cell { border-top: 0; }
   .request-log-card {
-    padding: 8px 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    background: var(--panel-raised);
     text-align: center;
-    font-size: 12px;
-    line-height: 1.4;
+    font-size: 13px;
+    line-height: 1.5;
   }
   .request-log-card-line {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 2px 6px;
+    gap: 3px 8px;
     overflow-wrap: anywhere;
   }
-  .request-log-card-line + .request-log-card-line { margin-top: 2px; }
-  .request-log-card-head { font-size: 13px; }
+  .request-log-card-line + .request-log-card-line { margin-top: 7px; }
+  .request-log-card-head {
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 14px;
+  }
+  .request-log-card-head .request-log-time { font-size: 12px; }
+  .request-log-card-head .request-log-status { padding: 2px 8px; font-size: 11px; }
   .request-log-card-node {
     font-weight: 600;
-    color: var(--white-87);
+    color: var(--white);
     overflow-wrap: anywhere;
   }
   .request-log-card-sep { color: var(--white-38); }
-  .request-log-card-region { color: var(--white-38); font-size: 11px; }
+  .request-log-card .request-log-category {
+    padding: 2px 9px;
+    border: 1px solid var(--glass-border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-size: 12px;
+  }
+  .request-log-card .request-log-ip {
+    color: var(--white-87);
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .request-log-card-region { color: var(--white-38); font-size: 12px; }
   .request-log-card-uas {
     flex-direction: column;
-    gap: 1px;
+    gap: 3px;
     color: var(--white-60);
-    font-size: 11px;
+    font-size: 12px;
+    line-height: 1.45;
   }
   .request-log-card-label {
-    margin-right: 5px;
+    margin-right: 6px;
     color: var(--white-38);
-    font-size: 10px;
+    font-size: 11px;
   }
-  .request-log-card-foot { gap: 4px 10px; }
-  .request-log-card-foot .request-log-backend { display: inline; font-size: 11px; }
+  .request-log-card-foot { justify-content: space-between; gap: 6px 12px; }
+  .request-log-card-foot .request-log-backend {
+    display: inline;
+    flex: 1 1 auto;
+    color: var(--white-60);
+    font-size: 12px;
+    line-height: 1.45;
+    text-align: center;
+  }
   .request-log-card-foot .request-log-ban-btn,
-  .request-log-card-foot .request-log-allow-tag { margin-top: 0; }
+  .request-log-card-foot .request-log-allow-tag {
+    margin-top: 0;
+    margin-left: auto;
+  }
   .log-detail-row > td { padding: 0 8px 10px; }
   .log-detail-card { padding: 12px; }
 }

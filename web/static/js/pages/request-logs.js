@@ -645,7 +645,7 @@ function requestLogCardHTML(entry) {
   const clientUA = String(entry.user_agent || '');
   const upstreamUA = String(entry.upstream_user_agent || '');
   const uaParts = [];
-  if (show.ua && clientUA) uaParts.push(`<span class="request-log-card-ua"><span class="request-log-card-label">UA</span>${esc(clientUA)}</span>`);
+  if (show.ua && clientUA) uaParts.push(`<span class="request-log-card-ua"><span class="request-log-card-label">客户端</span>${esc(clientUA)}</span>`);
   if (show.upstream_ua && upstreamUA && upstreamUA !== clientUA) {
     uaParts.push(`<span class="request-log-card-ua"><span class="request-log-card-label">上游</span>${esc(upstreamUA)}</span>`);
   } else if (!show.ua && show.upstream_ua && upstreamUA && upstreamUA === clientUA) {
@@ -655,7 +655,7 @@ function requestLogCardHTML(entry) {
 
   const foot = [];
   if (show.backend_address && entry.backend_address) {
-    foot.push(`<span class="request-log-backend mono">${esc(entry.backend_address)}</span>`);
+    foot.push(`<span class="request-log-backend mono"><span class="request-log-card-label">后端</span>${esc(entry.backend_address)}</span>`);
   }
   if (show.client_ip) {
     const ban = requestLogBanButtonHTML(entry.client_ip);

@@ -486,4 +486,9 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.match(mobile, /\.request-log-table \{ min-width: 0; \}/);
   assert.match(mobile, /\.request-log-table thead,\s*\.request-log-table colgroup \{ display: none; \}/);
   assert.match(mobile, /\.request-log-card \{[^}]*text-align: center;/s);
+  // Readability balance: roomy padding, clear type hierarchy, card gaps.
+  assert.match(mobile, /\.request-log-card \{[^}]*padding: 12px 14px;/s);
+  assert.match(mobile, /\.request-log-card \{[^}]*font-size: 13px;/s);
+  assert.match(mobile, /\.request-log-card-line \+ \.request-log-card-line \{ margin-top: 7px; \}/);
+  assert.match(mobile, /td\.request-log-card-cell \{ padding: 4px 10px; \}/);
 });
