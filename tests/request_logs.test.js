@@ -470,29 +470,32 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.match(body.innerHTML, /data-ban-ip="203\.0\.113\.9"/);
   assert.match(body.innerHTML, /广州/);
   assert.doesNotMatch(body.innerHTML, /China|Guangdong|Guangzhou/);
-  // City-only Chinese label: known city, unknown city keeps English,
-  // no city falls back to the Chinese country name.
-  assert.equal(sandbox.requestLogCityLabel('Japan · Chiba · Chiba'), '千叶');
+  // City-only label: domestic (mainland/Taiwan/HK/Macau) cities in
+  // Chinese, foreign cities keep the original English name.
+  assert.equal(sandbox.requestLogCityLabel('China · Guangdong · Guangzhou'), '广州');
   assert.equal(sandbox.requestLogCityLabel('Taiwan · Taipei'), '台北');
-  assert.equal(sandbox.requestLogCityLabel('United States · Illinois · Chicago'), '芝加哥');
+  assert.equal(sandbox.requestLogCityLabel('Taiwan · New Taipei City · Xindian District'), '新店');
+  assert.equal(sandbox.requestLogCityLabel('Hong Kong · Hong Kong'), '香港');
   assert.equal(sandbox.requestLogCityLabel('China · Guangdong'), '中国');
   assert.equal(sandbox.requestLogCityLabel('China · Guangdong · Nowhereville'), 'Nowhereville');
+  assert.equal(sandbox.requestLogCityLabel('Japan · Chiba · Chiba'), 'Chiba');
+  assert.equal(sandbox.requestLogCityLabel('United States · Illinois · Chicago'), 'Chicago');
+  assert.equal(sandbox.requestLogCityLabel('United States · Michigan · East Lansing'), 'East Lansing');
+  assert.equal(sandbox.requestLogCityLabel('United States · Georgia · Marietta'), 'Marietta');
+  assert.equal(sandbox.requestLogCityLabel('United States · California'), 'United States');
   assert.equal(sandbox.requestLogCityLabel(''), '未知');
   assert.equal(sandbox.requestLogCityLabel('查询中'), '查询中');
-  assert.equal(sandbox.requestLogCityLabel('United States · Michigan · East Lansing'), '东兰辛');
-  assert.equal(sandbox.requestLogCityLabel('United States · California · Morgan Hill'), '摩根山');
-  // IPv6: address alone on its line, city on the following line.
+  // IPv6: IP + ban button on one line, city on the following line.
   sandbox.requestLogApplyDisplaySettings({});
   sandbox.renderRequestLogRows([{ ...entry, client_ip: '2001:db8:1:516::26b:6e', client_region: 'United States · Michigan · East Lansing' }]);
-  assert.match(body.innerHTML, /request-log-card-ipline is-ipv6"><span class="request-log-ip mono is-ipv6"[^>]*>2001:db8:1:516::26b:6e<\/span><\/div><div class="request-log-card-line request-log-card-regionline"><span class="request-log-card-region">东兰辛<\/span>/);
-  assert.doesNotMatch(body.innerHTML, /East Lansing/);
-  // IPv4 keeps IP + city on one line.
+  assert.match(body.innerHTML, /request-log-card-ipline is-ipv6"><span class="request-log-ip mono is-ipv6"[^>]*>2001:db8:1:516::26b:6e<\/span><button[^>]*data-ban-ip="2001:db8:1:516::26b:6e"[^>]*>拉黑<\/button><\/div><div class="request-log-card-line request-log-card-regionline"><span class="request-log-card-region">East Lansing<\/span>/);
+  // IPv4: IP + ban button on one line, city below in Chinese.
   sandbox.renderRequestLogRows([entry]);
-  assert.match(body.innerHTML, /request-log-card-ipline"><span class="request-log-ip mono">203\.0\.113\.9<\/span><span class="request-log-card-region">广州<\/span>/);
+  assert.match(body.innerHTML, /request-log-card-ipline"><span class="request-log-ip mono">203\.0\.113\.9<\/span><button[^>]*data-ban-ip="203\.0\.113\.9"[^>]*>拉黑<\/button><\/div><div class="request-log-card-line request-log-card-regionline"><span class="request-log-card-region">广州<\/span>/);
+  assert.doesNotMatch(body.innerHTML, /request-log-card-right/);
   const leftAt = body.innerHTML.indexOf('request-log-card-left');
   const midAt = body.innerHTML.indexOf('request-log-card-mid');
-  const rightAt = body.innerHTML.indexOf('request-log-card-right');
-  assert.ok(leftAt > -1 && leftAt < midAt && midAt < rightAt, 'card columns in left/mid/right order');
+  assert.ok(leftAt > -1 && leftAt < midAt, 'card columns in left/mid order');
   // Identical client/upstream UA shows once, no separate upstream line.
   assert.equal((body.innerHTML.match(/SenPlayer\/6\.4\.3/g) || []).length, 1);
   assert.doesNotMatch(body.innerHTML, /上游/);
@@ -519,10 +522,10 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   const logSource = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/request-logs.js'), 'utf8');
   assert.match(logSource, /scroller\.scrollLeft = 0;/);
   assert.match(mobile, /\.request-log-table thead,\s*\.request-log-table colgroup \{ display: none; \}/);
-  // Three columns: time+node left 20%, details middle, narrow
-  // vertical ban button right.
+  // Two columns: time+node left 20%, details fill the rest; the ban
+  // button is inline after the IP, right-aligned.
   assert.match(mobile, /\.request-log-card \{[^}]*display: flex;/s);
-  assert.match(mobile, /\.request-log-card \{[^}]*padding: 14px 8px 14px 10px;/s);
+  assert.match(mobile, /\.request-log-card \{[^}]*padding: 14px 10px;/s);
   assert.match(mobile, /\.request-log-card \.request-log-ip \{[^}]*font-size: 16px;[^}]*white-space: nowrap;/s);
   assert.match(mobile, /\.request-log-card-mid \{[^}]*font-size: 14\.5px;/s);
   assert.match(mobile, /\.request-log-card-region \{[^}]*white-space: nowrap;/s);
@@ -530,7 +533,8 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.match(mobile, /\.request-log-card-ipline \{[^}]*min-width: 0;[^}]*max-width: 100%;/s);
   assert.match(mobile, /\.request-log-card-left \{[^}]*width: 20%;/s);
   assert.match(mobile, /\.request-log-card-left \{[^}]*border-right:/s);
-  assert.match(mobile, /\.request-log-card-right \{[^}]*width: 32px;/s);
-  assert.match(mobile, /\.request-log-card-right \.request-log-ban-btn,[\s\S]*?writing-mode: vertical-rl;/);
+  assert.doesNotMatch(mobile, /request-log-card-right/);
+  assert.match(mobile, /\.request-log-card-ipline \.request-log-ban-btn,[\s\S]*?margin: 0 0 0 auto;/);
+  assert.match(mobile, /\.request-log-card-region \{[^}]*color: #5eb1ef;[^}]*font-size: 13\.5px;[^}]*font-weight: 500;[^}]*text-overflow: ellipsis;/s);
   assert.match(mobile, /td\.request-log-card-cell \{ padding: 4px 10px; \}/);
 });

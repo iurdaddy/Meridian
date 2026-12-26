@@ -3351,7 +3351,7 @@ body.is-site-dragging {
 .request-log-region {
   display: block;
   margin-top: 1px;
-  color: var(--white-38);
+  color: #5eb1ef;
   font-size: 11px;
   line-height: 1.3;
 }
@@ -5315,7 +5315,7 @@ body.is-site-dragging {
     min-width: 0;
     display: flex;
     align-items: stretch;
-    padding: 14px 8px 14px 10px;
+    padding: 14px 10px;
     border: 1px solid var(--glass-border);
     border-radius: 14px;
     background: var(--panel-raised);
@@ -5346,8 +5346,8 @@ body.is-site-dragging {
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 7px;
-    padding: 0 9px;
+    gap: 6px;
+    padding: 0 0 0 9px;
     font-size: 14.5px;
   }
   .request-log-card-line {
@@ -5382,13 +5382,24 @@ body.is-site-dragging {
   }
   .request-log-card-regionline { min-width: 0; max-width: 100%; }
   .request-log-card-region {
-    color: var(--white-38);
-    font-size: 14.5px;
+    color: #5eb1ef;
+    font-size: 13.5px;
+    font-weight: 500;
     white-space: nowrap;
     min-width: 0;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* Ban button inline after the IP, pushed to the right edge. */
+  .request-log-card-ipline .request-log-ban-btn,
+  .request-log-card-ipline .request-log-allow-tag {
+    margin: 0 0 0 auto;
+    min-width: 0;
+    min-height: 28px;
+    padding: 3px 11px;
+    font-size: 12.5px;
+    flex: 0 0 auto;
   }
   .request-log-card-ua { color: var(--white-60); font-size: 14.5px; line-height: 1.45; }
   .request-log-card-backend { color: var(--white-38); font-size: 14.5px; line-height: 1.45; }
@@ -5396,23 +5407,6 @@ body.is-site-dragging {
   .request-log-card-label {
     color: var(--white-38);
     font-size: 12.5px;
-  }
-  .request-log-card-right {
-    width: 32px;
-    flex: 0 0 32px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .request-log-card-right .request-log-ban-btn,
-  .request-log-card-right .request-log-allow-tag {
-    writing-mode: vertical-rl;
-    letter-spacing: 3px;
-    margin: 0;
-    padding: 8px 4px;
-    font-size: 12.5px;
-    min-width: 0;
-    min-height: 64px;
   }
   .log-detail-row > td { padding: 0 8px 10px; }
   .log-detail-card { padding: 12px; }
