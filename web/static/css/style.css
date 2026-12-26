@@ -31,7 +31,7 @@
   --glass: #111419;
   --glass-border: #242830;
   /* Frosted-glass modal surface (iOS-style): translucent panel + backdrop blur */
-  --glass-surface: rgba(24, 28, 36, 0.72);
+  --glass-surface: rgba(32, 37, 47, 0.82);
   --glass-surface-fallback: rgba(20, 24, 31, 0.97);
   --glass-edge: rgba(255, 255, 255, 0.1);
   --glass-blur: blur(20px) saturate(160%);
@@ -1987,9 +1987,7 @@ body.is-site-dragging {
   align-items: center;
   justify-content: center;
   padding: 28px;
-  background: rgba(0, 0, 0, 0.7);
-  -webkit-backdrop-filter: blur(7px);
-  backdrop-filter: blur(7px);
+  background: rgba(0, 0, 0, 0.5);
 }
 .modal-overlay.active {
   display: flex;
@@ -2042,7 +2040,7 @@ body.is-site-dragging {
   gap: 10px;
   padding: 17px 28px;
   border-top: 1px solid var(--glass-border);
-  background: var(--panel-soft);
+  background: rgba(255, 255, 255, 0.03);
 }
 .modal-footer .btn-modal {
   min-width: 90px;
@@ -4545,10 +4543,12 @@ body.is-site-dragging {
   min-width: 148px;
   gap: 4px;
   padding: 8px;
-  border: 1px solid var(--glass-border);
-  border-radius: 8px;
-  background: var(--panel);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, .28);
+  border: 1px solid var(--glass-edge);
+  border-radius: 12px;
+  background: var(--glass-surface);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .sites-tool-menu-popover .btn-ghost {
   justify-content: flex-start;
@@ -5105,9 +5105,7 @@ body.is-site-dragging {
 .request-log-ban-overlay {
   position: fixed; inset: 0; z-index: 1000; display: flex;
   align-items: center; justify-content: center; padding: 20px;
-  background: rgba(0,0,0,0.55);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: rgba(0,0,0,0.5);
 }
 .request-log-ban-dialog {
   width: min(420px, 100%); padding: 20px; border-radius: 16px;
@@ -5119,7 +5117,7 @@ body.is-site-dragging {
   animation: fadeUp 0.2s var(--ease);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .modal, .request-log-ban-dialog { background: var(--glass-surface-fallback); }
+  .modal, .request-log-ban-dialog, .sites-tool-menu-popover { background: var(--glass-surface-fallback); }
 }
 .request-log-ban-dialog h3 { margin: 0 0 8px; font-size: 16px; overflow-wrap: anywhere; }
 .request-log-ban-dialog p { margin: 0 0 14px; font-size: 13px; color: var(--white-60); }
