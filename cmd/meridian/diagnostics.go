@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -167,6 +168,9 @@ type diagProbePlan struct {
 	CandidateURLs              []string
 	ParseVersion               bool
 	AllowedRedirectAuthorities []string
+	// Dial, when set, reaches the probe target through the site's egress
+	// node instead of a direct connection.
+	Dial func(ctx context.Context, network, address string) (net.Conn, error)
 }
 
 func resolveProbeKind(plan diagProbePlan, probeURL string) string {
@@ -268,6 +272,16 @@ func probeTargetHealth(plan diagProbePlan) DiagHealth {
 	probeClientMu.RLock()
 	client := probeClient
 	probeClientMu.RUnlock()
+	if plan.Dial != nil {
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.TLSClientConfig = secureTLSConfig("")
+		transport.DialContext = plan.Dial
+		transport.Proxy = nil
+		defer transport.CloseIdleConnections()
+		clientCopy := *client
+		clientCopy.Transport = transport
+		client = &clientCopy
+	}
 	if len(plan.AllowedRedirectAuthorities) > 0 {
 		allowedAuthorities := make(map[string]struct{}, len(plan.AllowedRedirectAuthorities))
 		for _, authority := range plan.AllowedRedirectAuthorities {
@@ -517,7 +531,7 @@ func diagnoseSite(site *Site, pm *ProxyManager) DiagResult {
 	if primaryTarget, err := normalizeTargetURL(site.TargetURL); err == nil {
 		primaryRedirectAuthority = redirectHostKey(primaryTarget)
 	}
-	primary, primaryKey := diagnoseUpstreamTarget(site.TargetURL, "metadata_api")
+	primary, primaryKey := diagnosePrimaryWithEgress(site, pm)
 	primary.Configured = true
 	failovers := make([]DiagUpstream, 0, len(site.FailoverTargetList))
 	if len(site.FailoverTargetList) > 0 {
@@ -630,5 +644,86 @@ func diagnoseSite(site *Site, pm *ProxyManager) DiagResult {
 		Uptime:        uptime,
 	}
 
+	return result
+}
+
+// diagnosePrimaryWithEgress probes the main upstream the way the site
+// actually reaches it: through its route line or proxy node when one is
+// assigned, never direct (an upstream that blocks this host would otherwise
+// report offline, and probing it direct would leak the host IP).
+func diagnosePrimaryWithEgress(site *Site, pm *ProxyManager) (DiagUpstream, string) {
+	if site.EgressType == "" || site.EgressType == egressTypeDirect || pm == nil {
+		return diagnoseUpstreamTarget(site.TargetURL, "metadata_api")
+	}
+	target, err := normalizeTargetURL(site.TargetURL)
+	if err != nil {
+		return diagnoseUpstreamTarget(site.TargetURL, "metadata_api")
+	}
+	result := DiagUpstream{
+		Configured:    true,
+		ConfiguredURL: displayTargetURL(target.String()),
+		EffectiveURL:  displayTargetURL(target.String()),
+		ShowHealth:    true,
+	}
+	egress, err := pm.resolveSiteEgress(*site)
+	if err != nil {
+		result.Health = DiagHealth{Status: "offline", Error: err.Error()}
+		return result, canonicalTargetKey(target)
+	}
+	plan := diagProbePlan{
+		BaseURL:      target.String(),
+		Kind:         "metadata_api",
+		Method:       http.MethodGet,
+		ParseVersion: true,
+	}
+	if egress.isRoute() {
+		plan.CandidateURLs = []string{
+			egressRouteRequestURL(egress.routeBase, "/emby/System/Info/Public").String(),
+			egressRouteRequestURL(egress.routeBase, "/System/Info/Public").String(),
+		}
+		result.Health = probeTargetHealth(plan)
+		result.TLS = probeSiteTLS(egress.routeBase)
+	} else {
+		plan.CandidateURLs = healthProbeURLs(target)
+		plan.Dial = egress.dial
+		result.Health = probeTargetHealth(plan)
+		result.TLS = probeSiteTLSWithDial(target, egress.dial)
+	}
+	result.ShowTLS = result.TLS.Enabled
+	return result, canonicalTargetKey(target)
+}
+
+func probeSiteTLSWithDial(target *url.URL, dial func(ctx context.Context, network, address string) (net.Conn, error)) DiagTLS {
+	var result DiagTLS
+	if target == nil || !strings.EqualFold(target.Scheme, "https") {
+		return result
+	}
+	result.Enabled = true
+	host := target.Hostname()
+	port := target.Port()
+	if port == "" {
+		port = "443"
+	}
+	rawConn, err := dial(context.Background(), "tcp", net.JoinHostPort(host, port))
+	if err != nil {
+		result.Error = err.Error()
+		return result
+	}
+	conn := tls.Client(rawConn, secureTLSConfig(host))
+	if err := conn.HandshakeContext(context.Background()); err != nil {
+		rawConn.Close()
+		result.Error = err.Error()
+		return result
+	}
+	defer conn.Close()
+	certs := conn.ConnectionState().PeerCertificates
+	if len(certs) == 0 {
+		return result
+	}
+	cert := certs[0]
+	result.Valid = true
+	result.Issuer = tlsIssuerName(cert)
+	result.ExpiresAt = cert.NotAfter.Format("2006-01-02")
+	result.DaysLeft = int(time.Until(cert.NotAfter).Hours() / 24)
 	return result
 }

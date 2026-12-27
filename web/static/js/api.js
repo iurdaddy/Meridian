@@ -206,6 +206,18 @@ const API = {
   getSystemSettings() { return this.request('GET', '/api/system-settings'); },
   saveSystemSettings(data) { return this.request('POST', '/api/system-settings', data); },
   blockIP(data) { return this.request('POST', '/api/access-control/block', data); },
+  getEgress() { return this.request('GET', '/api/egress'); },
+  createEgressRoute(data) { return this.request('POST', '/api/egress/routes', data); },
+  updateEgressRoute(id, data) { return this.request('PUT', '/api/egress/routes/' + encodeURIComponent(id), data); },
+  deleteEgressRoute(id) { return this.request('DELETE', '/api/egress/routes/' + encodeURIComponent(id)); },
+  testEgressRoute(id) { return this.request('POST', '/api/egress/routes/' + encodeURIComponent(id) + '/test', {}); },
+  importEgressNodes(text) { return this.request('POST', '/api/egress/nodes/import', { text }); },
+  importEgressSubscription(url) { return this.request('POST', '/api/egress/nodes/subscription', { url }); },
+  updateEgressNode(id, data) { return this.request('PUT', '/api/egress/nodes/' + encodeURIComponent(id), data); },
+  deleteEgressNode(id) { return this.request('DELETE', '/api/egress/nodes/' + encodeURIComponent(id)); },
+  testEgressNode(id) { return this.request('POST', '/api/egress/nodes/' + encodeURIComponent(id) + '/test', {}); },
+  installEgressKernel() { return this.request('POST', '/api/egress/kernel/install', {}); },
+  assignSiteEgress(siteId, data) { return this.request('PUT', '/api/egress/assignments/' + encodeURIComponent(siteId), data); },
 
   // Sites
   ingressCapabilities() { return this.request('GET', '/api/ingress-capabilities'); },

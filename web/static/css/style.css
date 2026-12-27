@@ -5493,3 +5493,19 @@ body.is-site-dragging {
 @media (prefers-reduced-motion: reduce) {
   .back-to-top { transition: none; }
 }
+
+/* 出口线路 (egress routing) */
+.egress-block { margin-top: 22px; }
+.egress-block:first-child { margin-top: 6px; }
+.egress-block-title { font-size: 14px; margin: 0 0 6px; color: var(--white-87); }
+.egress-list { max-height: none; }
+.egress-row { grid-template-columns: minmax(0, 1fr) auto; }
+.egress-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.egress-test-result { grid-column: 1 / -1; color: var(--white-60); font-size: 12px; min-height: 0; }
+.egress-test-result:empty { display: none; }
+.egress-route-form, .egress-sub-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.egress-assign-select { max-width: 260px; }
+@media (max-width: 640px) {
+  .egress-route-form, .egress-sub-form { grid-template-columns: 1fr; }
+  .egress-assign-select { max-width: 180px; }
+}

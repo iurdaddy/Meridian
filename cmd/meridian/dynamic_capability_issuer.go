@@ -27,6 +27,10 @@ type dynamicCapabilityIssuer struct {
 	uaPolicy              UAHeaderPolicy
 	upstreamHeaderPolicy  upstreamHeaderPolicy
 	pathPrefix            string
+	// Egress route for trusted (configured-authority) capability fetches:
+	// they must go through the route line, never direct to the upstream.
+	egressRouteBase      *url.URL
+	egressTargetBasePath string
 }
 
 func (i *dynamicCapabilityIssuer) clientRoute(route string) string {

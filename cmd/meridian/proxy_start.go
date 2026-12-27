@@ -54,6 +54,10 @@ func (pm *ProxyManager) StartSite(site Site) error {
 	if err != nil {
 		return err
 	}
+	egress, err := pm.resolveSiteEgress(site)
+	if err != nil {
+		return err
+	}
 
 	policy, err := resolveUAHeaderPolicy(site)
 	if err != nil {
@@ -74,6 +78,9 @@ func (pm *ProxyManager) StartSite(site Site) error {
 	}
 	for authority := range playbackHostsSet {
 		configuredAuthorities[authority] = true
+	}
+	if egress.isRoute() {
+		configuredAuthorities[redirectHostKey(egress.routeBase)] = true
 	}
 	var dynamicState *dynamicSiteState
 	if redirectPolicy.configured {
@@ -96,6 +103,16 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			uaPolicy:              policy,
 			upstreamHeaderPolicy:  configuredHeaders,
 			pathPrefix:            site.PathPrefix,
+		}
+		if egress.isRoute() {
+			dynamicIssuer.egressRouteBase = egress.routeBase
+			dynamicIssuer.egressTargetBasePath = target.Path
+		}
+		if egress.isNode() {
+			nodeDial := egress.dial
+			dynamicIssuer.transportFactory = func(dynamicTarget *url.URL, pinnedIPs []net.IP, selfTargets *dynamicSelfTargetPolicy) (*http.Transport, error) {
+				return newDynamicTransportWithDialer(dynamicTarget, pinnedIPs, nodeDial, selfTargets)
+			}
 		}
 	}
 	var pingCacheState *pingCache
@@ -121,6 +138,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 		dynamicState:   dynamicState,
 		failoverState:  newUpstreamFailoverState(),
 		progress:       nil,
+		egress:         egress,
 		pingCache:      pingCacheState,
 		imageCache:     imageCacheState,
 	}
@@ -151,6 +169,12 @@ func (pm *ProxyManager) StartSite(site Site) error {
 	proxyTransport.TLSClientConfig = secureTLSConfig("")
 	proxyTransport.ResponseHeaderTimeout = 30 * time.Second
 	proxyTransport.MaxIdleConnsPerHost = 32
+	if egress.isNode() {
+		// Every upstream connection for this site goes through the node;
+		// an environment proxy must not bypass it.
+		proxyTransport.DialContext = egress.dial
+		proxyTransport.Proxy = nil
+	}
 	inst.transport = proxyTransport
 	baseTransport := http.RoundTripper(proxyTransport)
 	if pingCacheState != nil {
@@ -185,7 +209,21 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			}
 			originalURL := *proxyReq.Out.URL
 			applyUpstreamURL(proxyReq.Out.URL, upstream)
-			proxyReq.Out.Host = upstream.Host
+			if egress.isRoute() && sameRedirectAuthority(upstream, target) && sameRedirectAuthority(proxyReq.Out.URL, target) {
+				// Forward to the third-party reverse-proxy line instead of
+				// the upstream directly. The site-relative path (including
+				// any target base path) is preserved after the route path,
+				// e.g. template https://proxy.example.com/{suffix} sends a
+				// /fy site request to https://proxy.example.com/fy/emby/...
+				relativePath := stripUpstreamBasePath(proxyReq.Out.URL.Path, target.Path)
+				routed := egressRouteRequestURL(egress.routeBase, relativePath)
+				routed.RawQuery = proxyReq.Out.URL.RawQuery
+				proxyReq.Out.URL = routed
+				if tracker := backendAddressTrackerFromContext(proxyReq.Out.Context()); tracker != nil {
+					tracker.SetURL(routed)
+				}
+			}
+			proxyReq.Out.Host = proxyReq.Out.URL.Host
 			prepareUpstreamHeadersWithClientIPMode(proxyReq.Out.Header, proxyReq.In, policy, site.ClientIPMode, inst.trustedProxies)
 			if !sameRedirectAuthority(target, upstream) {
 				// Direct playback can target a separate CDN. Treat that authority like
@@ -198,7 +236,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			// Backup lines apply to the configured main upstream, including proxied
 			// playback reads and replayable PlaybackInfo requests. Separate playback
 			// targets, direct video, redirects and WebSockets keep their own routes.
-			if len(failoverTargets) > 1 && upstreamTargetKey(upstream) == upstreamTargetKey(target) &&
+			if !egress.isRoute() && len(failoverTargets) > 1 && upstreamTargetKey(upstream) == upstreamTargetKey(target) &&
 				!isRedirectMode && site.MainVideoStreamMode != mainVideoStreamModeDirect && len(configuredHeaders.values) == 0 {
 				proxyReq.Out = withFailoverRequestPlan(proxyReq.Out, &originalURL, failoverTargets, target, redirectPolicy.limits.MaxBodyBytes)
 			}
@@ -290,7 +328,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			clientIPMode:            site.ClientIPMode,
 			upstreamHeaderPolicy:    configuredHeaders,
 			dynamicPolicy:           redirectPolicy,
-			dynamicTransportFactory: pm.dynamicTransportFactory,
+			dynamicTransportFactory: dynamicTransportFactoryForEgress(pm, egress),
 			dynamicState:            dynamicState,
 			capabilityIssuer:        dynamicIssuer,
 			mainVideoDirect:         site.MainVideoStreamMode == mainVideoStreamModeDirect,
@@ -616,6 +654,9 @@ func (pm *ProxyManager) StartSite(site Site) error {
 		log.Printf("dynamic discovery disabled until the next lifecycle refresh: %v", snapshotErr)
 	}
 	installed = true
+	if egress.typ != egressTypeDirect {
+		log.Printf("[%s] egress: %s %q", site.Name, egress.typ, egress.name)
+	}
 
 	upstreamLogTarget := redactUpstreamURL(target)
 	if server == nil {

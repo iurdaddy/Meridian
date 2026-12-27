@@ -14,6 +14,7 @@ test('every global settings section renderer is defined', () => {
     'renderSystemUIForm',
     'renderDomainBindingForm',
     'renderAccessControlForm',
+    'renderEgressShell',
     'renderLogSettingsForm',
     'renderUpdateSettings',
   ]) {
@@ -52,4 +53,17 @@ test('settings nav scrolls active item into view after re-render', () => {
   // bindGlobalSettingsNav is called after every settings page render
   // (global settings, TLS, Telegram, backup), so it must re-center there.
   assert.match(source, /function bindGlobalSettingsNav\([\s\S]*?scrollSettingsNavToActive\(root\);/);
+});
+
+
+test('egress settings page exposes routes, nodes and assignments', () => {
+  const js = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/global-settings.js'), 'utf8');
+  const api = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/api.js'), 'utf8');
+  assert.match(js, /button\('egress', '出口线路'\)/);
+  for (const phrase of ['默认出口', '本机直连', '第三方反代线路', '代理节点', '按站点分配', '机场订阅地址', '安装 xray 内核']) {
+    assert.match(js, new RegExp(phrase));
+  }
+  for (const method of ['getEgress', 'createEgressRoute', 'testEgressRoute', 'importEgressNodes', 'importEgressSubscription', 'testEgressNode', 'installEgressKernel', 'assignSiteEgress']) {
+    assert.match(api, new RegExp(`${method}\\(`), `${method} API must exist`);
+  }
 });

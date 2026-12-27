@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -25,8 +26,14 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, target, primaryTarg
 		http.Error(w, "websocket upgrade must not carry a body", http.StatusBadRequest)
 		return
 	}
+	// Egress: a route site's main-upstream WebSocket goes to the route line
+	// (same path joining as HTTP); a node site dials through the node.
+	effectiveTarget := target
+	if inst.egress.isRoute() && primaryTarget != nil && sameRedirectAuthority(target, primaryTarget) {
+		effectiveTarget = inst.egress.routeBase
+	}
 	scheme := "ws"
-	if target.Scheme == "https" {
+	if effectiveTarget.Scheme == "https" {
 		scheme = "wss"
 	}
 	// Hijack client connection
@@ -49,7 +56,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, target, primaryTarg
 	// Connect to upstream
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	var upstreamConn net.Conn
-	port := target.Port()
+	port := effectiveTarget.Port()
 	if port == "" {
 		if scheme == "wss" {
 			port = "443"
@@ -57,12 +64,24 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, target, primaryTarg
 			port = "80"
 		}
 	}
-	host := net.JoinHostPort(target.Hostname(), port)
-	if scheme == "wss" {
-		upstreamConn, err = tls.DialWithDialer(dialer, "tcp", host, secureTLSConfig(target.Hostname()))
-	} else {
-		upstreamConn, err = dialer.Dial("tcp", host)
+	host := net.JoinHostPort(effectiveTarget.Hostname(), port)
+	dialContext := dialer.DialContext
+	if inst.egress.isNode() {
+		dialContext = inst.egress.dial
 	}
+	rawConn, dialErr := dialContext(context.Background(), "tcp", host)
+	if dialErr == nil && scheme == "wss" {
+		tlsConn := tls.Client(rawConn, secureTLSConfig(effectiveTarget.Hostname()))
+		if err := tlsConn.HandshakeContext(context.Background()); err != nil {
+			rawConn.Close()
+			dialErr = err
+		} else {
+			upstreamConn = tlsConn
+		}
+	} else if dialErr == nil {
+		upstreamConn = rawConn
+	}
+	err = dialErr
 	if err != nil {
 		log.Printf("[WS] upstream dial error: %v", err)
 		writeWebSocketGatewayError(clientConn)
@@ -76,13 +95,13 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, target, primaryTarg
 		return
 	}
 	upstreamURL := *r.URL
-	applyUpstreamURL(&upstreamURL, target)
+	applyUpstreamURL(&upstreamURL, effectiveTarget)
 	reqLine := fmt.Sprintf("%s %s HTTP/1.1\r\n", r.Method, upstreamURL.RequestURI())
 	if _, err := io.WriteString(upstreamConn, reqLine); err != nil { // #nosec G705 -- net/http rejects control characters in the parsed method and RequestURI.
 		log.Printf("[WS] write request line: %v", err)
 		return
 	}
-	upstreamHeader := prepareWebSocketUpstreamHeadersWithClientIPMode(r, target, policy, inst.trustedProxies, inst.Site.ClientIPMode, upstreamPolicies...)
+	upstreamHeader := prepareWebSocketUpstreamHeadersWithClientIPMode(r, effectiveTarget, policy, inst.trustedProxies, inst.Site.ClientIPMode, upstreamPolicies...)
 	if primaryTarget != nil && !sameRedirectAuthority(primaryTarget, target) {
 		// A separately configured playback/CDN authority is a different trust
 		// domain. Preserve only WebSocket negotiation fields and normalized client
@@ -154,7 +173,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, target, primaryTarg
 		return
 	}
 
-	log.Printf("[WS] tunnel established: client <-> %s", target.Host)
+	log.Printf("[WS] tunnel established: client <-> %s", effectiveTarget.Host)
 
 	// Bidirectional copy. Both directions are metered per chunk; only the
 	// download direction is paced, matching rateLimitedWriter on the HTTP path.

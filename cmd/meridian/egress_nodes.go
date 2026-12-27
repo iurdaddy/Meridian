@@ -1,0 +1,750 @@
+package main
+
+// Egress node link parsing and subscription import. Supported share links:
+// socks5://, http://, https://, ss://, vmess://, vless://, trojan://,
+// hysteria2:// (hy2://). Subscriptions may be a base64 link list, a plain
+// link list, or Clash YAML with a proxies: section.
+//
+// Parsed credentials are stored in egress_nodes.config_json and the raw link
+// in egress_nodes.link; neither is ever returned by the API or logged.
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type egressNodeConfig struct {
+	Protocol         string `json:"protocol"`
+	Name             string `json:"name"`
+	Server           string `json:"server"`
+	Port             int    `json:"port"`
+	Username         string `json:"username,omitempty"`
+	Password         string `json:"password,omitempty"`
+	Method           string `json:"method,omitempty"`
+	UUID             string `json:"uuid,omitempty"`
+	AlterID          int    `json:"alter_id,omitempty"`
+	Security         string `json:"security,omitempty"`
+	Flow             string `json:"flow,omitempty"`
+	Network          string `json:"network,omitempty"`
+	Host             string `json:"host,omitempty"`
+	Path             string `json:"path,omitempty"`
+	ServiceName      string `json:"service_name,omitempty"`
+	SNI              string `json:"sni,omitempty"`
+	Fingerprint      string `json:"fingerprint,omitempty"`
+	PublicKey        string `json:"public_key,omitempty"`
+	ShortID          string `json:"short_id,omitempty"`
+	ALPN             string `json:"alpn,omitempty"`
+	AllowInsecure    bool   `json:"allow_insecure,omitempty"`
+	Obfs             string `json:"obfs,omitempty"`
+	ObfsPassword     string `json:"obfs_password,omitempty"`
+	Plugin           string `json:"plugin,omitempty"`
+	PinnedCertSHA256 string `json:"pinned_cert_sha256,omitempty"`
+	VerifyCertName   string `json:"verify_cert_name,omitempty"`
+}
+
+func decodeBase64Loose(value string) ([]byte, error) {
+	value = strings.TrimSpace(value)
+	value = strings.NewReplacer("-", "+", "_", "/").Replace(value)
+	if pad := len(value) % 4; pad != 0 {
+		value += strings.Repeat("=", 4-pad)
+	}
+	return base64.StdEncoding.DecodeString(value)
+}
+
+func splitHostPortDefault(hostport string, defaultPort int) (string, int, error) {
+	hostport = strings.TrimSpace(hostport)
+	if hostport == "" {
+		return "", 0, fmt.Errorf("missing server")
+	}
+	if host, portText, err := net.SplitHostPort(hostport); err == nil {
+		port, err := strconv.Atoi(portText)
+		if err != nil || port < 1 || port > 65535 {
+			return "", 0, fmt.Errorf("invalid port")
+		}
+		return host, port, nil
+	}
+	// No port (or a bare IPv6 literal).
+	host := strings.Trim(hostport, "[]")
+	if host == "" || strings.Contains(host, "/") {
+		return "", 0, fmt.Errorf("invalid server")
+	}
+	return host, defaultPort, nil
+}
+
+func nodeNameFromFragment(parsed *url.URL, fallback string) string {
+	if parsed.Fragment != "" {
+		if name, err := url.PathUnescape(parsed.Fragment); err == nil && strings.TrimSpace(name) != "" {
+			return strings.TrimSpace(name)
+		}
+		return strings.TrimSpace(parsed.Fragment)
+	}
+	return fallback
+}
+
+func truthyParam(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
+}
+
+// parseEgressNodeLink parses one share link into a normalized config. Error
+// messages never echo the link (it contains credentials).
+func parseEgressNodeLink(link string) (*egressNodeConfig, error) {
+	link = strings.TrimSpace(link)
+	schemeEnd := strings.Index(link, "://")
+	if schemeEnd < 0 {
+		return nil, fmt.Errorf("不是有效的节点链接")
+	}
+	scheme := strings.ToLower(link[:schemeEnd])
+	switch scheme {
+	case "socks", "socks5", "socks5h":
+		return parseSimpleProxyLink(link, "socks5", 1080)
+	case "http", "https":
+		return parseSimpleProxyLink(link, scheme, map[string]int{"http": 8080, "https": 443}[scheme])
+	case "ss":
+		return parseShadowsocksLink(link)
+	case "vmess":
+		return parseVMessLink(link)
+	case "vless":
+		return parseVLESSLink(link)
+	case "trojan":
+		return parseTrojanLink(link)
+	case "hysteria2", "hy2":
+		return parseHysteria2Link(link)
+	default:
+		return nil, fmt.Errorf("不支持的节点协议 %q", scheme)
+	}
+}
+
+func parseSimpleProxyLink(link, protocol string, defaultPort int) (*egressNodeConfig, error) {
+	parsed, err := url.Parse(link)
+	if err != nil || parsed.Host == "" {
+		return nil, fmt.Errorf("节点链接格式有误")
+	}
+	server, port, err := splitHostPortDefault(parsed.Host, defaultPort)
+	if err != nil {
+		return nil, err
+	}
+	config := &egressNodeConfig{Protocol: protocol, Server: server, Port: port}
+	if parsed.User != nil {
+		config.Username = parsed.User.Username()
+		config.Password, _ = parsed.User.Password()
+	}
+	config.Name = nodeNameFromFragment(parsed, fmt.Sprintf("%s %s:%d", protocol, server, port))
+	return config, nil
+}
+
+func parseShadowsocksLink(link string) (*egressNodeConfig, error) {
+	rest := strings.TrimPrefix(link, "ss://")
+	name := ""
+	if idx := strings.Index(rest, "#"); idx >= 0 {
+		name, _ = url.PathUnescape(rest[idx+1:])
+		rest = rest[:idx]
+	}
+	plugin := ""
+	if idx := strings.Index(rest, "?"); idx >= 0 {
+		query, _ := url.ParseQuery(rest[idx+1:])
+		plugin = query.Get("plugin")
+		rest = rest[:idx]
+	}
+	var method, password, hostport string
+	if at := strings.LastIndex(rest, "@"); at >= 0 {
+		userinfo := rest[:at]
+		hostport = rest[at+1:]
+		if decoded, err := decodeBase64Loose(userinfo); err == nil && strings.Contains(string(decoded), ":") {
+			parts := strings.SplitN(string(decoded), ":", 2)
+			method, password = parts[0], parts[1]
+		} else if unescaped, err := url.PathUnescape(userinfo); err == nil && strings.Contains(unescaped, ":") {
+			parts := strings.SplitN(unescaped, ":", 2)
+			method, password = parts[0], parts[1]
+		} else {
+			return nil, fmt.Errorf("ss 节点链接格式有误")
+		}
+	} else {
+		// Legacy form: ss://base64(method:password@host:port)
+		decoded, err := decodeBase64Loose(rest)
+		if err != nil {
+			return nil, fmt.Errorf("ss 节点链接格式有误")
+		}
+		at := strings.LastIndex(string(decoded), "@")
+		if at < 0 {
+			return nil, fmt.Errorf("ss 节点链接格式有误")
+		}
+		parts := strings.SplitN(string(decoded)[:at], ":", 2)
+		if len(parts) != 2 {
+			return nil, fmt.Errorf("ss 节点链接格式有误")
+		}
+		method, password = parts[0], parts[1]
+		hostport = string(decoded)[at+1:]
+	}
+	server, port, err := splitHostPortDefault(hostport, 8388)
+	if err != nil {
+		return nil, err
+	}
+	if method == "" || password == "" {
+		return nil, fmt.Errorf("ss 节点缺少加密方式或密码")
+	}
+	config := &egressNodeConfig{
+		Protocol: "ss", Server: server, Port: port,
+		Method: strings.ToLower(method), Password: password, Plugin: plugin,
+	}
+	config.Name = strings.TrimSpace(name)
+	if config.Name == "" {
+		config.Name = fmt.Sprintf("ss %s:%d", server, port)
+	}
+	return config, nil
+}
+
+func parseVMessLink(link string) (*egressNodeConfig, error) {
+	payload := strings.TrimSpace(strings.TrimPrefix(link, "vmess://"))
+	decoded, err := decodeBase64Loose(payload)
+	if err != nil {
+		return nil, fmt.Errorf("vmess 节点链接格式有误")
+	}
+	var raw struct {
+		PS   string      `json:"ps"`
+		Add  string      `json:"add"`
+		Port interface{} `json:"port"`
+		ID   string      `json:"id"`
+		AID  interface{} `json:"aid"`
+		Scy  string      `json:"scy"`
+		Net  string      `json:"net"`
+		Type string      `json:"type"`
+		Host string      `json:"host"`
+		Path string      `json:"path"`
+		TLS  string      `json:"tls"`
+		SNI  string      `json:"sni"`
+		ALPN string      `json:"alpn"`
+		FP   string      `json:"fp"`
+	}
+	if err := json.Unmarshal(decoded, &raw); err != nil || raw.Add == "" || raw.ID == "" {
+		return nil, fmt.Errorf("vmess 节点链接格式有误")
+	}
+	port := interfaceToInt(raw.Port, 443)
+	config := &egressNodeConfig{
+		Protocol: "vmess", Name: strings.TrimSpace(raw.PS), Server: raw.Add, Port: port,
+		UUID: raw.ID, AlterID: interfaceToInt(raw.AID, 0), Network: normalizeEgressNetwork(raw.Net),
+		Host: raw.Host, Path: raw.Path, SNI: raw.SNI, ALPN: raw.ALPN, Fingerprint: raw.FP,
+	}
+	if strings.EqualFold(raw.TLS, "tls") {
+		config.Security = "tls"
+	} else {
+		config.Security = "none"
+	}
+	// scy is the vmess cipher (auto/aes-128-gcm/chacha20-poly1305/none).
+	config.Method = strings.ToLower(strings.TrimSpace(raw.Scy))
+	if config.Name == "" {
+		config.Name = fmt.Sprintf("vmess %s:%d", raw.Add, port)
+	}
+	return config, nil
+}
+
+func interfaceToInt(value interface{}, fallback int) int {
+	switch v := value.(type) {
+	case float64:
+		return int(v)
+	case string:
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			return n
+		}
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			return int(n)
+		}
+	}
+	return fallback
+}
+
+func normalizeEgressNetwork(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "tcp", "raw":
+		return "tcp"
+	case "ws", "websocket":
+		return "ws"
+	case "grpc":
+		return "grpc"
+	case "httpupgrade":
+		return "httpupgrade"
+	case "xhttp", "splithttp":
+		return "xhttp"
+	case "h2", "http":
+		return "xhttp"
+	default:
+		return strings.ToLower(strings.TrimSpace(value))
+	}
+}
+
+func applyTransportParams(config *egressNodeConfig, query url.Values) {
+	config.Network = normalizeEgressNetwork(query.Get("type"))
+	config.Host = query.Get("host")
+	config.Path = query.Get("path")
+	config.ServiceName = query.Get("serviceName")
+	if config.ServiceName == "" {
+		config.ServiceName = query.Get("servicename")
+	}
+	config.SNI = query.Get("sni")
+	config.Fingerprint = query.Get("fp")
+	config.ALPN = query.Get("alpn")
+	config.AllowInsecure = truthyParam(query.Get("allowInsecure")) || truthyParam(query.Get("insecure"))
+	config.PinnedCertSHA256 = query.Get("pcs")
+	if config.PinnedCertSHA256 == "" {
+		config.PinnedCertSHA256 = query.Get("pinnedPeerCertSha256")
+	}
+	config.VerifyCertName = query.Get("vcn")
+	if config.VerifyCertName == "" {
+		config.VerifyCertName = query.Get("verifyPeerCertByName")
+	}
+}
+
+func parseVLESSLink(link string) (*egressNodeConfig, error) {
+	parsed, err := url.Parse(link)
+	if err != nil || parsed.Host == "" || parsed.User == nil || parsed.User.Username() == "" {
+		return nil, fmt.Errorf("vless 节点链接格式有误")
+	}
+	server, port, err := splitHostPortDefault(parsed.Host, 443)
+	if err != nil {
+		return nil, err
+	}
+	query := parsed.Query()
+	config := &egressNodeConfig{
+		Protocol: "vless", Server: server, Port: port,
+		UUID: parsed.User.Username(), Flow: query.Get("flow"),
+		Security: strings.ToLower(query.Get("security")),
+	}
+	if config.Security == "" {
+		config.Security = "none"
+	}
+	applyTransportParams(config, query)
+	config.PublicKey = query.Get("pbk")
+	config.ShortID = query.Get("sid")
+	config.Name = nodeNameFromFragment(parsed, fmt.Sprintf("vless %s:%d", server, port))
+	return config, nil
+}
+
+func parseTrojanLink(link string) (*egressNodeConfig, error) {
+	parsed, err := url.Parse(link)
+	if err != nil || parsed.Host == "" || parsed.User == nil || parsed.User.Username() == "" {
+		return nil, fmt.Errorf("trojan 节点链接格式有误")
+	}
+	server, port, err := splitHostPortDefault(parsed.Host, 443)
+	if err != nil {
+		return nil, err
+	}
+	password := parsed.User.Username()
+	if extra, ok := parsed.User.Password(); ok {
+		password += ":" + extra
+	}
+	if unescaped, err := url.PathUnescape(password); err == nil {
+		password = unescaped
+	}
+	query := parsed.Query()
+	config := &egressNodeConfig{
+		Protocol: "trojan", Server: server, Port: port,
+		Password: password, Security: "tls",
+	}
+	applyTransportParams(config, query)
+	if security := strings.ToLower(query.Get("security")); security != "" {
+		config.Security = security
+	}
+	config.Name = nodeNameFromFragment(parsed, fmt.Sprintf("trojan %s:%d", server, port))
+	return config, nil
+}
+
+func parseHysteria2Link(link string) (*egressNodeConfig, error) {
+	parsed, err := url.Parse(link)
+	if err != nil || parsed.Host == "" || parsed.User == nil || parsed.User.Username() == "" {
+		return nil, fmt.Errorf("hysteria2 节点链接格式有误")
+	}
+	// Port hopping forms (host:20000-40000) dial the first port.
+	hostport := parsed.Host
+	if idx := strings.Index(hostport, "-"); idx > 0 && !strings.Contains(hostport, "]") {
+		hostport = hostport[:idx]
+	}
+	server, port, err := splitHostPortDefault(hostport, 443)
+	if err != nil {
+		return nil, err
+	}
+	password := parsed.User.Username()
+	if extra, ok := parsed.User.Password(); ok {
+		password += ":" + extra
+	}
+	if unescaped, err := url.PathUnescape(password); err == nil {
+		password = unescaped
+	}
+	query := parsed.Query()
+	config := &egressNodeConfig{
+		Protocol: "hysteria2", Server: server, Port: port,
+		Password: password, Security: "tls", Network: "hysteria",
+		SNI: query.Get("sni"), AllowInsecure: truthyParam(query.Get("insecure")),
+		Obfs: strings.ToLower(query.Get("obfs")), ObfsPassword: query.Get("obfs-password"),
+		PinnedCertSHA256: query.Get("pinSHA256"),
+	}
+	if config.PinnedCertSHA256 == "" {
+		config.PinnedCertSHA256 = query.Get("pcs")
+	}
+	config.Name = nodeNameFromFragment(parsed, fmt.Sprintf("hysteria2 %s:%d", server, port))
+	return config, nil
+}
+
+// parseEgressNodeList parses pasted text: one link per line, or a whole
+// base64 blob (subscription style).
+func parseEgressNodeList(text string) ([]*egressNodeConfig, []string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, nil, fmt.Errorf("没有可导入的内容")
+	}
+	if strings.Contains(text, "proxies:") {
+		return parseClashProxies(text)
+	}
+	lines := splitNodeLines(text)
+	if len(lines) == 1 && !strings.Contains(lines[0], "://") {
+		if decoded, err := decodeBase64Loose(lines[0]); err == nil {
+			lines = splitNodeLines(string(decoded))
+		}
+	}
+	var configs []*egressNodeConfig
+	var failures []string
+	for _, line := range lines {
+		config, err := parseEgressNodeLink(line)
+		if err != nil {
+			failures = append(failures, err.Error())
+			continue
+		}
+		configs = append(configs, config)
+	}
+	if len(configs) == 0 {
+		if len(failures) > 0 {
+			return nil, failures, fmt.Errorf("没有解析成功的节点：%s", failures[0])
+		}
+		return nil, failures, fmt.Errorf("没有解析成功的节点")
+	}
+	return configs, failures, nil
+}
+
+func splitNodeLines(text string) []string {
+	var lines []string
+	for _, line := range strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	return lines
+}
+
+// parseClashProxies is a tolerant line parser for the proxies: section of a
+// Clash/mihomo YAML subscription. It handles the common scalar fields and
+// one level of ws-opts/grpc-opts/reality-opts nesting; anything it cannot
+// map is reported as a failed entry rather than silently mangled.
+func parseClashProxies(text string) ([]*egressNodeConfig, []string, error) {
+	var blocks []map[string]string
+	var current map[string]string
+	type clashSection struct {
+		indent int
+		key    string
+	}
+	var sections []clashSection
+	inProxies := false
+	proxiesIndent := -1
+	for _, rawLine := range strings.Split(text, "\n") {
+		line := strings.TrimRight(rawLine, " \t\r")
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		if !inProxies {
+			if strings.HasPrefix(trimmed, "proxies:") {
+				inProxies = true
+				proxiesIndent = indent
+			}
+			continue
+		}
+		if indent <= proxiesIndent && !strings.HasPrefix(trimmed, "-") {
+			break
+		}
+		if strings.HasPrefix(trimmed, "- ") || trimmed == "-" {
+			current = map[string]string{}
+			blocks = append(blocks, current)
+			sections = nil
+			trimmed = strings.TrimSpace(strings.TrimPrefix(trimmed, "-"))
+			if trimmed == "" {
+				continue
+			}
+			// Inline flow style: - {name: x, type: ss, ...}
+			if strings.HasPrefix(trimmed, "{") {
+				for key, value := range parseClashFlowMap(trimmed) {
+					current[key] = value
+				}
+				continue
+			}
+			indent += 2
+		}
+		if current == nil {
+			continue
+		}
+		key, value, ok := strings.Cut(trimmed, ":")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		value = strings.Trim(strings.TrimSpace(value), `"'`)
+		for len(sections) > 0 && sections[len(sections)-1].indent >= indent {
+			sections = sections[:len(sections)-1]
+		}
+		if value == "" {
+			sections = append(sections, clashSection{indent: indent, key: key})
+			continue
+		}
+		prefix := ""
+		for _, section := range sections {
+			prefix += section.key + "."
+		}
+		current[prefix+key] = value
+	}
+	if len(blocks) == 0 {
+		return nil, nil, fmt.Errorf("订阅里没有找到 proxies 节点")
+	}
+	var configs []*egressNodeConfig
+	var failures []string
+	for _, block := range blocks {
+		config, err := clashBlockToConfig(block)
+		if err != nil {
+			failures = append(failures, err.Error())
+			continue
+		}
+		configs = append(configs, config)
+	}
+	if len(configs) == 0 {
+		return nil, failures, fmt.Errorf("订阅里没有可用的节点：%s", failures[0])
+	}
+	return configs, failures, nil
+}
+
+func parseClashFlowMap(value string) map[string]string {
+	out := map[string]string{}
+	value = strings.Trim(strings.TrimSpace(value), "{}")
+	for _, part := range strings.Split(value, ",") {
+		key, val, ok := strings.Cut(part, ":")
+		if !ok {
+			continue
+		}
+		out[strings.TrimSpace(key)] = strings.Trim(strings.TrimSpace(val), `"'`)
+	}
+	return out
+}
+
+func clashBlockToConfig(block map[string]string) (*egressNodeConfig, error) {
+	typ := strings.ToLower(block["type"])
+	server := block["server"]
+	port, _ := strconv.Atoi(block["port"])
+	if server == "" || port < 1 || port > 65535 {
+		return nil, fmt.Errorf("Clash 节点缺少 server/port")
+	}
+	config := &egressNodeConfig{
+		Name: block["name"], Server: server, Port: port,
+		Username: block["username"], Password: block["password"],
+		UUID: block["uuid"], Network: normalizeEgressNetwork(block["network"]),
+		SNI: block["sni"], AllowInsecure: truthyParam(block["skip-cert-verify"]),
+		Fingerprint: block["client-fingerprint"], Flow: block["flow"],
+		Host: block["ws-opts.headers.Host"], Path: block["ws-opts.path"],
+		ServiceName: block["grpc-opts.grpc-service-name"],
+		PublicKey:   block["reality-opts.public-key"], ShortID: block["reality-opts.short-id"],
+		Obfs: strings.ToLower(block["obfs"]), ObfsPassword: block["obfs-password"],
+	}
+	if config.SNI == "" {
+		config.SNI = block["servername"]
+	}
+	if config.Path == "" {
+		config.Path = block["ws-path"]
+	}
+	switch typ {
+	case "socks5", "socks":
+		config.Protocol = "socks5"
+	case "http":
+		config.Protocol = "http"
+		if truthyParam(block["tls"]) {
+			config.Protocol = "https"
+		}
+	case "ss", "shadowsocks":
+		config.Protocol = "ss"
+		config.Method = strings.ToLower(block["cipher"])
+		config.Plugin = block["plugin"]
+	case "vmess":
+		config.Protocol = "vmess"
+		config.AlterID, _ = strconv.Atoi(block["alterId"])
+		config.Method = strings.ToLower(block["cipher"])
+		if truthyParam(block["tls"]) {
+			config.Security = "tls"
+		} else {
+			config.Security = "none"
+		}
+	case "vless":
+		config.Protocol = "vless"
+		if config.PublicKey != "" {
+			config.Security = "reality"
+		} else if truthyParam(block["tls"]) {
+			config.Security = "tls"
+		} else {
+			config.Security = "none"
+		}
+	case "trojan":
+		config.Protocol = "trojan"
+		config.Security = "tls"
+	case "hysteria2", "hy2":
+		config.Protocol = "hysteria2"
+		config.Security = "tls"
+		config.Network = "hysteria"
+		if config.Password == "" {
+			config.Password = block["auth"]
+		}
+	default:
+		return nil, fmt.Errorf("不支持的 Clash 节点类型 %q", typ)
+	}
+	if config.Name == "" {
+		config.Name = fmt.Sprintf("%s %s:%d", config.Protocol, server, port)
+	}
+	return config, nil
+}
+
+// importEgressNodeConfigs inserts parsed configs, skipping exact duplicates
+// (same protocol/server/port/name already stored).
+func (a *App) importEgressNodeConfigs(configs []*egressNodeConfig, source string) (imported, skipped int, err error) {
+	existing, err := a.db.listEgressNodes()
+	if err != nil {
+		return 0, 0, err
+	}
+	seen := map[string]bool{}
+	for _, node := range existing {
+		seen[fmt.Sprintf("%s|%s|%d|%s", node.Protocol, node.Server, node.Port, node.Name)] = true
+	}
+	for _, config := range configs {
+		key := fmt.Sprintf("%s|%s|%d|%s", config.Protocol, config.Server, config.Port, config.Name)
+		if seen[key] {
+			skipped++
+			continue
+		}
+		seen[key] = true
+		encoded, err := json.Marshal(config)
+		if err != nil {
+			return imported, skipped, err
+		}
+		if _, err := a.db.db.Exec(
+			"INSERT INTO egress_nodes (name, protocol, server, port, link, config_json, enabled, source) VALUES (?,?,?,?,?,?,1,?)",
+			config.Name, config.Protocol, config.Server, config.Port, "", string(encoded), source,
+		); err != nil {
+			return imported, skipped, err
+		}
+		imported++
+	}
+	return imported, skipped, nil
+}
+
+func (a *App) handleEgressNodeImport(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Text string `json:"text"`
+	}
+	if err := decodeJSONBodyLimit(w, r, &req, 4<<20); err != nil {
+		a.jsonErr(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	configs, failures, err := parseEgressNodeList(req.Text)
+	if err != nil {
+		a.jsonErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	imported, skipped, err := a.importEgressNodeConfigs(configs, "manual")
+	if err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	overview, err := a.egressOverview()
+	if err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	overview["imported"] = imported
+	overview["skipped"] = skipped
+	overview["failed"] = len(failures)
+	a.jsonOK(w, overview)
+}
+
+func (a *App) handleEgressNodeSubscription(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL string `json:"url"`
+	}
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		a.jsonErr(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	subscriptionURL := strings.TrimSpace(req.URL)
+	parsed, err := url.Parse(subscriptionURL)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		a.jsonErr(w, http.StatusBadRequest, "订阅地址必须是 http/https 完整地址")
+		return
+	}
+	// The subscription URL is administrator-supplied and fetching it is the
+	// feature; cap size/time/redirects so a bad URL cannot hang the panel.
+	client := &http.Client{
+		Timeout: 20 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("订阅地址跳转次数过多")
+			}
+			return nil
+		},
+	}
+	fetchReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, subscriptionURL, nil)
+	if err != nil {
+		a.jsonErr(w, http.StatusBadRequest, "订阅地址有误")
+		return
+	}
+	// Ask for the generic base64 link list most providers serve to v2ray
+	// clients; Clash YAML is parsed too if that is what comes back.
+	fetchReq.Header.Set("User-Agent", "v2rayN/6.0")
+	resp, err := client.Do(fetchReq)
+	if err != nil {
+		// Do not echo err: url.Error includes the subscription URL, which
+		// usually carries a token.
+		a.jsonErr(w, http.StatusBadGateway, "拉取订阅失败：无法连接订阅地址")
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		a.jsonErr(w, http.StatusBadGateway, fmt.Sprintf("拉取订阅失败：HTTP %d", resp.StatusCode))
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
+	if err != nil || len(body) > 4<<20 {
+		a.jsonErr(w, http.StatusBadGateway, "订阅内容过大或读取失败")
+		return
+	}
+	configs, failures, err := parseEgressNodeList(string(body))
+	if err != nil {
+		a.jsonErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	imported, skipped, err := a.importEgressNodeConfigs(configs, "subscription")
+	if err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	overview, err := a.egressOverview()
+	if err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	overview["imported"] = imported
+	overview["skipped"] = skipped
+	overview["failed"] = len(failures)
+	a.jsonOK(w, overview)
+}

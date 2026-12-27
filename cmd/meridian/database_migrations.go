@@ -111,6 +111,8 @@ func (d *DB) migrateOnce() error {
 		image_cache_enabled INTEGER NOT NULL DEFAULT 0,
 		progress_coalescing_enabled INTEGER NOT NULL DEFAULT 0,
 		asset_cache_enabled INTEGER NOT NULL DEFAULT 0,
+		egress_type TEXT NOT NULL DEFAULT 'direct',
+		egress_id INTEGER NOT NULL DEFAULT 0,
 		asset_cache_ttl_sec INTEGER NOT NULL DEFAULT 86400,
 		asset_cache_max_bytes BIGINT NOT NULL DEFAULT 536870912,
 		asset_cache_rules TEXT NOT NULL DEFAULT '*/file/*\n*/emby/Items/*/Images/*',
@@ -300,6 +302,27 @@ func (d *DB) migrateOnce() error {
 		bytes_in BIGINT NOT NULL DEFAULT 0,
 		bytes_out BIGINT NOT NULL DEFAULT 0
 	);
+	CREATE TABLE IF NOT EXISTS egress_routes (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		url_template TEXT NOT NULL,
+		enabled INTEGER NOT NULL DEFAULT 1,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE TABLE IF NOT EXISTS egress_nodes (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		protocol TEXT NOT NULL,
+		server TEXT NOT NULL,
+		port INTEGER NOT NULL,
+		link TEXT NOT NULL DEFAULT '',
+		config_json TEXT NOT NULL DEFAULT '{}',
+		enabled INTEGER NOT NULL DEFAULT 1,
+		source TEXT NOT NULL DEFAULT 'manual',
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
 	`); err != nil {
 		return err
 	}
@@ -355,6 +378,8 @@ func (d *DB) migrateOnce() error {
 		{"asset_cache_max_bytes", "ALTER TABLE sites ADD COLUMN asset_cache_max_bytes BIGINT NOT NULL DEFAULT 536870912"},
 		{"asset_cache_rules", "ALTER TABLE sites ADD COLUMN asset_cache_rules TEXT NOT NULL DEFAULT '*/file/*\n*/emby/Items/*/Images/*'"},
 		{"sort_order", "ALTER TABLE sites ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"},
+		{"egress_type", "ALTER TABLE sites ADD COLUMN egress_type TEXT NOT NULL DEFAULT 'direct'"},
+		{"egress_id", "ALTER TABLE sites ADD COLUMN egress_id INTEGER NOT NULL DEFAULT 0"},
 	} {
 		exists, err := sqliteColumnExists(ctx, conn, migration.column)
 		if err != nil {

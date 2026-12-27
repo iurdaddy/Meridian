@@ -111,6 +111,8 @@ func (a *App) handleSites(w http.ResponseWriter, r *http.Request) {
 			AssetCacheTTLSec           int                   `json:"asset_cache_ttl_sec"`
 			AssetCacheMaxBytes         int64                 `json:"asset_cache_max_bytes"`
 			AssetCacheRules            string                `json:"asset_cache_rules"`
+			EgressType                 string                `json:"egress_type"`
+			EgressID                   int64                 `json:"egress_id"`
 			Quota                      int64                 `json:"traffic_quota"`
 			SpeedLimit                 int                   `json:"speed_limit"`
 		}
@@ -279,6 +281,15 @@ func (a *App) handleSites(w http.ResponseWriter, r *http.Request) {
 			a.jsonErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		req.EgressType, req.EgressID, err = normalizeEgressSelection(req.EgressType, req.EgressID)
+		if err != nil {
+			a.jsonErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := a.db.validateEgressAssignment(req.EgressType, req.EgressID); err != nil {
+			a.jsonErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		normalizedLines, enabledFailovers, err := normalizeFailoverLines(req.TargetURL, req.FailoverLines, req.FailoverTargets)
 		if err != nil {
 			a.jsonErr(w, http.StatusBadRequest, err.Error())
@@ -353,6 +364,8 @@ func (a *App) handleSites(w http.ResponseWriter, r *http.Request) {
 			AssetCacheTTLSec:              assetCacheConfig.AssetCacheTTLSec,
 			AssetCacheMaxBytes:            assetCacheConfig.AssetCacheMaxBytes,
 			AssetCacheRules:               assetCacheConfig.AssetCacheRules,
+			EgressType:                    req.EgressType,
+			EgressID:                      req.EgressID,
 			TrafficQuota:                  req.Quota,
 			SpeedLimit:                    req.SpeedLimit,
 		}
@@ -609,6 +622,8 @@ func (a *App) handleSiteByID(w http.ResponseWriter, r *http.Request) {
 			AssetCacheTTLSec           *int                   `json:"asset_cache_ttl_sec"`
 			AssetCacheMaxBytes         *int64                 `json:"asset_cache_max_bytes"`
 			AssetCacheRules            *string                `json:"asset_cache_rules"`
+			EgressType                 *string                `json:"egress_type"`
+			EgressID                   *int64                 `json:"egress_id"`
 			Quota                      *int64                 `json:"traffic_quota"`
 			SpeedLimit                 *int                   `json:"speed_limit"`
 		}
@@ -912,6 +927,21 @@ func (a *App) handleSiteByID(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.AssetCacheEnabled != nil {
 			candidate.AssetCacheEnabled = *req.AssetCacheEnabled
+		}
+		if req.EgressType != nil {
+			candidate.EgressType = *req.EgressType
+		}
+		if req.EgressID != nil {
+			candidate.EgressID = *req.EgressID
+		}
+		candidate.EgressType, candidate.EgressID, err = normalizeEgressSelection(candidate.EgressType, candidate.EgressID)
+		if err != nil {
+			a.jsonErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := a.db.validateEgressAssignment(candidate.EgressType, candidate.EgressID); err != nil {
+			a.jsonErr(w, http.StatusBadRequest, err.Error())
+			return
 		}
 		if req.AssetCacheTTLSec != nil {
 			candidate.AssetCacheTTLSec = *req.AssetCacheTTLSec

@@ -23,7 +23,7 @@ async function loadAppliedSystemSettings() {
 function globalSettingsNav(active) {
   const button = (id, label) => `<button type="button" class="settings-nav-item ${active === id ? 'active' : ''}" data-settings-section="${id}">${label}</button>`;
   return `<aside class="settings-section-nav">
-    ${button('system-ui', '系统设置')}${button('domains', '多域名绑定')}${button('access', '访问控制')}${button('logs', '日志设置')}${button('updates', '版本更新')}
+    ${button('system-ui', '系统设置')}${button('domains', '多域名绑定')}${button('access', '访问控制')}${button('egress', '出口线路')}${button('logs', '日志设置')}${button('updates', '版本更新')}
     <a href="#settings-tls" class="settings-nav-item ${active === 'tls' ? 'active' : ''}">TLS 设置</a>
     <a href="#telegram-report" class="settings-nav-item ${active === 'telegram' ? 'active' : ''}">Telegram Bot</a>
     <a href="#backup-restore" class="settings-nav-item ${active === 'backup' ? 'active' : ''}">备份与恢复</a>
@@ -213,7 +213,7 @@ function paintGlobalSettings(page = document.getElementById('page-global-setting
   bindGlobalSettingsNav(page);
   const content = page.querySelector('.settings-content');
   if (!content) return;
-  content.innerHTML = globalSettingsSection === 'updates' ? renderUpdateSettings() : globalSettingsSection === 'logs'
+  content.innerHTML = globalSettingsSection === 'egress' ? renderEgressShell() : globalSettingsSection === 'updates' ? renderUpdateSettings() : globalSettingsSection === 'logs'
     ? renderLogSettingsForm(globalSettingsCache)
     : globalSettingsSection === 'domains'
       ? renderDomainBindingForm(globalSettingsCache)
@@ -222,6 +222,7 @@ function paintGlobalSettings(page = document.getElementById('page-global-setting
         : renderSystemUIForm(globalSettingsCache);
   bindUpdateSettings(page);
   bindAccessControl(page);
+  if (globalSettingsSection === 'egress') loadEgress(page);
   const saveButton = page.querySelector('#settings-save');
   if (saveButton) saveButton.onclick = saveGlobalSettings;
   page.querySelectorAll('[data-setting-choice]').forEach(button => {
@@ -657,4 +658,273 @@ function bindUpdateSettings(page) {
     if (status.state === 'running') { summary.textContent = status.message; poll(); }
     else if (status.state === 'failed') summary.textContent = status.message;
   }).catch(() => {});
+}
+
+// --- 出口线路 (egress routing) ---
+let egressOverviewCache = null;
+let egressEditingRouteID = 0;
+
+function renderEgressShell() {
+  return `<section class="settings-panel"><header><h2>出口线路</h2></header>
+    <p class="settings-panel-help">决定每个站点从哪条路去访问它的 Emby 服务器。默认是本机直连；也可以让某个站点改走第三方反代线路（如 Cloudflare Worker），或走代理节点。分配了线路/节点的站点如果出口不通会直接报错，不会偷偷改回本机直连。</p>
+    <div id="egress-body"><div class="settings-loading">正在读取出口线路…</div></div>
+  </section>`;
+}
+
+async function loadEgress(page = document.getElementById('page-global-settings')) {
+  try {
+    egressOverviewCache = await API.getEgress();
+  } catch (error) {
+    const body = page && page.querySelector('#egress-body');
+    if (body) body.innerHTML = `<div class="settings-loading request-log-error">读取出口线路失败：${esc(error.message)}</div>`;
+    return;
+  }
+  paintEgress(page);
+}
+
+function egressRouteRows(routes) {
+  if (!routes.length) return '<p class="access-empty">还没有反代线路，在下面添加一条。</p>';
+  return routes.map(route => `<div class="access-block-row egress-row">
+    <span class="access-block-main"><span class="access-block-ip">${esc(route.name)}${route.enabled ? '' : '（已停用）'}</span>
+    <span class="access-block-note mono" title="${esc(route.url_template)}">${esc(route.url_template)} · ${route.site_count} 个站点在用</span></span>
+    <span class="egress-actions">
+      <button type="button" class="access-unblock-btn" data-egress-route-test="${route.id}">测速</button>
+      <button type="button" class="access-unblock-btn" data-egress-route-edit="${route.id}">编辑</button>
+      <button type="button" class="access-unblock-btn" data-egress-route-delete="${route.id}">删除</button>
+    </span>
+    <span class="egress-test-result" data-egress-route-result="${route.id}"></span>
+  </div>`).join('');
+}
+
+function egressNodeRows(nodes, kernel) {
+  if (!nodes.length) return '<p class="access-empty">还没有代理节点，粘贴节点链接或填机场订阅地址导入。</p>';
+  return nodes.map(node => `<div class="access-block-row egress-row">
+    <span class="access-block-main"><span class="access-block-ip">${esc(node.name)}${node.enabled ? '' : '（已停用）'}</span>
+    <span class="access-block-note">${esc(node.protocol)} · ${esc(node.server)}:${node.port} · ${node.source === 'subscription' ? '订阅导入' : '手动导入'} · ${node.site_count} 个站点在用${node.needs_kernel && !kernel.installed ? ' · 需要先安装 xray 内核' : ''}</span></span>
+    <span class="egress-actions">
+      <button type="button" class="access-unblock-btn" data-egress-node-test="${node.id}">测速</button>
+      <button type="button" class="access-unblock-btn" data-egress-node-toggle="${node.id}" data-enabled="${node.enabled ? '1' : '0'}">${node.enabled ? '停用' : '启用'}</button>
+      <button type="button" class="access-unblock-btn" data-egress-node-delete="${node.id}">删除</button>
+    </span>
+    <span class="egress-test-result" data-egress-node-result="${node.id}"></span>
+  </div>`).join('');
+}
+
+function egressAssignmentRows(data) {
+  const options = site => {
+    const current = `${site.egress_type}:${site.egress_id}`;
+    const option = (value, label) => `<option value="${value}" ${value === current ? 'selected' : ''}>${esc(label)}</option>`;
+    return option('direct:0', '本机直连')
+      + data.routes.map(route => option(`route:${route.id}`, `反代线路 · ${route.name}${route.enabled ? '' : '（已停用）'}`)).join('')
+      + data.nodes.map(node => option(`node:${node.id}`, `节点 · ${node.name}${node.enabled ? '' : '（已停用）'}`)).join('');
+  };
+  if (!data.assignments.length) return '<p class="access-empty">还没有站点。</p>';
+  return data.assignments.map(site => `<div class="access-block-row egress-row">
+    <span class="access-block-main"><span class="access-block-ip">${esc(site.site_name)}${site.enabled ? '' : '（站点已停用）'}</span>
+    <span class="access-block-note">${esc(site.path_prefix || site.public_host || '')}</span></span>
+    <select class="form-select egress-assign-select" data-egress-assign="${site.site_id}" aria-label="${esc(site.site_name)} 的出口线路">${options(site)}</select>
+  </div>`).join('');
+}
+
+function paintEgress(page = document.getElementById('page-global-settings')) {
+  const body = page && page.querySelector('#egress-body');
+  if (!body || !egressOverviewCache) return;
+  const data = egressOverviewCache;
+  const kernel = data.kernel || {};
+  body.innerHTML = `
+  <div class="egress-block">
+    <h3 class="egress-block-title">默认出口</h3>
+    <p class="settings-panel-help">本机直连：站点直接用这台服务器的 IP 访问 Emby。没有单独分配出口的站点都走这里。</p>
+    <p class="settings-panel-help">xray 内核（ss / vmess / vless / trojan / hysteria2 节点需要）：${kernel.installed
+      ? `已就绪${kernel.version ? ' · ' + esc(kernel.version) : ''}${kernel.managed ? '（面板下载管理）' : '（系统已安装）'}`
+      : '未安装。socks5 / http 节点不需要内核，可以直接用。'}
+    ${kernel.installed ? '' : '<button type="button" class="telegram-btn" id="egress-kernel-install">安装 xray 内核</button>'}</p>
+  </div>
+  <div class="egress-block">
+    <h3 class="egress-block-title">第三方反代线路</h3>
+    <p class="settings-panel-help">把站点请求转发给另一个反代服务（如 Cloudflare Worker），由它去访问 Emby。地址里可以用 {suffix} 代表站点后缀，如 https://proxy.example.com/{suffix}：后缀为 fy 的站点请求会发到 https://proxy.example.com/fy/emby/...。</p>
+    <div class="access-block-list egress-list">${egressRouteRows(data.routes)}</div>
+    <div class="access-add-grid egress-route-form">
+      ${settingsText('egress-route-name', '线路名称', '', '如：CF Worker', '')}
+      ${settingsText('egress-route-template', '线路地址', '', 'https://proxy.example.com/{suffix}', '')}
+      ${settingsCheck('egress-route-enabled', '启用这条线路', true, '')}
+    </div>
+    <div class="settings-save-bar">
+      <button type="button" class="telegram-btn" id="egress-route-cancel" hidden>取消编辑</button>
+      <button type="button" class="telegram-btn primary" id="egress-route-save">添加线路</button>
+    </div>
+  </div>
+  <div class="egress-block">
+    <h3 class="egress-block-title">代理节点</h3>
+    <p class="settings-panel-help">支持 socks5 / http / https / ss / vmess / vless / trojan / hysteria2 链接，一行一个；也可以填机场订阅地址自动拉取。节点凭据只保存在本机数据库里，不会显示在页面上。</p>
+    <div class="access-block-list egress-list">${egressNodeRows(data.nodes, kernel)}</div>
+    <label class="settings-field"><span>粘贴节点链接</span><div><textarea class="form-input" id="egress-node-import" rows="3" spellcheck="false" placeholder="socks5://… / ss://… / vmess://… 一行一个"></textarea></div></label>
+    <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-node-import-btn">导入节点</button></div>
+    <div class="access-add-grid egress-sub-form">
+      ${settingsText('egress-subscription-url', '机场订阅地址', '', 'https://example.com/sub?token=…', '')}
+    </div>
+    <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-subscription-btn">拉取订阅并导入</button></div>
+  </div>
+  <div class="egress-block">
+    <h3 class="egress-block-title">按站点分配</h3>
+    <p class="settings-panel-help">每个站点选自己的出口，改完立即生效（站点会自动重启）。也可以在编辑站点时改。</p>
+    <div class="access-block-list egress-list">${egressAssignmentRows(data)}</div>
+  </div>`;
+  bindEgress(page);
+}
+
+function egressTestLabel(result) {
+  if (!result) return '';
+  if (result.ok) return `${result.latency_ms} ms${result.status ? ' · HTTP ' + result.status : ''}`;
+  return `不通${result.error ? '：' + result.error : ''}`;
+}
+
+function bindEgress(page) {
+  const refresh = async message => {
+    if (message) Toast.success(message);
+    egressEditingRouteID = 0;
+    await loadEgress(page);
+  };
+  const kernelInstall = page.querySelector('#egress-kernel-install');
+  if (kernelInstall) kernelInstall.onclick = async () => {
+    kernelInstall.disabled = true;
+    kernelInstall.textContent = '正在下载 xray 内核…';
+    try {
+      const result = await API.installEgressKernel();
+      await refresh(`xray 内核已安装：${result.version || ''}`);
+    } catch (error) {
+      Toast.error(error.message);
+      kernelInstall.disabled = false;
+      kernelInstall.textContent = '安装 xray 内核';
+    }
+  };
+  const routeSave = page.querySelector('#egress-route-save');
+  if (routeSave) routeSave.onclick = async () => {
+    const payload = {
+      name: page.querySelector('#egress-route-name').value.trim(),
+      url_template: page.querySelector('#egress-route-template').value.trim(),
+      enabled: page.querySelector('#egress-route-enabled').checked,
+    };
+    if (!payload.name || !payload.url_template) return Toast.error('请填写线路名称和地址');
+    routeSave.disabled = true;
+    try {
+      if (egressEditingRouteID) await API.updateEgressRoute(egressEditingRouteID, payload);
+      else await API.createEgressRoute(payload);
+      await refresh('反代线路已保存');
+    } catch (error) {
+      Toast.error(error.message);
+      routeSave.disabled = false;
+    }
+  };
+  const routeCancel = page.querySelector('#egress-route-cancel');
+  if (routeCancel) routeCancel.onclick = () => { egressEditingRouteID = 0; paintEgress(page); };
+  page.querySelectorAll('[data-egress-route-edit]').forEach(button => {
+    button.onclick = () => {
+      const route = (egressOverviewCache.routes || []).find(item => item.id === Number(button.dataset.egressRouteEdit));
+      if (!route) return;
+      egressEditingRouteID = route.id;
+      page.querySelector('#egress-route-name').value = route.name;
+      page.querySelector('#egress-route-template').value = route.url_template;
+      page.querySelector('#egress-route-enabled').checked = !!route.enabled;
+      page.querySelector('#egress-route-save').textContent = '保存线路';
+      page.querySelector('#egress-route-cancel').hidden = false;
+      page.querySelector('#egress-route-name').focus();
+    };
+  });
+  page.querySelectorAll('[data-egress-route-delete]').forEach(button => {
+    button.onclick = async () => {
+      if (!window.confirm('删除这条反代线路？')) return;
+      try { await API.deleteEgressRoute(button.dataset.egressRouteDelete); await refresh('线路已删除'); }
+      catch (error) { Toast.error(error.message); }
+    };
+  });
+  page.querySelectorAll('[data-egress-route-test]').forEach(button => {
+    button.onclick = async () => {
+      const result = page.querySelector(`[data-egress-route-result="${button.dataset.egressRouteTest}"]`);
+      button.disabled = true;
+      if (result) result.textContent = '测速中…';
+      try {
+        const probe = await API.testEgressRoute(button.dataset.egressRouteTest);
+        if (result) result.textContent = egressTestLabel(probe);
+      } catch (error) {
+        if (result) result.textContent = '不通：' + error.message;
+      } finally { button.disabled = false; }
+    };
+  });
+  const importButton = page.querySelector('#egress-node-import-btn');
+  if (importButton) importButton.onclick = async () => {
+    const text = page.querySelector('#egress-node-import').value.trim();
+    if (!text) return Toast.error('先粘贴节点链接');
+    importButton.disabled = true;
+    try {
+      const result = await API.importEgressNodes(text);
+      egressOverviewCache = result;
+      Toast.success(`导入 ${result.imported} 个节点${result.skipped ? `，跳过重复 ${result.skipped} 个` : ''}${result.failed ? `，${result.failed} 个解析失败` : ''}`);
+      paintEgress(page);
+    } catch (error) {
+      Toast.error(error.message);
+      importButton.disabled = false;
+    }
+  };
+  const subscriptionButton = page.querySelector('#egress-subscription-btn');
+  if (subscriptionButton) subscriptionButton.onclick = async () => {
+    const url = page.querySelector('#egress-subscription-url').value.trim();
+    if (!url) return Toast.error('先填写订阅地址');
+    subscriptionButton.disabled = true;
+    subscriptionButton.textContent = '正在拉取订阅…';
+    try {
+      const result = await API.importEgressSubscription(url);
+      egressOverviewCache = result;
+      Toast.success(`订阅导入 ${result.imported} 个节点${result.skipped ? `，跳过重复 ${result.skipped} 个` : ''}${result.failed ? `，${result.failed} 个解析失败` : ''}`);
+      paintEgress(page);
+    } catch (error) {
+      Toast.error(error.message);
+      subscriptionButton.disabled = false;
+      subscriptionButton.textContent = '拉取订阅并导入';
+    }
+  };
+  page.querySelectorAll('[data-egress-node-test]').forEach(button => {
+    button.onclick = async () => {
+      const result = page.querySelector(`[data-egress-node-result="${button.dataset.egressNodeTest}"]`);
+      button.disabled = true;
+      if (result) result.textContent = '测速中…';
+      try {
+        const probe = await API.testEgressNode(button.dataset.egressNodeTest);
+        if (result) result.textContent = egressTestLabel(probe);
+      } catch (error) {
+        if (result) result.textContent = '不通：' + error.message;
+      } finally { button.disabled = false; }
+    };
+  });
+  page.querySelectorAll('[data-egress-node-toggle]').forEach(button => {
+    button.onclick = async () => {
+      try {
+        await API.updateEgressNode(button.dataset.egressNodeToggle, { enabled: button.dataset.enabled !== '1' });
+        await refresh('节点状态已更新');
+      } catch (error) { Toast.error(error.message); }
+    };
+  });
+  page.querySelectorAll('[data-egress-node-delete]').forEach(button => {
+    button.onclick = async () => {
+      if (!window.confirm('删除这个代理节点？')) return;
+      try { await API.deleteEgressNode(button.dataset.egressNodeDelete); await refresh('节点已删除'); }
+      catch (error) { Toast.error(error.message); }
+    };
+  });
+  page.querySelectorAll('[data-egress-assign]').forEach(select => {
+    select.onchange = async () => {
+      const [type, id] = select.value.split(':');
+      select.disabled = true;
+      try {
+        egressOverviewCache = await API.assignSiteEgress(select.dataset.egressAssign, {
+          egress_type: type, egress_id: Number(id) || 0,
+        });
+        Toast.success('出口已切换，站点已重启');
+        paintEgress(page);
+      } catch (error) {
+        Toast.error(error.message);
+        await loadEgress(page);
+      }
+    };
+  });
 }

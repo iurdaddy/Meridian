@@ -1,0 +1,791 @@
+package main
+
+// Egress routing （出口线路）: each site chooses how Meridian reaches its
+// upstream.
+//
+//   - direct: this host dials the upstream itself （本机直连， the default).
+//   - route: a third-party reverse-proxy line. The request is forwarded to
+//     the route URL (template may contain {suffix}, replaced with the site's
+//     path suffix without the slash) with the site-relative path and query
+//     appended, e.g. template https://proxy.example.com/{suffix} turns a
+//     /fy site request for /emby/System/Info into
+//     https://proxy.example.com/fy/emby/System/Info. The route service is
+//     expected to know how to reach the real upstream from there.
+//   - node: a proxy node. socks5/http/https nodes are dialed natively;
+//     ss/vmess/vless/trojan/hysteria2 nodes run through a managed xray
+//     kernel that exposes a local SOCKS5 inbound per node.
+//
+// A non-direct site never silently falls back to a direct connection: if the
+// route or node is missing, disabled or unreachable, requests fail with a
+// clear log line instead of leaking this host's IP to an upstream that may
+// block it. Node credentials live only in the database; API responses never
+// include the raw link or parsed secrets.
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	egressTypeDirect = "direct"
+	egressTypeRoute  = "route"
+	egressTypeNode   = "node"
+)
+
+type egressRoute struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	URLTemplate string `json:"url_template"`
+	Enabled     bool   `json:"enabled"`
+	SiteCount   int    `json:"site_count"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+type egressNode struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Protocol    string `json:"protocol"`
+	Server      string `json:"server"`
+	Port        int    `json:"port"`
+	Enabled     bool   `json:"enabled"`
+	Source      string `json:"source"`
+	SiteCount   int    `json:"site_count"`
+	NeedsKernel bool   `json:"needs_kernel"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+
+	// Stored only; never serialized.
+	link       string
+	configJSON string
+}
+
+func (n egressNode) kernelRequired() bool {
+	switch n.Protocol {
+	case "socks5", "http", "https":
+		return false
+	default:
+		return true
+	}
+}
+
+func normalizeEgressSelection(egressType string, egressID int64) (string, int64, error) {
+	egressType = strings.ToLower(strings.TrimSpace(egressType))
+	if egressType == "" {
+		egressType = egressTypeDirect
+	}
+	switch egressType {
+	case egressTypeDirect:
+		return egressType, 0, nil
+	case egressTypeRoute, egressTypeNode:
+		if egressID <= 0 {
+			return "", 0, fmt.Errorf("egress_id is required for egress_type %s", egressType)
+		}
+		return egressType, egressID, nil
+	default:
+		return "", 0, fmt.Errorf("egress_type must be direct, route or node")
+	}
+}
+
+// validateEgressRouteTemplate checks a route URL template. {suffix} may
+// appear in the path; the rest must be an absolute http/https URL without
+// credentials, query or fragment.
+func validateEgressRouteTemplate(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return "", fmt.Errorf("线路地址不能为空")
+	}
+	if len(value) > 2048 {
+		return "", fmt.Errorf("线路地址过长")
+	}
+	if schemeEnd := strings.Index(value, "://"); schemeEnd >= 0 {
+		authority := value[schemeEnd+3:]
+		if strings.Contains(strings.SplitN(authority, "/", 2)[0], "{") {
+			return "", fmt.Errorf("{suffix} 只能放在路径里，不能放在域名里")
+		}
+	}
+	probe := strings.ReplaceAll(value, "{suffix}", "suffix")
+	parsed, err := url.Parse(probe)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", fmt.Errorf("线路地址必须是 http/https 完整地址，如 https://proxy.example.com/{suffix}")
+	}
+	if parsed.User != nil {
+		return "", fmt.Errorf("线路地址不能包含用户名密码")
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", fmt.Errorf("线路地址不能包含查询参数或 # 片段")
+	}
+	return strings.TrimSuffix(value, "/"), nil
+}
+
+// resolveEgressRouteBase expands {suffix} for one site and returns the base
+// URL requests are forwarded to. suffix is the site path prefix ("/fy") or
+// "" for host/port sites.
+func resolveEgressRouteBase(template, suffix string) (*url.URL, error) {
+	name := strings.Trim(suffix, "/")
+	expanded := strings.ReplaceAll(template, "{suffix}", name)
+	parsed, err := url.Parse(expanded)
+	if err != nil || parsed.Host == "" {
+		return nil, fmt.Errorf("invalid egress route template")
+	}
+	// Collapse the empty segment left when a host/port site uses a
+	// {suffix} template.
+	for strings.Contains(parsed.Path, "//") {
+		parsed.Path = strings.ReplaceAll(parsed.Path, "//", "/")
+	}
+	parsed.Path = strings.TrimSuffix(parsed.Path, "/")
+	parsed.RawPath = ""
+	return parsed, nil
+}
+
+// egressRouteRequestURL joins the route base with the site-relative request
+// path. The target URL's own base path is part of the site-relative path the
+// caller passes in, so the route service sees exactly what the upstream
+// would have seen, prefixed by the route path.
+func egressRouteRequestURL(base *url.URL, requestPath string) *url.URL {
+	out := *base
+	if requestPath == "" {
+		requestPath = "/"
+	}
+	if !strings.HasPrefix(requestPath, "/") {
+		requestPath = "/" + requestPath
+	}
+	out.Path = base.Path + requestPath
+	out.RawPath = ""
+	return &out
+}
+
+func (d *DB) listEgressRoutes() ([]egressRoute, error) {
+	rows, err := d.db.Query(`SELECT r.id, r.name, r.url_template, r.enabled, r.created_at, r.updated_at,
+		(SELECT COUNT(*) FROM sites s WHERE s.egress_type='route' AND s.egress_id=r.id)
+		FROM egress_routes r ORDER BY r.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	routes := []egressRoute{}
+	for rows.Next() {
+		var route egressRoute
+		var enabled int
+		if err := rows.Scan(&route.ID, &route.Name, &route.URLTemplate, &enabled, &route.CreatedAt, &route.UpdatedAt, &route.SiteCount); err != nil {
+			return nil, err
+		}
+		route.Enabled = enabled == 1
+		routes = append(routes, route)
+	}
+	return routes, rows.Err()
+}
+
+func (d *DB) getEgressRoute(id int64) (*egressRoute, error) {
+	var route egressRoute
+	var enabled int
+	err := d.db.QueryRow(`SELECT r.id, r.name, r.url_template, r.enabled, r.created_at, r.updated_at,
+		(SELECT COUNT(*) FROM sites s WHERE s.egress_type='route' AND s.egress_id=r.id)
+		FROM egress_routes r WHERE r.id=?`, id).
+		Scan(&route.ID, &route.Name, &route.URLTemplate, &enabled, &route.CreatedAt, &route.UpdatedAt, &route.SiteCount)
+	if err != nil {
+		return nil, err
+	}
+	route.Enabled = enabled == 1
+	return &route, nil
+}
+
+func (d *DB) listEgressNodes() ([]egressNode, error) {
+	rows, err := d.db.Query(`SELECT n.id, n.name, n.protocol, n.server, n.port, n.enabled, n.source, n.created_at, n.updated_at,
+		(SELECT COUNT(*) FROM sites s WHERE s.egress_type='node' AND s.egress_id=n.id)
+		FROM egress_nodes n ORDER BY n.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	nodes := []egressNode{}
+	for rows.Next() {
+		var node egressNode
+		var enabled int
+		if err := rows.Scan(&node.ID, &node.Name, &node.Protocol, &node.Server, &node.Port, &enabled, &node.Source, &node.CreatedAt, &node.UpdatedAt, &node.SiteCount); err != nil {
+			return nil, err
+		}
+		node.Enabled = enabled == 1
+		node.NeedsKernel = node.kernelRequired()
+		nodes = append(nodes, node)
+	}
+	return nodes, rows.Err()
+}
+
+func (d *DB) getEgressNode(id int64, withSecrets bool) (*egressNode, error) {
+	var node egressNode
+	var enabled int
+	err := d.db.QueryRow(`SELECT n.id, n.name, n.protocol, n.server, n.port, n.enabled, n.source, n.created_at, n.updated_at, n.link, n.config_json,
+		(SELECT COUNT(*) FROM sites s WHERE s.egress_type='node' AND s.egress_id=n.id)
+		FROM egress_nodes n WHERE n.id=?`, id).
+		Scan(&node.ID, &node.Name, &node.Protocol, &node.Server, &node.Port, &enabled, &node.Source, &node.CreatedAt, &node.UpdatedAt, &node.link, &node.configJSON, &node.SiteCount)
+	if err != nil {
+		return nil, err
+	}
+	node.Enabled = enabled == 1
+	node.NeedsKernel = node.kernelRequired()
+	if !withSecrets {
+		node.link = ""
+		node.configJSON = ""
+	}
+	return &node, nil
+}
+
+// validateEgressAssignment ensures the referenced route/node exists and is
+// enabled. Called when a site is created/updated so a typo cannot silently
+// strand a site on a dead egress.
+func (d *DB) validateEgressAssignment(egressType string, egressID int64) error {
+	switch egressType {
+	case egressTypeDirect:
+		return nil
+	case egressTypeRoute:
+		route, err := d.getEgressRoute(egressID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("所选反代线路不存在，请先在「出口线路」里添加")
+		}
+		if err != nil {
+			return err
+		}
+		if !route.Enabled {
+			return fmt.Errorf("所选反代线路「%s」已停用", route.Name)
+		}
+		return nil
+	case egressTypeNode:
+		node, err := d.getEgressNode(egressID, false)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("所选代理节点不存在，请先在「出口线路」里导入")
+		}
+		if err != nil {
+			return err
+		}
+		if !node.Enabled {
+			return fmt.Errorf("所选代理节点「%s」已停用", node.Name)
+		}
+		return nil
+	default:
+		return fmt.Errorf("egress_type must be direct, route or node")
+	}
+}
+
+// resolvedEgress is the runtime form of a site's egress selection, captured
+// when the site instance starts. Changing a route/node restarts the sites
+// that use it, so instances never hold stale egress state.
+type resolvedEgress struct {
+	typ       string
+	name      string
+	routeBase *url.URL
+	dial      func(ctx context.Context, network, address string) (net.Conn, error)
+}
+
+func (e *resolvedEgress) isRoute() bool { return e != nil && e.typ == egressTypeRoute }
+func (e *resolvedEgress) isNode() bool  { return e != nil && e.typ == egressTypeNode }
+
+// resolveSiteEgress loads and prepares the egress for one site. Any problem
+// is an error: the site must not start (or must fail requests) rather than
+// fall back to a direct connection.
+func (pm *ProxyManager) resolveSiteEgress(site Site) (*resolvedEgress, error) {
+	egressType, egressID, err := normalizeEgressSelection(site.EgressType, site.EgressID)
+	if err != nil {
+		return nil, err
+	}
+	switch egressType {
+	case egressTypeDirect:
+		return &resolvedEgress{typ: egressTypeDirect, name: "本机直连"}, nil
+	case egressTypeRoute:
+		if pm.database == nil {
+			return nil, fmt.Errorf("egress route unavailable: database not configured")
+		}
+		route, err := pm.database.getEgressRoute(egressID)
+		if err != nil {
+			return nil, fmt.Errorf("egress route %d not found (fail closed, no direct fallback)", egressID)
+		}
+		if !route.Enabled {
+			return nil, fmt.Errorf("egress route %q is disabled (fail closed, no direct fallback)", route.Name)
+		}
+		base, err := resolveEgressRouteBase(route.URLTemplate, site.PathPrefix)
+		if err != nil {
+			return nil, fmt.Errorf("egress route %q: %w", route.Name, err)
+		}
+		return &resolvedEgress{typ: egressTypeRoute, name: route.Name, routeBase: base}, nil
+	case egressTypeNode:
+		if pm.database == nil {
+			return nil, fmt.Errorf("egress node unavailable: database not configured")
+		}
+		node, err := pm.database.getEgressNode(egressID, true)
+		if err != nil {
+			return nil, fmt.Errorf("egress node %d not found (fail closed, no direct fallback)", egressID)
+		}
+		if !node.Enabled {
+			return nil, fmt.Errorf("egress node %q is disabled (fail closed, no direct fallback)", node.Name)
+		}
+		dial, err := egressNodeDialer(pm.database, *node)
+		if err != nil {
+			return nil, fmt.Errorf("egress node %q: %w (fail closed, no direct fallback)", node.Name, err)
+		}
+		return &resolvedEgress{typ: egressTypeNode, name: node.Name, dial: dial}, nil
+	}
+	return nil, fmt.Errorf("unknown egress type %q", egressType)
+}
+
+// restartEgressSites restarts every enabled site using the given egress so
+// route/node edits take effect immediately.
+func (a *App) restartEgressSites(egressType string, egressID int64) error {
+	sites, err := a.db.ListSites()
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, site := range sites {
+		if site.EgressType != egressType || site.EgressID != egressID || !site.Enabled {
+			continue
+		}
+		if err := a.pm.StartSite(site); err != nil {
+			// Fail closed: a site whose egress is now broken must stop
+			// serving instead of keeping the previous egress (or worse,
+			// falling back to a direct connection).
+			_ = a.pm.StopSite(site.ID)
+			log.Printf("[%s] restart after egress change failed, site stopped (fail closed): %v", site.Name, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
+}
+
+type egressAssignment struct {
+	SiteID     int64  `json:"site_id"`
+	SiteName   string `json:"site_name"`
+	PathPrefix string `json:"path_prefix"`
+	PublicHost string `json:"public_host"`
+	Enabled    bool   `json:"enabled"`
+	EgressType string `json:"egress_type"`
+	EgressID   int64  `json:"egress_id"`
+	EgressName string `json:"egress_name"`
+}
+
+func (a *App) egressOverview() (map[string]interface{}, error) {
+	routes, err := a.db.listEgressRoutes()
+	if err != nil {
+		return nil, err
+	}
+	nodes, err := a.db.listEgressNodes()
+	if err != nil {
+		return nil, err
+	}
+	sites, err := a.db.ListSites()
+	if err != nil {
+		return nil, err
+	}
+	routeNames := map[int64]string{}
+	for _, route := range routes {
+		routeNames[route.ID] = route.Name
+	}
+	nodeNames := map[int64]string{}
+	for _, node := range nodes {
+		nodeNames[node.ID] = node.Name
+	}
+	assignments := make([]egressAssignment, 0, len(sites))
+	for _, site := range sites {
+		assignment := egressAssignment{
+			SiteID: site.ID, SiteName: site.Name, PathPrefix: site.PathPrefix,
+			PublicHost: site.PublicHost, Enabled: site.Enabled,
+			EgressType: site.EgressType, EgressID: site.EgressID, EgressName: "本机直连",
+		}
+		switch site.EgressType {
+		case egressTypeRoute:
+			assignment.EgressName = routeNames[site.EgressID]
+			if assignment.EgressName == "" {
+				assignment.EgressName = "（线路已删除）"
+			}
+		case egressTypeNode:
+			assignment.EgressName = nodeNames[site.EgressID]
+			if assignment.EgressName == "" {
+				assignment.EgressName = "（节点已删除）"
+			}
+		}
+		assignments = append(assignments, assignment)
+	}
+	return map[string]interface{}{
+		"routes":      routes,
+		"nodes":       nodes,
+		"assignments": assignments,
+		"kernel":      egressKernelStatus(a.db),
+	}, nil
+}
+
+// handleEgress serves /api/egress and everything under it:
+//
+//	GET    /api/egress                              overview
+//	POST   /api/egress/routes                       create route
+//	PUT    /api/egress/routes/{id}                  update route
+//	DELETE /api/egress/routes/{id}                  delete route
+//	POST   /api/egress/routes/{id}/test             latency probe
+//	POST   /api/egress/nodes/import                 import node links (paste)
+//	POST   /api/egress/nodes/subscription           fetch+import subscription
+//	PUT    /api/egress/nodes/{id}                   rename / enable / disable
+//	DELETE /api/egress/nodes/{id}                   delete node
+//	POST   /api/egress/nodes/{id}/test              latency probe via node
+//	POST   /api/egress/kernel/install               download xray kernel
+//	PUT    /api/egress/assignments/{siteID}         assign site egress
+func (a *App) handleEgress(w http.ResponseWriter, r *http.Request) {
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/egress"), "/")
+	parts := []string{}
+	if rest != "" {
+		parts = strings.Split(rest, "/")
+	}
+	switch {
+	case len(parts) == 0 && r.Method == http.MethodGet:
+		overview, err := a.egressOverview()
+		if err != nil {
+			a.jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		a.jsonOK(w, overview)
+	case len(parts) == 1 && parts[0] == "routes" && r.Method == http.MethodPost:
+		a.handleEgressRouteSave(w, r, 0)
+	case len(parts) == 2 && parts[0] == "routes" && r.Method == http.MethodPut:
+		id, ok := egressPathID(w, a, parts[1])
+		if ok {
+			a.handleEgressRouteSave(w, r, id)
+		}
+	case len(parts) == 2 && parts[0] == "routes" && r.Method == http.MethodDelete:
+		id, ok := egressPathID(w, a, parts[1])
+		if ok {
+			a.handleEgressRouteDelete(w, r, id)
+		}
+	case len(parts) == 3 && parts[0] == "routes" && parts[2] == "test" && r.Method == http.MethodPost:
+		id, ok := egressPathID(w, a, parts[1])
+		if ok {
+			a.handleEgressRouteTest(w, r, id)
+		}
+	case len(parts) == 2 && parts[0] == "nodes" && parts[1] == "import" && r.Method == http.MethodPost:
+		a.handleEgressNodeImport(w, r)
+	case len(parts) == 2 && parts[0] == "nodes" && parts[1] == "subscription" && r.Method == http.MethodPost:
+		a.handleEgressNodeSubscription(w, r)
+	case len(parts) == 2 && parts[0] == "nodes" && r.Method == http.MethodPut:
+		id, ok := egressPathID(w, a, parts[1])
+		if ok {
+			a.handleEgressNodeUpdate(w, r, id)
+		}
+	case len(parts) == 2 && parts[0] == "nodes" && r.Method == http.MethodDelete:
+		id, ok := egressPathID(w, a, parts[1])
+		if ok {
+			a.handleEgressNodeDelete(w, r, id)
+		}
+	case len(parts) == 3 && parts[0] == "nodes" && parts[2] == "test" && r.Method == http.MethodPost:
+		id, ok := egressPathID(w, a, parts[1])
+		if ok {
+			a.handleEgressNodeTest(w, r, id)
+		}
+	case len(parts) == 2 && parts[0] == "kernel" && parts[1] == "install" && r.Method == http.MethodPost:
+		a.handleEgressKernelInstall(w, r)
+	case len(parts) == 2 && parts[0] == "assignments" && r.Method == http.MethodPut:
+		id, ok := egressPathID(w, a, parts[1])
+		if ok {
+			a.handleEgressAssignment(w, r, id)
+		}
+	default:
+		a.jsonErr(w, http.StatusNotFound, "not found")
+	}
+}
+
+func egressPathID(w http.ResponseWriter, a *App, raw string) (int64, bool) {
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		a.jsonErr(w, http.StatusBadRequest, "invalid id")
+		return 0, false
+	}
+	return id, true
+}
+
+func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id int64) {
+	var req struct {
+		Name        string `json:"name"`
+		URLTemplate string `json:"url_template"`
+		Enabled     *bool  `json:"enabled"`
+	}
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		a.jsonErr(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" || len([]rune(req.Name)) > 64 {
+		a.jsonErr(w, http.StatusBadRequest, "线路名称不能为空（最多 64 个字）")
+		return
+	}
+	template, err := validateEgressRouteTemplate(req.URLTemplate)
+	if err != nil {
+		a.jsonErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	enabled := true
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	a.siteLifecycleMu.Lock()
+	defer a.siteLifecycleMu.Unlock()
+	if id == 0 {
+		res, err := a.db.db.Exec("INSERT INTO egress_routes (name, url_template, enabled) VALUES (?,?,?)",
+			req.Name, template, sqliteBool(enabled))
+		if err != nil {
+			a.jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		id, _ = res.LastInsertId()
+	} else {
+		if _, err := a.db.getEgressRoute(id); err != nil {
+			a.jsonErr(w, http.StatusNotFound, "线路不存在")
+			return
+		}
+		if _, err := a.db.db.Exec("UPDATE egress_routes SET name=?, url_template=?, enabled=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+			req.Name, template, sqliteBool(enabled), id); err != nil {
+			a.jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if err := a.restartEgressSites(egressTypeRoute, id); err != nil {
+			a.jsonErr(w, http.StatusBadGateway, "线路已保存，但使用它的站点重启失败："+err.Error())
+			return
+		}
+	}
+	route, err := a.db.getEgressRoute(id)
+	if err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	a.jsonOK(w, route)
+}
+
+func (a *App) handleEgressRouteDelete(w http.ResponseWriter, r *http.Request, id int64) {
+	a.siteLifecycleMu.Lock()
+	defer a.siteLifecycleMu.Unlock()
+	route, err := a.db.getEgressRoute(id)
+	if err != nil {
+		a.jsonErr(w, http.StatusNotFound, "线路不存在")
+		return
+	}
+	if route.SiteCount > 0 {
+		a.jsonErr(w, http.StatusBadRequest, fmt.Sprintf("还有 %d 个站点在使用这条线路，先把它们改成直连或其他出口再删除", route.SiteCount))
+		return
+	}
+	if _, err := a.db.db.Exec("DELETE FROM egress_routes WHERE id=?", id); err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	a.jsonOK(w, map[string]bool{"deleted": true})
+}
+
+// handleEgressRouteTest probes the route the way a site would use it: the
+// template expanded with the first assigned site's suffix (or the suffix in
+// the request), plus the Emby public-info path. Any HTTP answer proves the
+// line is up; the status code is reported as-is.
+func (a *App) handleEgressRouteTest(w http.ResponseWriter, r *http.Request, id int64) {
+	var req struct {
+		Suffix string `json:"suffix"`
+	}
+	_ = decodeJSONBody(w, r, &req)
+	route, err := a.db.getEgressRoute(id)
+	if err != nil {
+		a.jsonErr(w, http.StatusNotFound, "线路不存在")
+		return
+	}
+	suffix := strings.TrimSpace(req.Suffix)
+	if suffix == "" {
+		sites, _ := a.db.ListSites()
+		for _, site := range sites {
+			if site.EgressType == egressTypeRoute && site.EgressID == id && site.PathPrefix != "" {
+				suffix = site.PathPrefix
+				break
+			}
+		}
+	}
+	base, err := resolveEgressRouteBase(route.URLTemplate, suffix)
+	if err != nil {
+		a.jsonErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	probe := egressRouteRequestURL(base, "/emby/System/Info/Public")
+	result := probeEgressURL(r.Context(), probe.String(), nil)
+	result["url"] = probe.String()
+	a.jsonOK(w, result)
+}
+
+func probeEgressURL(ctx context.Context, rawURL string, dial func(ctx context.Context, network, address string) (net.Conn, error)) map[string]interface{} {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = secureTLSConfig("")
+	if dial != nil {
+		transport.DialContext = dial
+		transport.Proxy = nil
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 15 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return map[string]interface{}{"ok": false, "error": err.Error()}
+	}
+	req.Header.Set("User-Agent", "Meridian egress probe")
+	start := time.Now()
+	resp, err := client.Do(req)
+	latency := time.Since(start).Milliseconds()
+	if err != nil {
+		return map[string]interface{}{"ok": false, "latency_ms": latency, "error": err.Error()}
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	return map[string]interface{}{
+		"ok":         resp.StatusCode < 500,
+		"latency_ms": latency,
+		"status":     resp.StatusCode,
+	}
+}
+
+func (a *App) handleEgressNodeUpdate(w http.ResponseWriter, r *http.Request, id int64) {
+	var req struct {
+		Name    *string `json:"name"`
+		Enabled *bool   `json:"enabled"`
+	}
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		a.jsonErr(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	a.siteLifecycleMu.Lock()
+	defer a.siteLifecycleMu.Unlock()
+	node, err := a.db.getEgressNode(id, false)
+	if err != nil {
+		a.jsonErr(w, http.StatusNotFound, "节点不存在")
+		return
+	}
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" || len([]rune(name)) > 128 {
+			a.jsonErr(w, http.StatusBadRequest, "节点名称不能为空（最多 128 个字）")
+			return
+		}
+		node.Name = name
+	}
+	if req.Enabled != nil {
+		node.Enabled = *req.Enabled
+	}
+	if _, err := a.db.db.Exec("UPDATE egress_nodes SET name=?, enabled=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+		node.Name, sqliteBool(node.Enabled), id); err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := a.restartEgressSites(egressTypeNode, id); err != nil {
+		a.jsonErr(w, http.StatusBadGateway, "节点已保存，但使用它的站点重启失败："+err.Error())
+		return
+	}
+	updated, err := a.db.getEgressNode(id, false)
+	if err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	a.jsonOK(w, updated)
+}
+
+func (a *App) handleEgressNodeDelete(w http.ResponseWriter, r *http.Request, id int64) {
+	a.siteLifecycleMu.Lock()
+	defer a.siteLifecycleMu.Unlock()
+	node, err := a.db.getEgressNode(id, false)
+	if err != nil {
+		a.jsonErr(w, http.StatusNotFound, "节点不存在")
+		return
+	}
+	if node.SiteCount > 0 {
+		a.jsonErr(w, http.StatusBadRequest, fmt.Sprintf("还有 %d 个站点在使用这个节点，先把它们改成直连或其他出口再删除", node.SiteCount))
+		return
+	}
+	if _, err := a.db.db.Exec("DELETE FROM egress_nodes WHERE id=?", id); err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	stopEgressKernelNode(id)
+	removeEgressKernelNodeConfig(a.db, id)
+	a.jsonOK(w, map[string]bool{"deleted": true})
+}
+
+func (a *App) handleEgressNodeTest(w http.ResponseWriter, r *http.Request, id int64) {
+	node, err := a.db.getEgressNode(id, true)
+	if err != nil {
+		a.jsonErr(w, http.StatusNotFound, "节点不存在")
+		return
+	}
+	dial, err := egressNodeDialer(a.db, *node)
+	if err != nil {
+		a.jsonOK(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	result := probeEgressURL(r.Context(), "https://cp.cloudflare.com/generate_204", dial)
+	a.jsonOK(w, result)
+}
+
+func (a *App) handleEgressAssignment(w http.ResponseWriter, r *http.Request, siteID int64) {
+	var req struct {
+		EgressType string `json:"egress_type"`
+		EgressID   int64  `json:"egress_id"`
+	}
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		a.jsonErr(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	egressType, egressID, err := normalizeEgressSelection(req.EgressType, req.EgressID)
+	if err != nil {
+		a.jsonErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := a.db.validateEgressAssignment(egressType, egressID); err != nil {
+		a.jsonErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	a.siteLifecycleMu.Lock()
+	defer a.siteLifecycleMu.Unlock()
+	site, err := a.db.GetSite(siteID)
+	if err != nil {
+		a.jsonErr(w, http.StatusNotFound, "站点不存在")
+		return
+	}
+	site.EgressType = egressType
+	site.EgressID = egressID
+	if err := a.db.UpdateSiteRecord(*site); err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if site.Enabled {
+		if err := a.pm.StartSite(*site); err != nil {
+			_ = a.pm.StopSite(site.ID)
+			a.jsonErr(w, http.StatusBadGateway, "分配已保存，但站点重启失败（已停站，不会直连回源）："+err.Error())
+			return
+		}
+	}
+	overview, err := a.egressOverview()
+	if err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	a.jsonOK(w, overview)
+}
+
+// dynamicTransportFactoryForEgress returns the dynamic-discovery transport
+// factory for a site. Node-egress sites dial discovered authorities through
+// the node as well (the pinned IP is handed to the node, so DNS validation
+// still happens locally); route/direct sites keep the manager default.
+func dynamicTransportFactoryForEgress(pm *ProxyManager, egress *resolvedEgress) dynamicTransportFactory {
+	if egress.isNode() {
+		nodeDial := egress.dial
+		return func(target *url.URL, pinnedIPs []net.IP, selfTargets *dynamicSelfTargetPolicy) (*http.Transport, error) {
+			return newDynamicTransportWithDialer(target, pinnedIPs, nodeDial, selfTargets)
+		}
+	}
+	return pm.dynamicTransportFactory
+}

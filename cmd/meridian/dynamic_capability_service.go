@@ -589,6 +589,11 @@ func (i *dynamicCapabilityIssuer) serve(w http.ResponseWriter, r *http.Request) 
 		writeDynamicCapabilityUnavailable(w)
 		return
 	}
+	if claims.Trusted && i.egressRouteBase != nil && redirectHostKey(target) == i.primaryAuthority {
+		routed := egressRouteRequestURL(i.egressRouteBase, stripUpstreamBasePath(target.Path, i.egressTargetBasePath))
+		routed.RawQuery = target.RawQuery
+		target = routed
+	}
 	if tracker := backendAddressTrackerFromContext(r.Context()); tracker != nil {
 		tracker.SetURL(target)
 	}

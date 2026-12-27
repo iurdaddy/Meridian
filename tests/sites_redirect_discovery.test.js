@@ -221,6 +221,7 @@ function loadModalHarness() {
       }),
       getDynamicProfiles: async () => structuredDiscoveryResponse(),
       listSiteAccounts: async () => [],
+      getEgress: async () => ({ routes: [{ id: 7, name: 'Worker', enabled: true }], nodes: [{ id: 9, name: 'Node', enabled: true }] }),
       getDynamicObservations: async siteId => {
         state.observationGets.push(siteId);
         return {
@@ -450,6 +451,7 @@ test('one playback selector replaces duplicate policies and main URL needs no na
  assert.equal(document.getElementById('m-primary-line-name'),null);
  assert.equal(document.getElementById('m-dynamic-enabled'),null);
  assert.ok(document.getElementById('m-target-address'));
+ assert.ok(document.getElementById('m-egress'));
  const select=document.getElementById('m-playback-routing-mode');select.value='manual';select.onchange();
  assert.equal(document.getElementById('m-manual-playback').hidden,false);
  assert.equal(document.getElementById('m-auto-options').hidden,true);
@@ -517,6 +519,8 @@ test('new site submission derives automatic discovery from the selected profile'
 	  assert.equal(state.creates[0].dynamic_profile, 'compatible');
 	  assert.equal(Object.hasOwn(state.creates[0], 'dynamic_discovery_sources'), false);
 	  assert.equal(state.creates[0].dynamic_allow_https_downgrade, true);
+  assert.equal(state.creates[0].egress_type, 'direct');
+  assert.equal(state.creates[0].egress_id, 0);
 });
 
 test('enabled discovery policy normalizes sources and rules and omits the response-only revision', () => {

@@ -61,6 +61,7 @@ type ProxyInstance struct {
 	dynamicState         *dynamicSiteState
 	failoverState        *upstreamFailoverState
 	progress             *progressCoalescer
+	egress               *resolvedEgress
 	pingCache            *pingCache
 	imageCache           *imageCacheSite
 }

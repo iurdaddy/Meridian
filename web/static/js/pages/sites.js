@@ -1403,11 +1403,13 @@ async function showSiteModal(site) {
 	let siteCapabilities;
 	let dynamicCapabilities;
 	let existingAccounts = [];
+	let egressOverview = { routes: [], nodes: [] };
 	try {
-		[siteCapabilities, dynamicCapabilities, existingAccounts] = await Promise.all([
+		[siteCapabilities, dynamicCapabilities, existingAccounts, egressOverview] = await Promise.all([
 			API.ingressCapabilities().then(normalizeSiteCapabilities),
 			loadDynamicProfiles(),
 			isEdit ? API.listSiteAccounts(site.id) : Promise.resolve([]),
+			API.getEgress().catch(() => ({ routes: [], nodes: [] })),
 		]);
 	} catch (error) {
 		Toast.error(`无法读取站点能力：${error.message}`);
@@ -1428,6 +1430,11 @@ async function showSiteModal(site) {
 	let modalAccounts = Array.isArray(existingAccounts) ? existingAccounts.map(account => ({ ...account })) : [];
 	let nextDraftAccountID = -1;
   const primaryTarget = splitUpstreamTargetAddress(isEdit ? site.target_url : '', 'https');
+  const egressCurrent = isEdit ? `${site.egress_type || 'direct'}:${site.egress_id || 0}` : 'direct:0';
+  const egressOption = (value, label) => `<option value="${value}" ${value === egressCurrent ? 'selected' : ''}>${esc(label)}</option>`;
+  const egressOptions = egressOption('direct:0', '本机直连')
+    + (egressOverview.routes || []).map(route => egressOption(`route:${route.id}`, `反代线路 · ${route.name}${route.enabled ? '' : '（已停用）'}`)).join('')
+    + (egressOverview.nodes || []).map(node => egressOption(`node:${node.id}`, `节点 · ${node.name}${node.enabled ? '' : '（已停用）'}`)).join('');
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-body').innerHTML = `
     <div class="site-modal-tabs" id="site-modal-tabs" role="tablist">
@@ -1616,6 +1623,11 @@ async function showSiteModal(site) {
         </div>
       </div>
     </section>
+    <div class="form-group">
+      <label for="m-egress">出口线路</label>
+      <select class="form-select modal-select" id="m-egress">${egressOptions}</select>
+      <div class="form-help">本站点访问 Emby 时走哪条路：本机直连、第三方反代线路或代理节点。线路和节点在「设置 → 出口线路」里管理；出口不通时直接报错，不会改回直连。</div>
+    </div>
     <div class="form-group">
       <label for="m-quota">站点流量额度 (GB, 0=不限；仍受全局额度限制)</label>
       <input type="number" class="form-input" id="m-quota" value="${isEdit ? Math.round((site.traffic_quota || 0) / 1073741824) : 0}" placeholder="0" min="0" max="8589934591" step="1" inputmode="numeric" required>
@@ -2358,6 +2370,8 @@ async function showSiteModal(site) {
       asset_cache_ttl_sec: (parseBoundedInteger(document.getElementById('m-cache-ttl').value, 1, 720) ?? 24) * 3600,
       asset_cache_max_bytes: (parseBoundedInteger(document.getElementById('m-cache-max').value, 1, 20480) ?? 512) * 1048576,
       asset_cache_rules: document.getElementById('m-cache-rules').value.trim(),
+      egress_type: (document.getElementById('m-egress')?.value || 'direct:0').split(':')[0],
+      egress_id: Number((document.getElementById('m-egress')?.value || 'direct:0').split(':')[1]) || 0,
       traffic_quota: Number(document.getElementById('m-quota').value) * 1073741824,
       speed_limit: Number(document.getElementById('m-speed').value),
     };
