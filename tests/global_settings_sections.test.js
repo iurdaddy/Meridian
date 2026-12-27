@@ -39,3 +39,17 @@ test('access control page is compact and collapsible', () => {
   assert.match(css, /\.access-geo-chips \{[^}]*grid-template-columns: repeat\(4,/s);
   assert.match(css, /\.access-panel\.is-collapsed \.access-section-body \{ display: none; \}/);
 });
+
+test('settings nav scrolls active item into view after re-render', () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, '..', 'web/static/js/pages/global-settings.js'),
+    'utf8',
+  );
+  assert.match(source, /function scrollSettingsNavToActive\(/);
+  assert.match(source, /\.settings-section-nav/);
+  assert.match(source, /\.settings-nav-item\.active/);
+  assert.match(source, /nav\.scrollLeft \+=/);
+  // bindGlobalSettingsNav is called after every settings page render
+  // (global settings, TLS, Telegram, backup), so it must re-center there.
+  assert.match(source, /function bindGlobalSettingsNav\([\s\S]*?scrollSettingsNavToActive\(root\);/);
+});

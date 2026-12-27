@@ -169,8 +169,19 @@ function renderGlobalSettings() {
   loadGlobalSettings(page);
 }
 
+function scrollSettingsNavToActive(root = document) {
+  const nav = root.querySelector('.settings-section-nav');
+  const active = nav && nav.querySelector('.settings-nav-item.active');
+  if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
+  const navRect = nav.getBoundingClientRect();
+  const itemRect = active.getBoundingClientRect();
+  nav.scrollLeft += itemRect.left - navRect.left - (nav.clientWidth - itemRect.width) / 2;
+}
+
 function bindGlobalSettingsNav(root = document) {
   bindFieldValidation(root);
+  scrollSettingsNavToActive(root);
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => scrollSettingsNavToActive(root));
   root.querySelectorAll('[data-settings-section]').forEach(button => {
     button.onclick = () => {
       globalSettingsSection = button.dataset.settingsSection;
