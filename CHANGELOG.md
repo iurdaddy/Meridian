@@ -1,5 +1,10 @@
 # 更新记录
 
+## v1.14.2-custom.64
+
+- 节点导入新增 Surge / Loon / Quantumult X 格式支持：如 `vless=example.com:443, method=none, password=<uuid>, obfs=over-tls, obfs-host=cdn.example.com, tls-verification=false` 这类 key=value 节点行可直接粘贴导入，ss、vmess、trojan、hysteria2、socks5、http 同样支持。
+- 修复「安装 xray 内核」在 Cloudflare 代理后面失败（只显示 Request failed）的问题：下载改为服务器后台进行、页面轮询状态，不再被代理的约 100 秒超时掐断；查询最新版本也不再依赖有频率限制的 GitHub API。安装失败时页面会显示具体原因。
+
 ## v1.14.2-custom.63
 
 - 修复域名站点误选带 `{suffix}` 反代线路导致请求打到线路根路径 404 的问题：保存站点或分配出口时直接拦截并提示「域名站点不能使用带{suffix}的线路，请用固定路径线路」，把正被域名站点使用的线路改成 `{suffix}` 模板也会被拦；线路地址只允许一个 `{suffix}` 占位符。站点编辑与出口线路页增加了相应说明。

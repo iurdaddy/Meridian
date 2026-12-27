@@ -756,7 +756,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   </div>
   <div class="egress-block">
     <h3 class="egress-block-title">代理节点</h3>
-    <p class="settings-panel-help">支持 socks5 / http / https / ss / vmess / vless / trojan / hysteria2 链接，一行一个；也可以填机场订阅地址自动拉取。节点凭据只保存在本机数据库里，不会显示在页面上。</p>
+    <p class="settings-panel-help">支持 socks5 / http / https / ss / vmess / vless / trojan / hysteria2 链接，也支持 Surge / Loon / Quantumult X 的节点格式，一行一个；也可以填机场订阅地址自动拉取。节点凭据只保存在本机数据库里，不会显示在页面上。</p>
     <div class="access-block-list egress-list">${egressNodeRows(data.nodes, kernel)}</div>
     <label class="settings-field"><span>粘贴节点链接</span><div><textarea class="form-input" id="egress-node-import" rows="3" spellcheck="false" placeholder="socks5://… / ss://… / vmess://… 一行一个"></textarea></div></label>
     <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-node-import-btn">导入节点</button></div>
@@ -791,7 +791,23 @@ function bindEgress(page) {
     kernelInstall.textContent = '正在下载 xray 内核…';
     try {
       const result = await API.installEgressKernel();
-      await refresh(`xray 内核已安装：${result.version || ''}`);
+      if (result.installed) {
+        await refresh(`xray 内核已安装：${result.version || ''}`);
+        return;
+      }
+      // Download runs in the background on the server (a synchronous
+      // download exceeds the Cloudflare proxy timeout); poll status.
+      for (let attempt = 0; attempt < 100; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        const overview = await API.getEgress();
+        const kernel = overview.kernel || {};
+        if (kernel.installed) {
+          await refresh(`xray 内核已安装：${kernel.version || ''}`);
+          return;
+        }
+        if (!kernel.installing && kernel.install_error) throw new Error(kernel.install_error);
+      }
+      throw new Error('内核下载超时，请稍后刷新页面查看是否已安装');
     } catch (error) {
       Toast.error(error.message);
       kernelInstall.disabled = false;

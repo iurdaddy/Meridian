@@ -103,6 +103,10 @@ func parseEgressNodeLink(link string) (*egressNodeConfig, error) {
 	link = strings.TrimSpace(link)
 	schemeEnd := strings.Index(link, "://")
 	if schemeEnd < 0 {
+		// Surge / Loon / Quantumult X key=value style lines.
+		if config, ok, err := parseSurgeNodeLine(link); ok {
+			return config, err
+		}
 		return nil, fmt.Errorf("不是有效的节点链接")
 	}
 	scheme := strings.ToLower(link[:schemeEnd])

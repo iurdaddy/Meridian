@@ -64,12 +64,21 @@ func egressKernelVersion(path string) string {
 	return line
 }
 
+var egressKernelInstallMu sync.Mutex
+var egressKernelInstalling bool
+var egressKernelInstallError string
+
 func egressKernelStatus(db *DB) map[string]interface{} {
 	path, managed := findEgressKernel(db)
+	egressKernelInstallMu.Lock()
+	installing, installError := egressKernelInstalling, egressKernelInstallError
+	egressKernelInstallMu.Unlock()
 	status := map[string]interface{}{
-		"installed": path != "",
-		"managed":   managed,
-		"version":   "",
+		"installed":     path != "",
+		"managed":       managed,
+		"version":       "",
+		"installing":    installing,
+		"install_error": installError,
 	}
 	if path != "" {
 		status["version"] = egressKernelVersion(path)
@@ -104,44 +113,16 @@ func installEgressKernel(ctx context.Context, db *DB) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	client := &http.Client{Timeout: 120 * time.Second}
-	releaseURL := "https://api.github.com/repos/XTLS/Xray-core/releases/latest"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releaseURL, nil)
+	client := &http.Client{Timeout: 300 * time.Second}
+	// Resolve the latest tag via the releases/latest redirect instead of
+	// api.github.com: the unauthenticated API is rate-limited per IP and
+	// shared VPS egress IPs hit that limit easily.
+	tag, err := latestXrayTag(ctx, client)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "Meridian/"+appVersion)
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("查询 xray 最新版本失败：%w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("查询 xray 最新版本失败：HTTP %d", resp.StatusCode)
-	}
-	var release struct {
-		TagName string `json:"tag_name"`
-		Assets  []struct {
-			Name string `json:"name"`
-			URL  string `json:"browser_download_url"`
-		} `json:"assets"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&release); err != nil {
-		return "", fmt.Errorf("解析 xray 版本信息失败：%w", err)
-	}
-	var zipURL, dgstURL string
-	for _, item := range release.Assets {
-		if item.Name == asset {
-			zipURL = item.URL
-		}
-		if item.Name == asset+".dgst" {
-			dgstURL = item.URL
-		}
-	}
-	if zipURL == "" {
-		return "", fmt.Errorf("xray %s 没有 %s 安装包", release.TagName, asset)
-	}
+	zipURL := "https://github.com/XTLS/Xray-core/releases/download/" + tag + "/" + asset
+	dgstURL := zipURL + ".dgst"
 	download := func(rawURL string, limit int64) ([]byte, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 		if err != nil {
@@ -170,7 +151,7 @@ func installEgressKernel(ctx context.Context, db *DB) (string, error) {
 		return "", fmt.Errorf("下载 xray 内核失败：%w", err)
 	}
 	if dgstURL == "" {
-		return "", fmt.Errorf("xray %s 没有 SHA256 校验文件，已放弃安装", release.TagName)
+		return "", fmt.Errorf("xray %s 没有 SHA256 校验文件，已放弃安装", tag)
 	}
 	dgst, err := download(dgstURL, 64<<10)
 	if err != nil {
@@ -178,7 +159,10 @@ func installEgressKernel(ctx context.Context, db *DB) (string, error) {
 	}
 	expected := ""
 	for _, line := range strings.Split(string(dgst), "\n") {
-		if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(line)), "SHA256=") {
+		// The published .dgst uses "SHA2-256= <hex>" (older releases used
+		// "SHA256="); accept both.
+		upper := strings.ToUpper(strings.TrimSpace(line))
+		if strings.HasPrefix(upper, "SHA2-256=") || strings.HasPrefix(upper, "SHA256=") {
 			expected = strings.ToLower(strings.TrimSpace(strings.SplitN(line, "=", 2)[1]))
 		}
 	}
@@ -233,22 +217,80 @@ func installEgressKernel(ctx context.Context, db *DB) (string, error) {
 	return version, nil
 }
 
-func (a *App) handleEgressKernelInstall(w http.ResponseWriter, r *http.Request) {
-	version, err := installEgressKernel(r.Context(), a.db)
+func latestXrayTag(ctx context.Context, client *http.Client) (string, error) {
+	noFollow := &http.Client{
+		Timeout: 30 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://github.com/XTLS/Xray-core/releases/latest", nil)
 	if err != nil {
-		a.jsonErr(w, http.StatusBadGateway, err.Error())
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Meridian/"+appVersion)
+	resp, err := noFollow.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("查询 xray 最新版本失败：%w", err)
+	}
+	defer resp.Body.Close()
+	location := resp.Header.Get("Location")
+	idx := strings.LastIndex(location, "/tag/")
+	if idx < 0 {
+		return "", fmt.Errorf("查询 xray 最新版本失败：HTTP %d", resp.StatusCode)
+	}
+	tag := strings.TrimSpace(location[idx+len("/tag/"):])
+	if tag == "" || strings.Contains(tag, "/") {
+		return "", fmt.Errorf("查询 xray 最新版本失败：无法解析版本号")
+	}
+	_ = client
+	return tag, nil
+}
+
+// handleEgressKernelInstall starts the download in the background and
+// returns immediately: the panel is often behind Cloudflare, whose ~100s
+// proxy timeout kills a synchronous download of this size with a non-JSON
+// 524 (the panel then only shows "Request failed"). The frontend polls
+// the egress overview kernel status until installed/install_error.
+func (a *App) handleEgressKernelInstall(w http.ResponseWriter, r *http.Request) {
+	if path, _ := findEgressKernel(a.db); path != "" {
+		a.jsonOK(w, map[string]interface{}{"installed": true, "version": egressKernelVersion(path)})
 		return
 	}
-	// Sites that were failing for lack of a kernel should recover now.
-	sites, _ := a.db.ListSites()
-	for _, site := range sites {
-		if site.Enabled && site.EgressType == egressTypeNode {
-			if err := a.pm.StartSite(site); err != nil {
-				log.Printf("[%s] restart after kernel install failed: %v", site.Name, err)
+	egressKernelInstallMu.Lock()
+	if egressKernelInstalling {
+		egressKernelInstallMu.Unlock()
+		a.jsonResponse(w, http.StatusAccepted, map[string]interface{}{"installing": true})
+		return
+	}
+	egressKernelInstalling = true
+	egressKernelInstallError = ""
+	egressKernelInstallMu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		_, err := installEgressKernel(ctx, a.db)
+		egressKernelInstallMu.Lock()
+		egressKernelInstalling = false
+		if err != nil {
+			egressKernelInstallError = err.Error()
+			log.Printf("egress kernel install failed: %v", err)
+		}
+		egressKernelInstallMu.Unlock()
+		if err != nil {
+			return
+		}
+		// Sites that were failing for lack of a kernel should recover now.
+		sites, _ := a.db.ListSites()
+		for _, site := range sites {
+			if site.Enabled && site.EgressType == egressTypeNode {
+				if err := a.pm.StartSite(site); err != nil {
+					log.Printf("[%s] restart after kernel install failed: %v", site.Name, err)
+				}
 			}
 		}
-	}
-	a.jsonOK(w, map[string]interface{}{"installed": true, "version": version})
+	}()
+	a.jsonResponse(w, http.StatusAccepted, map[string]interface{}{"installing": true})
 }
 
 // --- xray config generation ---
