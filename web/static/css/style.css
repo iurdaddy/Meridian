@@ -1696,30 +1696,27 @@ tbody tr:hover {
   vertical-align: bottom;
 }
 @media (max-width: 768px) {
+  /* All columns stay visible on mobile; the table scrolls horizontally
+     with the site name pinned left and the chevron pinned right. */
   .dashboard-site-status table {
-    min-width: 0;
-    table-layout: fixed;
-    width: 100%;
-  }
-  .dashboard-site-status .dashboard-col-secondary {
-    display: none;
+    min-width: 860px;
   }
   .dashboard-site-status th,
   .dashboard-site-status td {
     padding-left: 10px;
     padding-right: 6px;
+    white-space: nowrap;
   }
   .dashboard-site-status .dashboard-col-name {
-    width: 38%;
-    min-width: 0;
-    max-width: none;
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    min-width: 150px;
+    max-width: 220px;
+    background: var(--panel, #12161f);
   }
-  .dashboard-site-status .dashboard-col-status {
-    width: 24%;
-  }
-  .dashboard-site-status .dashboard-col-target {
-    width: auto;
-    max-width: none;
+  .dashboard-site-status thead .dashboard-col-name {
+    background: var(--panel-soft, #0d1014);
   }
 }
 .dashboard-site-name-link {

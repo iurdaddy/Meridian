@@ -225,5 +225,8 @@ test('dashboard site table keeps names on one line on mobile', () => {
   assert.match(dashboardSource, /dashboard-col-name/);
   assert.match(dashboardSource, /dashboard-col-target/);
   assert.match(cssSource, /\.dashboard-site-status \.dashboard-col-name \{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/);
-  assert.match(cssSource, /@media \(max-width: 768px\)[\s\S]*?\.dashboard-site-status \.dashboard-col-secondary \{\s*display: none;/);
+  // Mobile hides no columns: table scrolls horizontally, name pinned left.
+  assert.doesNotMatch(cssSource, /\.dashboard-col-secondary \{\s*display: none;/);
+  assert.match(cssSource, /@media \(max-width: 768px\)[\s\S]*?\.dashboard-site-status table \{\s*min-width: 860px;/);
+  assert.match(cssSource, /@media \(max-width: 768px\)[\s\S]*?\.dashboard-site-status \.dashboard-col-name \{[^}]*position: sticky;[^}]*left: 0;[^}]*min-width: 150px;/);
 });
