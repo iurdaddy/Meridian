@@ -2,6 +2,62 @@
 let globalSettingsCache = null;
 let globalSettingsSection = 'system-ui';
 let globalSettingsLoadGeneration = 0;
+let settingsDirty = false;
+let settingsSnapshot = '';
+
+// Snapshot of every control in the current settings form, used to mark
+// unsaved changes. Sections without a 保存设置 bar (egress, updates)
+// save through their own buttons and never count as dirty here.
+function settingsFormSnapshot(page) {
+  const content = page && page.querySelector('.settings-content');
+  if (!content || !content.querySelector('#settings-save')) return null;
+  const parts = [];
+  content.querySelectorAll('input, select, textarea').forEach(control => {
+    if (['access-block-ip', 'access-block-note', 'access-block-duration'].includes(control.id)) return;
+    parts.push(control.id + '=' + (control.type === 'checkbox' ? String(control.checked) : control.value));
+  });
+  content.querySelectorAll('.settings-choice button.active').forEach(button => {
+    parts.push('choice=' + button.dataset.settingChoice);
+  });
+  if (globalSettingsSection === 'access') parts.push('blocklist=' + JSON.stringify(accessBlockEntries));
+  return parts.join('\n');
+}
+
+function refreshSettingsDirty(page = document.getElementById('page-global-settings')) {
+  const snapshot = settingsFormSnapshot(page);
+  settingsDirty = snapshot !== null && settingsSnapshot !== '' && snapshot !== settingsSnapshot;
+  const button = page && page.querySelector('#settings-save');
+  if (button) button.classList.toggle('is-dirty', settingsDirty);
+  const hint = page && page.querySelector('#settings-dirty-hint');
+  if (hint) hint.hidden = !settingsDirty;
+  const navItem = page && page.querySelector(`[data-settings-section="${globalSettingsSection}"]`);
+  if (navItem) navItem.classList.toggle('has-unsaved', settingsDirty);
+  return settingsDirty;
+}
+
+function bindSettingsDirty(page) {
+  settingsSnapshot = settingsFormSnapshot(page) || '';
+  settingsDirty = false;
+  refreshSettingsDirty(page);
+  const content = page && page.querySelector('.settings-content');
+  if (!content || content._dirtyBound) return;
+  content._dirtyBound = true;
+  const onEdit = () => refreshSettingsDirty(page);
+  content.addEventListener('input', onEdit);
+  content.addEventListener('change', onEdit);
+  content.addEventListener('click', onEdit);
+  if (!window._settingsBeforeUnloadBound) {
+    window._settingsBeforeUnloadBound = true;
+    window.addEventListener('beforeunload', event => {
+      if (settingsDirty) { event.preventDefault(); event.returnValue = ''; }
+    });
+  }
+}
+
+function confirmLeaveSettings() {
+  return !settingsDirty
+    || window.confirm('当前设置有未保存的修改，离开将丢失这些修改。确定离开吗？');
+}
 
 function applySystemUISettings(settings) {
   if (!settings) return;
@@ -31,7 +87,7 @@ function globalSettingsNav(active) {
 }
 
 function backupPasswordField(id, label) {
-  return `<label class="settings-field"><span>${label}</span><div><input class="form-input" id="${id}" type="password" minlength="6" maxlength="128" autocomplete="new-password" placeholder="至少 6 个字符"></div></label>`;
+  return `<label class="settings-field"><span>${label}</span><div class="secret-input-wrap"><input class="form-input" id="${id}" type="password" minlength="6" maxlength="128" autocomplete="new-password" placeholder="至少 6 个字符">${secretToggleButton(id, label)}</div></label>`;
 }
 
 function renderBackupRestore() {
@@ -57,6 +113,7 @@ function renderBackupRestore() {
     </section>
   </main></div>`;
   bindGlobalSettingsNav(page);
+  bindSecretToggles(page);
   document.getElementById('backup-download').onclick = downloadMeridianBackup;
   document.getElementById('backup-restore-submit').onclick = restoreMeridianBackup;
 }
@@ -128,6 +185,11 @@ function settingsText(id, label, value, placeholder, help) {
   return `<label class="settings-field"><span>${label}</span><div><input class="form-input" id="${id}" type="text" autocomplete="off" spellcheck="false" placeholder="${placeholder}" value="${safe}"></div>${help ? `<small>${help}</small>` : ''}</label>`;
 }
 
+function settingsSecretText(id, label, value, placeholder, help) {
+  const safe = String(value || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return `<label class="settings-field"><span>${label}</span><div class="secret-input-wrap"><input class="form-input" id="${id}" type="password" autocomplete="off" spellcheck="false" placeholder="${placeholder}" value="${safe}">${secretToggleButton(id, label)}</div>${help ? `<small>${help}</small>` : ''}</label>`;
+}
+
 function trafficResetDaySelect(value) {
   const selected = Number(value);
   const options = ['<option value="0">不重置（累计流量）</option>'];
@@ -163,7 +225,7 @@ function settingsRange(id, label, value, min, max, step, unit, help) {
 function renderGlobalSettings() {
   const page = document.getElementById('page-global-settings');
   if (!page) return;
-  page.innerHTML = `<div class="settings-layout fade-up">${globalSettingsNav(globalSettingsSection)}<main class="settings-content"><div class="settings-loading">正在读取设置…</div></main></div>`;
+  page.innerHTML = `<div class="settings-layout fade-up">${globalSettingsNav(globalSettingsSection)}<main class="settings-content">${loadingSkeletonHTML('正在读取设置…')}</main></div>`;
   bindGlobalSettingsNav(page);
   if (globalSettingsCache) paintGlobalSettings(page);
   loadGlobalSettings(page);
@@ -182,9 +244,17 @@ function bindGlobalSettingsNav(root = document) {
   bindFieldValidation(root);
   scrollSettingsNavToActive(root);
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => scrollSettingsNavToActive(root));
+  root.querySelectorAll('a.settings-nav-item').forEach(link => {
+    link.onclick = event => {
+      if (Router.current === 'global-settings' && !confirmLeaveSettings()) event.preventDefault();
+    };
+  });
   root.querySelectorAll('[data-settings-section]').forEach(button => {
     button.onclick = () => {
       button.blur();
+      if (Router.current === 'global-settings'
+        && button.dataset.settingsSection !== globalSettingsSection
+        && !confirmLeaveSettings()) return;
       globalSettingsSection = button.dataset.settingsSection;
       if (Router.current !== 'global-settings') Router.navigate('global-settings');
       else paintGlobalSettings(document.getElementById('page-global-settings'));
@@ -198,7 +268,7 @@ async function loadGlobalSettings(page = document.getElementById('page-global-se
     globalSettingsCache = await API.getSystemSettings();
     if (generation !== globalSettingsLoadGeneration || Router.current !== 'global-settings' || !globalSettingsCache || !page) return;
     applySystemUISettings(globalSettingsCache);
-    paintGlobalSettings(page);
+    if (!settingsDirty) paintGlobalSettings(page);
   } catch (error) {
     if (generation !== globalSettingsLoadGeneration || Router.current !== 'global-settings' || !page) return;
     if (globalSettingsCache) return;
@@ -226,6 +296,7 @@ function paintGlobalSettings(page = document.getElementById('page-global-setting
   if (globalSettingsSection === 'egress') loadEgress(page);
   const saveButton = page.querySelector('#settings-save');
   if (saveButton) saveButton.onclick = saveGlobalSettings;
+  bindSettingsDirty(page);
   page.querySelectorAll('[data-setting-choice]').forEach(button => {
     button.onclick = () => {
       const group = button.closest('.settings-choice');
@@ -329,7 +400,7 @@ function renderLogSettingsForm(s) {
   ${settingsSaveBar()}`;
 }
 
-function settingsSaveBar() { return '<div class="settings-save-bar"><button class="telegram-btn primary" type="button" id="settings-save">保存设置</button></div>'; }
+function settingsSaveBar() { return '<div class="settings-save-bar settings-save-bar-dirty"><span class="settings-dirty-hint" id="settings-dirty-hint" hidden>● 有未保存修改</span><button class="telegram-btn primary" type="button" id="settings-save">保存设置</button></div>'; }
 
 function activeSettingChoice(id, fallback) {
   const active = document.querySelector(`#${id} button.active`);
@@ -423,6 +494,7 @@ async function saveGlobalSettings() {
     if (button.isConnected) {
       button.disabled = false;
       button.textContent = '保存设置';
+      refreshSettingsDirty();
     }
   }
 }
@@ -672,7 +744,7 @@ let egressNodeSortByLatency = false;
 function renderEgressShell() {
   return `<section class="settings-panel"><header><h2>出口线路</h2></header>
     <p class="settings-panel-help">每个站点可选反代线路或代理节点出口，默认本机直连；出口不通直接报错，不回落直连。</p>
-    <div id="egress-body"><div class="settings-loading">正在读取出口线路…</div></div>
+    <div id="egress-body">${loadingSkeletonHTML('正在读取出口线路…')}</div>
   </section>`;
 }
 
@@ -695,7 +767,7 @@ function egressRouteRows(routes) {
     <span class="egress-actions">
       <button type="button" class="access-unblock-btn" data-egress-route-test="${route.id}">测速</button>
       <button type="button" class="access-unblock-btn" data-egress-route-edit="${route.id}">编辑</button>
-      <button type="button" class="access-unblock-btn" data-egress-route-delete="${route.id}">删除</button>
+      <button type="button" class="access-unblock-btn danger" data-egress-route-delete="${route.id}">删除</button>
     </span>
     <span class="egress-test-result" data-egress-route-result="${route.id}"></span>
   </div>`).join('');
@@ -717,7 +789,7 @@ function egressNodeRows(nodes, kernel) {
     <span class="egress-actions egress-node-actions">
       <button type="button" class="access-unblock-btn" data-egress-node-test="${node.id}">测速</button>
       <button type="button" class="access-unblock-btn" data-egress-node-toggle="${node.id}" data-enabled="${node.enabled ? '1' : '0'}">${node.enabled ? '停用' : '启用'}</button>
-      <button type="button" class="access-unblock-btn" data-egress-node-delete="${node.id}">删除</button>
+      <button type="button" class="access-unblock-btn danger" data-egress-node-delete="${node.id}">删除</button>
     </span>
     <span class="egress-test-result" data-egress-node-result="${node.id}"></span>
   </div>`;
@@ -736,7 +808,7 @@ function egressAssignmentRows(data) {
   return data.assignments.map(site => `<div class="access-block-row egress-row">
     <span class="access-block-main"><span class="access-block-ip">${esc(site.site_name)}${site.enabled ? '' : '（站点已停用）'}</span>
     <span class="access-block-note">${esc(site.path_prefix || site.public_host || '')}</span></span>
-    <select class="form-select egress-assign-select" data-egress-assign="${site.site_id}" aria-label="${esc(site.site_name)} 的出口线路">${options(site)}</select>
+    <select class="form-select egress-assign-select" data-egress-assign="${site.site_id}" data-egress-current="${site.egress_type}:${site.egress_id}" data-egress-site-name="${esc(site.site_name)}" aria-label="${esc(site.site_name)} 的出口线路">${options(site)}</select>
   </div>`).join('');
 }
 
@@ -782,7 +854,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
     <label class="settings-field"><span>粘贴节点链接</span><div><textarea class="form-input" id="egress-node-import" rows="3" spellcheck="false" placeholder="socks5://… / ss://… / vmess://… 一行一个"></textarea></div></label>
     <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-node-import-btn">导入节点</button></div>
     <div class="access-add-grid egress-sub-form">
-      ${settingsText('egress-subscription-url', '机场订阅地址', (data.subscription && data.subscription.url) || '', 'https://example.com/sub?token=…', '')}
+      ${settingsSecretText('egress-subscription-url', '机场订阅地址', (data.subscription && data.subscription.url) || '', 'https://example.com/sub?token=xxxx', '订阅地址含访问凭据，默认遮罩显示。')}
     </div>
     <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-subscription-btn">拉取订阅并导入</button></div>
     <div class="access-add-grid egress-sub-form">
@@ -814,6 +886,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   </div>`;
   }
   body.innerHTML = status + tabs + content;
+  bindSecretToggles(page);
   bindEgress(page);
 }
 
@@ -910,7 +983,11 @@ function bindEgress(page) {
   });
   page.querySelectorAll('[data-egress-route-delete]').forEach(button => {
     button.onclick = async () => {
-      if (!window.confirm('删除这条反代线路？')) return;
+      const route = (egressOverviewCache.routes || []).find(item => item.id === Number(button.dataset.egressRouteDelete));
+      const routeImpact = route && route.site_count
+        ? `\n\n注意：还有 ${route.site_count} 个站点在使用这条线路，删除会被拒绝，请先把它们改成直连或其他出口。`
+        : '\n\n当前没有站点在使用这条线路。';
+      if (!window.confirm(`删除反代线路「${route ? route.name : ''}」？此操作不可撤销。${routeImpact}`)) return;
       try { await API.deleteEgressRoute(button.dataset.egressRouteDelete); await refresh('线路已删除'); }
       catch (error) { Toast.error(error.message); }
     };
@@ -1026,7 +1103,11 @@ function bindEgressNodeButtons(page, refresh) {
   });
   page.querySelectorAll('[data-egress-node-delete]').forEach(button => {
     button.onclick = async () => {
-      if (!window.confirm('删除这个代理节点？')) return;
+      const node = (egressOverviewCache.nodes || []).find(item => item.id === Number(button.dataset.egressNodeDelete));
+      const nodeImpact = node && node.site_count
+        ? `\n\n注意：还有 ${node.site_count} 个站点在使用这个节点，删除会被拒绝，请先把它们改成直连或其他出口。`
+        : '\n\n当前没有站点在使用这个节点。';
+      if (!window.confirm(`删除代理节点「${node ? node.name : ''}」？节点凭据将一并删除，此操作不可撤销。${nodeImpact}`)) return;
       try { await API.deleteEgressNode(button.dataset.egressNodeDelete); await refresh('节点已删除'); }
       catch (error) { Toast.error(error.message); }
     };
@@ -1036,6 +1117,14 @@ function bindEgressNodeButtons(page, refresh) {
 function bindEgressAssign(page) {
   page.querySelectorAll('[data-egress-assign]').forEach(select => {
     select.onchange = async () => {
+      const previous = select.dataset.egressCurrent || select.value;
+      if (select.value === previous) return;
+      const labelOf = value => [...select.options].find(option => option.value === value)?.textContent || value;
+      const siteName = select.dataset.egressSiteName || '该站点';
+      if (!window.confirm(`把「${siteName}」的出口从「${labelOf(previous)}」切换为「${labelOf(select.value)}」？\n\n切换立即生效，站点会自动重启，正在播放的连接会中断。`)) {
+        select.value = previous;
+        return;
+      }
       const [type, id] = select.value.split(':');
       select.disabled = true;
       try {

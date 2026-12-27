@@ -19,7 +19,7 @@ function renderDashboard() {
   if (!page.querySelector('#dash-stats')) {
     page.innerHTML = `
       <div class="dashboard-page-head">
-        <div class="dashboard-page-meta"><span class="live-indicator" id="sse-status">● 实时</span><span class="mono" id="s-panel-domain">—</span></div>
+        <div class="dashboard-page-meta"><span class="live-indicator" id="sse-status" title="实时数据连接状态与最近一次更新时间">● 实时</span><span class="mono" id="s-panel-domain">—</span></div>
       </div>
       <div class="stats-row" id="dash-stats">
         <div class="stat-card c-blue">
@@ -51,7 +51,7 @@ function renderDashboard() {
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
           </div>
           <div class="stat-number" id="s-uptime">—</div>
-          <div class="stat-title">运行时长</div>
+          <div class="stat-title" title="Meridian 服务进程启动至今的时长，服务重启后重新计时">Meridian 运行时长</div>
         </div>
         <div class="stat-card c-purple">
           <div class="stat-icon-wrap purple">
@@ -92,7 +92,7 @@ function renderDashboard() {
       <div class="glass-card dashboard-site-status">
         <div class="glass-card-header">
           <div class="glass-card-title"><span class="live-dot"></span>站点实时状态</div>
-          <div class="glass-card-title" style="font-size:12px;color:var(--white-38)" id="s-requests">0 请求</div>
+          <div class="glass-card-title" style="font-size:12px;color:var(--white-38)" id="s-requests" title="全部站点自 Meridian 进程启动以来累计处理的请求数，服务重启后重新计数；与趋势图按时间范围统计的请求数口径不同">0 请求 · 累计</div>
         </div>
         <div style="overflow-x:auto">
           <table>
@@ -131,16 +131,19 @@ async function loadDashboardInsights() {
   }
 }
 
-function dashboardRequestScale(maxValue) {
+function dashboardRequestScale(maxValue, metric) {
   // Keep six horizontal bands on every chart. Only the step changes with the
-	// data range, so cards remain visually comparable while labels stay useful.
-	const ticks = 6;
-	if (!(maxValue > 0)) return { max: ticks, step: 1, ticks };
+  // data range, so cards remain visually comparable while labels stay useful.
+  // A minimum step keeps near-zero speed/traffic charts from showing
+  // meaningless byte-level ticks (e.g. 0/17/34 B) that exaggerate noise.
+  const ticks = 6;
+  const minStep = metric === 'speed' || metric === 'traffic' ? 1024 : 1;
+  if (!(maxValue > 0)) return { max: minStep * ticks, step: minStep, ticks };
   const roughStep = maxValue / ticks;
   const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)));
   const fraction = roughStep / magnitude;
   const niceFraction = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10;
-  const step = niceFraction * magnitude;
+  const step = Math.max(minStep, niceFraction * magnitude);
   return { max: step * ticks, step, ticks };
 }
 
@@ -426,7 +429,7 @@ function drawDashboardTrendChart(metric) {
   const series = metric === 'speed'
     ? [{ values: points.map(point => dashboardSafeNonNegative(point.download_bps)), color: '#3b9cff' }, { values: points.map(point => dashboardSafeNonNegative(point.upload_bps)), color: '#a78bfa' }]
     : [{ values: points.map(point => dashboardTrendMetricValue(point, metric)), color: metric === 'requests' ? '#3b82f6' : '#10b981' }];
-  const scale = dashboardRequestScale(Math.max(0, ...series.flatMap(item => item.values)));
+  const scale = dashboardRequestScale(Math.max(0, ...series.flatMap(item => item.values)), metric);
   const chartFont = typeof getComputedStyle === 'function' ? getComputedStyle(canvas).fontFamily : 'system-ui';
   ctx.font = `400 12px ${chartFont}`;
   const yLabelWidth = Math.max(...Array.from({ length: scale.ticks + 1 }, (_, index) => ctx.measureText(dashboardTrendValueLabel(scale.max - scale.step * index, metric)).width));
@@ -465,6 +468,28 @@ function drawDashboardTrendChart(metric) {
     }
     ctx.strokeStyle = item.color; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
   });
+  // Peak marker: dot + value label at the highest point in range.
+  let peak = null;
+  canvasSeries.forEach(item => {
+    item.values.forEach((value, index) => {
+      if (value > 0 && (!peak || value > peak.value)) {
+        peak = { value, point: item.points[index], color: item.color };
+      }
+    });
+  });
+  if (peak) {
+    ctx.beginPath(); ctx.arc(peak.point.x, peak.point.y, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = peak.color; ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+    const peakLabel = `峰值 ${dashboardTrendValueLabel(peak.value, metric)}${metric === 'requests' ? ' 次' : ''}`;
+    ctx.font = `500 11px ${chartFont}`;
+    const peakWidth = typeof ctx.measureText === 'function' ? ctx.measureText(peakLabel).width : peakLabel.length * 7;
+    const peakX = Math.max(left + peakWidth / 2, Math.min(width - right - peakWidth / 2, peak.point.x));
+    const peakY = Math.max(10, peak.point.y - 10);
+    ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.fillText(peakLabel, peakX, peakY);
+    ctx.font = `400 12px ${chartFont}`;
+  }
   const pointsOnCanvas = canvasSeries[0].points;
   if (chart.hoverIndex >= 0 && pointsOnCanvas[chart.hoverIndex]) {
     const point = pointsOnCanvas[chart.hoverIndex];
@@ -802,7 +827,7 @@ async function startFetchSSE() {
     if (!resp.ok) throw new Error('SSE failed');
     if (dashAbortController !== controller) return;
 
-    if (statusEl) statusEl.style.color = 'var(--green)';
+    if (statusEl) { statusEl.style.color = 'var(--green)'; statusEl.textContent = '● 实时'; }
 
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
@@ -827,7 +852,7 @@ async function startFetchSSE() {
     }
 
     if (!controller.signal.aborted && dashAbortController === controller && Router.current === 'dashboard') {
-      if (statusEl) statusEl.style.color = 'var(--red)';
+      if (statusEl) { statusEl.style.color = 'var(--red)'; statusEl.textContent = '● 已断开，重连中…'; }
       queueDashSSERetry();
     }
   } catch (e) {
@@ -839,6 +864,13 @@ async function startFetchSSE() {
 }
 
 function updateDashboardLive(stats) {
+  const liveEl = document.getElementById('sse-status');
+  if (liveEl) {
+    const now = new Date();
+    const pad = value => String(value).padStart(2, '0');
+    liveEl.style.color = 'var(--green)';
+    liveEl.textContent = `● 实时 · ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} 更新`;
+  }
 	const panelDomainEl = document.getElementById('s-panel-domain');
 	const currentPanelURL = dashboardCurrentPanelURL(stats.panel_access_url);
 	if (panelDomainEl && currentPanelURL) panelDomainEl.textContent = currentPanelURL;
@@ -868,7 +900,7 @@ function updateDashboardLive(stats) {
   if (uptimeEl) uptimeEl.textContent = formatUptime(stats.uptime_seconds || 0);
 
   const requestsEl = document.getElementById('s-requests');
-  if (requestsEl) requestsEl.textContent = formatNumber(stats.total_requests || 0) + ' 请求';
+  if (requestsEl) requestsEl.textContent = formatNumber(stats.total_requests || 0) + ' 请求 · 累计';
   updateDashboardSiteSpeeds(stats.live_sites || []);
   updateDashboardTrendRealtime();
 }

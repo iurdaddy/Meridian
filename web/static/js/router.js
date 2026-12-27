@@ -30,6 +30,11 @@ const Router = {
       return;
     }
     const previous = this.current;
+    if (previous === 'global-settings' && hash !== 'global-settings'
+      && typeof confirmLeaveSettings === 'function' && !confirmLeaveSettings()) {
+      location.hash = previous;
+      return;
+    }
 
     if (previous === 'dashboard' && hash !== 'dashboard' && typeof stopDashSSE === 'function') {
       stopDashSSE();

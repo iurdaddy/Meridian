@@ -8,7 +8,7 @@ function renderDiag() {
           <select class="form-select" id="diag-select" aria-label="选择诊断站点">
             <option value="">加载中...</option>
           </select>
-          <button class="btn-scan" id="btn-scan">开始诊断</button>
+          <button class="btn-scan" id="btn-scan" disabled>开始诊断</button>
         </div>
         <div class="diag-grid" id="diag-grid">
           <div class="diag-card diag-card-wide fade-up stagger-2">
@@ -33,7 +33,9 @@ async function loadDiagSites() {
       return;
     }
     sel.innerHTML = sites.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+    document.getElementById('btn-scan').disabled = false;
   } catch (e) {
+    document.getElementById('diag-select').innerHTML = '<option value="">站点加载失败</option>';
     Toast.error('加载站点失败');
   }
 }
@@ -46,8 +48,13 @@ async function runDiag() {
   }
 
   const btn = document.getElementById('btn-scan');
-  btn.textContent = '诊断中...';
+  if (btn.disabled) return;
+  const select = document.getElementById('diag-select');
+  btn.disabled = true;
+  select.disabled = true;
+  btn.textContent = '诊断中…';
   btn.classList.add('running');
+  document.getElementById('diag-grid').innerHTML = loadingSkeletonHTML('正在诊断，请稍候…');
 
   try {
     const result = await API.diagSite(siteId);
@@ -84,9 +91,12 @@ async function runDiag() {
 
     document.getElementById('diag-grid').innerHTML = cards.filter(Boolean).join('');
   } catch (e) {
+    document.getElementById('diag-grid').innerHTML = '<div class="diag-card diag-card-wide"><div class="diag-empty">诊断失败，请稍后重试</div></div>';
     Toast.error('诊断失败: ' + e.message);
   } finally {
     btn.classList.remove('running');
+    btn.disabled = false;
+    select.disabled = false;
     btn.textContent = '开始诊断';
   }
 }

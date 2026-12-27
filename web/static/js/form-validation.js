@@ -90,3 +90,31 @@ function bindFieldValidation(root) {
   root.addEventListener('change', validateInput);
   root.addEventListener('focusout', validateInput);
 }
+
+// Shared show/hide toggle for sensitive fields (tokens, subscription
+// URLs, passwords). Fields stay type=password until the user taps 显示.
+function bindSecretToggles(root = document) {
+  root.querySelectorAll('.secret-toggle[data-toggle-target]').forEach(btn => {
+    if (btn._secretToggleBound) return;
+    btn._secretToggleBound = true;
+    btn.addEventListener('click', () => {
+      const target = document.getElementById(btn.dataset.toggleTarget);
+      if (!target) return;
+      const reveal = target.type === 'password';
+      target.type = reveal ? 'text' : 'password';
+      btn.textContent = reveal ? '隐藏' : '显示';
+      btn.setAttribute('aria-pressed', reveal ? 'true' : 'false');
+      btn.setAttribute('aria-label', (reveal ? '隐藏' : '显示') + (btn.dataset.toggleLabel || '敏感内容'));
+    });
+  });
+}
+
+function secretToggleButton(targetId, label) {
+  return `<button type="button" class="secret-toggle" data-toggle-target="${targetId}" data-toggle-label="${label}" aria-label="显示${label}" aria-pressed="false">显示</button>`;
+}
+
+// Unified loading placeholder: shimmering skeleton lines plus a label,
+// used instead of bare "正在加载…" text across pages.
+function loadingSkeletonHTML(label) {
+  return `<div class="loading-skeleton" role="status" aria-label="${label}"><span class="skeleton-line skeleton-line-wide"></span><span class="skeleton-line"></span><span class="skeleton-line skeleton-line-narrow"></span><span class="loading-skeleton-label">${label}</span></div>`;
+}

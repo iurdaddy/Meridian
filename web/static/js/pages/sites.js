@@ -58,6 +58,12 @@ function renderSites() {
       </div>
       <div class="site-account-reminders" id="site-account-reminders" hidden></div>
       <div class="sites-grid" id="sites-grid"></div>
+      <div class="empty-state sites-search-empty" id="sites-search-empty" hidden>
+        <span class="empty-state-icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16" y1="16" x2="21" y2="21"/><line x1="8.5" y1="11" x2="13.5" y2="11"/></svg></span>
+        <h2>无匹配站点</h2>
+        <p>没有站点名称或回源地址包含当前搜索词，换个关键词试试。</p>
+        <button type="button" class="btn-ghost" id="sites-search-clear">清除筛选</button>
+      </div>
     `;
 
     bindSiteToolMenus(page);
@@ -65,6 +71,12 @@ function renderSites() {
     document.getElementById('btn-test-all-sites').onclick = testAllSitesLatency;
     document.getElementById('btn-account-reminder-history').onclick = showAccountReminderRecords;
     document.getElementById('sites-search').addEventListener('input', event => filterSiteCards(event.target.value));
+    document.getElementById('sites-search-clear').onclick = () => {
+      const input = document.getElementById('sites-search');
+      input.value = '';
+      filterSiteCards('');
+      input.focus();
+    };
     document.getElementById('account-lifecycle-filter').addEventListener('change', () => loadSiteAccountReminders());
     document.querySelectorAll('[data-site-import-format]').forEach(button => {
       button.onclick = () => {
@@ -129,6 +141,10 @@ function bindSiteToolMenus(page) {
 
 async function loadSites() {
   const generation = ++sitesLoadGeneration;
+  const initialGrid = document.getElementById('sites-grid');
+  if (initialGrid && !initialGrid.querySelector('.site-card')) {
+    initialGrid.innerHTML = loadingSkeletonHTML('正在加载站点…');
+  }
   try {
 	const [sites, capabilities] = await Promise.all([API.listSites(), API.ingressCapabilities()]);
 	if (generation !== sitesLoadGeneration || Router.current !== 'sites') return;
@@ -220,7 +236,7 @@ async function loadSites() {
 		if (button.dataset.siteAction === 'copy') copySiteAccessAddress(button);
 		if (button.dataset.siteAction === 'toggle') toggleSiteAction(id);
         if (button.dataset.siteAction === 'edit') showSiteModal(site);
-        if (button.dataset.siteAction === 'delete') deleteSiteAction(id, site.name);
+        if (button.dataset.siteAction === 'delete') deleteSiteAction(id, site.name, site);
       });
     });
     setupSiteSorting(grid);
@@ -390,13 +406,24 @@ function filterSiteCards(query) {
   const grid = document.getElementById('sites-grid');
   if (!grid) return;
   grid.classList.toggle('is-filtered', !!needle);
-  grid.querySelectorAll('.site-card').forEach(card => {
+  const cards = [...grid.querySelectorAll('.site-card')];
+  let matched = 0;
+  cards.forEach(card => {
     card.hidden = !!needle && !String(card.dataset.siteSearch || '').includes(needle);
+    if (!card.hidden) matched++;
   });
   grid.querySelectorAll('[data-site-drag-handle]').forEach(handle => {
     handle.disabled = !!needle;
     handle.title = needle ? '清除搜索后可调整顺序' : '拖拽调整顺序';
   });
+  const count = document.getElementById('sites-count');
+  if (count && cards.length) {
+    count.innerHTML = needle
+      ? `匹配 <strong>${matched}</strong> / 共 ${cards.length} 个站点`
+      : `共 <strong>${cards.length}</strong> 个站点`;
+  }
+  const empty = document.getElementById('sites-search-empty');
+  if (empty) empty.hidden = !(needle && cards.length && matched === 0);
 }
 
 function siteOrderFromGrid(grid) {
@@ -2479,7 +2506,7 @@ window.editSiteAction = async function(id) {
   }
 };
 
-window.deleteSiteAction = function(id, name) {
+window.deleteSiteAction = function(id, name, site) {
   document.getElementById('modal-title').textContent = '确认删除';
   const modalBody = document.getElementById('modal-body');
   modalBody.replaceChildren();
@@ -2490,9 +2517,16 @@ window.deleteSiteAction = function(id, name) {
   strong.textContent = String(name);
   message.append(strong, ' 吗？此操作不可撤销。');
   modalBody.appendChild(message);
+  const impact = document.createElement('p');
+  impact.className = 'form-help danger-impact';
+  const accountCount = Array.isArray(site?.accounts) ? site.accounts.length : 0;
+  impact.textContent = '删除后该站点的访问地址立即失效，站点配置'
+    + (accountCount ? `和 ${accountCount} 个账号记录` : '')
+    + '一并删除；历史请求日志保留。正在播放的连接会中断。';
+  modalBody.appendChild(impact);
   document.getElementById('modal-footer').innerHTML = `
     <button class="btn-modal secondary" id="delete-cancel">取消</button>
-    <button class="btn-modal primary" id="delete-confirm" style="background:var(--red)">删除</button>
+    <button class="btn-modal primary danger-filled" id="delete-confirm">确认删除</button>
   `;
   document.getElementById('delete-cancel').addEventListener('click', closeModal);
   document.getElementById('delete-confirm').addEventListener('click', () => confirmDelete(id));

@@ -26,7 +26,7 @@ function panelEndpointValidationHTML(validation) {
 async function renderTLSSettings() {
   const page = document.getElementById('page-settings-tls');
   if (!page) return;
-  page.innerHTML = `<div class="settings-layout fade-up">${globalSettingsNav('tls')}<main class="settings-content"><div class="settings-loading">正在读取 TLS 配置…</div></main></div>`;
+  page.innerHTML = `<div class="settings-layout fade-up">${globalSettingsNav('tls')}<main class="settings-content">${loadingSkeletonHTML('正在读取 TLS 配置…')}</main></div>`;
   bindGlobalSettingsNav(page);
   try {
     const status = await API.panelCertificate();
@@ -64,7 +64,7 @@ async function renderTLSSettings() {
         <div id="p-source-acme" class="tls-source-fields">
           <p class="settings-panel-help">通过 DNS 验证申请泛域名证书，签发后自动续期，无需开放 80 端口。请先保存节点泛域名。</p>
           <label class="settings-field"><span>ACME 邮箱</span><input class="form-input" id="p-acme-email" type="email" value="${esc(status.acme_email || '')}" autocomplete="email" placeholder="admin@example.com"></label>
-          <label class="settings-field"><span>Cloudflare DNS API Token</span><input class="form-input" id="p-acme-token" type="password" autocomplete="new-password" maxlength="512" placeholder="${status.dns_api_token_configured ? '已保存，留空继续使用' : '填写 DNS API Token'}"><small>需要对应域名的 Zone:Read 与 DNS:Edit 权限。</small></label>
+          <label class="settings-field"><span>Cloudflare DNS API Token</span><div class="secret-input-wrap"><input class="form-input" id="p-acme-token" type="password" autocomplete="new-password" maxlength="512" placeholder="${status.dns_api_token_configured ? '已保存，留空继续使用' : '填写 DNS API Token'}">${secretToggleButton('p-acme-token', 'Cloudflare DNS API Token')}</div><small>需要对应域名的 Zone:Read 与 DNS:Edit 权限。默认遮罩显示。</small></label>
           <label class="settings-check"><input id="p-acme-staging" type="checkbox"><span>测试签发（不替换当前证书）</span></label>
         </div>
         <div id="p-source-path" class="tls-source-fields" hidden>
@@ -85,6 +85,7 @@ async function renderTLSSettings() {
       </section>
     </main></div>`;
     bindGlobalSettingsNav(page);
+    bindSecretToggles(page);
     const get = id => page.querySelector(`#p-${id}`);
     const validationElement = get('endpoint-validation');
     const stillCurrent = () => Router.current === 'settings-tls' && page.querySelector('#p-endpoint-validation') === validationElement;

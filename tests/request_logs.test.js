@@ -484,7 +484,7 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.equal(sandbox.requestLogCityLabel('United States · Georgia · Marietta'), 'Marietta');
   assert.equal(sandbox.requestLogCityLabel('United States · California'), 'United States');
   assert.equal(sandbox.requestLogCityLabel(''), '未知');
-  assert.equal(sandbox.requestLogCityLabel('查询中'), '查询中');
+  assert.equal(sandbox.requestLogCityLabel('查询中'), '归属地查询中…');
   // IPv6: IP + ban button on one line, city on the following line.
   sandbox.requestLogApplyDisplaySettings({});
   sandbox.renderRequestLogRows([{ ...entry, client_ip: '2001:db8:1:516::26b:6e', client_region: 'United States · Michigan · East Lansing' }]);

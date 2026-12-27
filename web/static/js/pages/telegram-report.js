@@ -23,7 +23,7 @@ function renderTelegramReport() {
           </div>
           <label class="telegram-field">
             <span>Bot Token</span>
-            <input class="form-input" type="password" id="telegram-bot-token" autocomplete="new-password" placeholder="从 @BotFather 获取" maxlength="256">
+            <div class="secret-input-wrap"><input class="form-input" type="password" id="telegram-bot-token" autocomplete="new-password" placeholder="从 @BotFather 获取" maxlength="256">${secretToggleButton('telegram-bot-token', 'Bot Token')}</div>
             <small id="telegram-token-state">尚未配置</small>
           </label>
           <p class="form-help telegram-bot-connection" id="telegram-bot-connection" aria-live="polite"></p>
@@ -91,6 +91,7 @@ function renderTelegramReport() {
       </main>
     </div>`;
   bindGlobalSettingsNav(page);
+  bindSecretToggles(page);
   bindFieldValidation(page);
   document.getElementById('telegram-frequency').onchange = updateTelegramFrequencyFields;
   document.getElementById('telegram-use-current').onclick = () => {

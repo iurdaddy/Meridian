@@ -23,6 +23,33 @@ let requestLogLoadGeneration = 0;
 let requestLogLoading = false;
 let requestLogReloadQueued = false;
 let currentRenderedLogs = [];
+let requestLogPage = 1;
+function requestLogLoadingHTML() {
+  return typeof loadingSkeletonHTML === 'function'
+    ? loadingSkeletonHTML('正在加载日志…') : '正在加载…';
+}
+const REQUEST_LOG_PAGE_SIZE = 50;
+
+function requestLogPageSlice(logs) {
+  const total = Array.isArray(logs) ? logs.length : 0;
+  const totalPages = Math.max(1, Math.ceil(total / REQUEST_LOG_PAGE_SIZE));
+  requestLogPage = Math.min(Math.max(1, requestLogPage), totalPages);
+  const start = (requestLogPage - 1) * REQUEST_LOG_PAGE_SIZE;
+  const end = Math.min(total, start + REQUEST_LOG_PAGE_SIZE);
+  return { rows: (logs || []).slice(start, end), start, end, total, totalPages, page: requestLogPage };
+}
+
+function requestLogRenderPager(slice) {
+  const pager = document.getElementById('request-log-pager');
+  if (!pager) return;
+  pager.hidden = slice.total <= REQUEST_LOG_PAGE_SIZE;
+  const info = document.getElementById('request-log-page-info');
+  if (info) info.textContent = `第 ${slice.page} / ${slice.totalPages} 页 · 共 ${slice.total} 条`;
+  const prev = document.getElementById('request-log-page-prev');
+  const next = document.getElementById('request-log-page-next');
+  if (prev) prev.disabled = slice.page <= 1;
+  if (next) next.disabled = slice.page >= slice.totalPages;
+}
 let requestLogUserInteracting = false;
 let requestLogDisplaySettings = { node: true, category: true, status: true, client_ip: true, ua: true, upstream_ua: true, backend_address: true, timeline: true };
 
@@ -348,7 +375,7 @@ function renderRequestLogs() {
           <svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/><line x1="9" y1="10" x2="15" y2="16"/><line x1="15" y1="10" x2="9" y2="16"/></svg>
           清除缓存
         </button>
-        <button type="button" class="request-log-action danger" id="request-log-clear">
+        <button type="button" class="request-log-action danger danger-filled" id="request-log-clear">
           <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M8 6V4h8v2"/></svg>
           清空日志
         </button>
@@ -364,16 +391,21 @@ function renderRequestLogs() {
       <div class="request-log-table-scroll">
         <table class="request-log-table">
           <colgroup>
-            <col class="request-log-col-time" data-log-field="timeline"><col class="request-log-col-node" data-log-field="node"><col class="request-log-col-category" data-log-field="category"><col class="request-log-col-status" data-log-field="status">
+            <col class="request-log-col-time" data-log-field="timeline"><col class="request-log-col-node" data-log-field="node"><col class="request-log-col-category" data-log-field="category"><col class="request-log-col-path"><col class="request-log-col-status" data-log-field="status">
             <col class="request-log-col-ip" data-log-field="ip"><col class="request-log-col-ua" data-log-field="ua"><col class="request-log-col-upstream-ua" data-log-field="upstream-ua"><col class="request-log-col-backend" data-log-field="backend-address">
           </colgroup>
           <thead><tr>
-            <th data-log-field="timeline">时间线</th><th data-log-field="node">节点</th><th data-log-field="category">资源类别</th><th data-log-field="status">状态</th><th data-log-field="ip">客户端 IP</th><th data-log-field="ua">客户端 UA</th><th data-log-field="upstream-ua">上游 UA</th><th data-log-field="backend-address">后端地址</th>
+            <th data-log-field="timeline">时间线</th><th data-log-field="node">节点</th><th data-log-field="category">资源类别</th><th>路径</th><th data-log-field="status">状态</th><th data-log-field="ip">客户端 IP</th><th data-log-field="ua">客户端 UA</th><th data-log-field="upstream-ua">上游 UA</th><th data-log-field="backend-address">后端地址</th>
           </tr></thead>
           <tbody id="request-log-body">
-            <tr><td colspan="8" class="request-log-empty">正在加载…</td></tr>
+            <tr><td colspan="9" class="request-log-empty">${requestLogLoadingHTML()}</td></tr>
           </tbody>
         </table>
+      </div>
+      <div class="request-log-pager" id="request-log-pager" hidden>
+        <button type="button" class="request-log-action" id="request-log-page-prev">上一页</button>
+        <span class="request-log-page-info" id="request-log-page-info"></span>
+        <button type="button" class="request-log-action" id="request-log-page-next">下一页</button>
       </div>
     </section>
   `;
@@ -392,6 +424,7 @@ function renderRequestLogs() {
     }
     requestLogPendingSiteId = 'all';
     siteSelect.onchange = () => {
+      requestLogPage = 1;
       requestLogLoadGeneration++;
       loadRequestLogs();
     };
@@ -405,11 +438,13 @@ function renderRequestLogs() {
   }
   const categorySelect = document.getElementById('request-log-category');
   if (categorySelect) categorySelect.onchange = event => {
+    requestLogPage = 1;
     requestLogCategoryFilter = event.target.value;
     loadRequestLogs();
   };
   const statusSelect = document.getElementById('request-log-status');
   if (statusSelect) statusSelect.onchange = event => {
+    requestLogPage = 1;
     requestLogStatusFilter = event.target.value;
     loadRequestLogs();
   };
@@ -418,6 +453,7 @@ function renderRequestLogs() {
   if (crawlerSelect) {
     crawlerSelect.value = requestLogSavedCrawlerMode();
     crawlerSelect.onchange = () => {
+      requestLogPage = 1;
       // Review-only mode is temporary. Do not reopen the page showing just bots.
       if (crawlerSelect.value !== 'only_browser') {
         try { localStorage.setItem(requestLogCrawlerKey, crawlerSelect.value); } catch { /* optional */ }
@@ -430,13 +466,15 @@ function renderRequestLogs() {
   if (uaSelect) {
     uaSelect.value = 'all';
     uaSelect.onchange = () => {
+      requestLogPage = 1;
       requestLogLoadGeneration++;
       loadRequestLogs();
     };
   }
-  document.getElementById('request-log-from').onchange = loadRequestLogs;
-  document.getElementById('request-log-to').onchange = loadRequestLogs;
+  document.getElementById('request-log-from').onchange = () => { requestLogPage = 1; loadRequestLogs(); };
+  document.getElementById('request-log-to').onchange = () => { requestLogPage = 1; loadRequestLogs(); };
   const scheduleSearch = () => {
+    requestLogPage = 1;
     requestLogLoadGeneration++;
     if (requestLogSearchTimer) clearTimeout(requestLogSearchTimer);
     requestLogSearchTimer = setTimeout(loadRequestLogs, 300);
@@ -444,6 +482,13 @@ function renderRequestLogs() {
   document.getElementById('request-log-search').oninput = scheduleSearch;
   if (excludeInput) excludeInput.oninput = scheduleSearch;
   document.getElementById('request-log-refresh').onclick = loadRequestLogs;
+  const turnPage = delta => {
+    requestLogPage += delta;
+    renderRequestLogRows(currentRenderedLogs);
+    document.querySelector('.request-log-table-scroll')?.scrollTo({ top: 0 });
+  };
+  document.getElementById('request-log-page-prev')?.addEventListener('click', () => turnPage(-1));
+  document.getElementById('request-log-page-next')?.addEventListener('click', () => turnPage(1));
   document.getElementById('request-log-clear').onclick = clearRequestLogs;
   document.getElementById('request-cache-clear').onclick = clearAssetCache;
   if (API.getSystemSettings) API.getSystemSettings().then(settings => {
@@ -502,14 +547,14 @@ function renderRequestLogs() {
       detailTr.className = 'log-detail-row';
       const exactTime = entry.recorded_at_ms ? requestLogFormatDateTime(Number(entry.recorded_at_ms)) : '未写入时间线';
       detailTr.innerHTML = `
-        <td colspan="8">
+        <td colspan="9">
           <div class="log-detail-card">
             <div class="log-detail-header">
               <span class="log-detail-path-badge">${esc(entry.method || 'GET')} ${esc(entry.path || '/')}</span>
               <button type="button" class="log-detail-copy-btn">复制路径</button>
             </div>
             <div class="log-detail-grid">
-              <div class="log-detail-item"><span class="log-detail-label">客户端 IP & 地区</span><span class="log-detail-val">${esc(entry.client_ip || '—')} (${esc(entry.client_region || '未知')})</span></div>
+              <div class="log-detail-item"><span class="log-detail-label">客户端 IP & 地区</span><span class="log-detail-val">${esc(entry.client_ip || '—')} (${esc(requestLogRegionDetail(entry))})</span></div>
               <div class="log-detail-item"><span class="log-detail-label">后端回源目标</span><span class="log-detail-val">${esc(entry.backend_address || '—')}</span></div>
               <div class="log-detail-item"><span class="log-detail-label">精准时间</span><span class="log-detail-val">${esc(exactTime)}</span></div>
               <div class="log-detail-item"><span class="log-detail-label">客户端完整 UA</span><span class="log-detail-val">${esc(entry.user_agent || '—')}</span></div>
@@ -590,7 +635,7 @@ async function loadRequestLogs(options = {}) {
   }
   requestLogLoading = true;
   if (options.showLoading === true && !body.querySelector('tr[data-log-id]')) {
-    body.innerHTML = '<tr><td colspan="8" class="request-log-empty">正在加载…</td></tr>';
+    body.innerHTML = `<tr><td colspan="9" class="request-log-empty">${requestLogLoadingHTML()}</td></tr>`;
   }
   try {
     const response = await API.getRequestLogs({
@@ -617,13 +662,15 @@ async function loadRequestLogs(options = {}) {
       }
     }
     const dropped = Number(response.dropped_logs || 0);
+    const slice = requestLogPageSlice(response.logs || []);
+    const rangeText = slice.total ? `显示第 ${slice.start + 1}–${slice.end} 条 / 共 ${slice.total} 条` : '暂无日志';
     document.getElementById('request-log-summary').textContent = dropped > 0
-      ? `显示 ${response.logs.length} 条，繁忙时已丢弃 ${dropped} 条`
-      : `显示 ${response.logs.length} 条（最多 500 条）`;
+      ? `${rangeText}，繁忙时已丢弃 ${dropped} 条`
+      : `${rangeText}（最多读取 500 条）`;
   } catch (error) {
     if (generation !== requestLogLoadGeneration) return;
     if (!body.querySelector('tr[data-log-id]')) {
-      body.innerHTML = '<tr><td colspan="8" class="request-log-empty request-log-error">日志读取失败</td></tr>';
+      body.innerHTML = '<tr><td colspan="9" class="request-log-empty request-log-error">日志读取失败</td></tr>';
     }
     document.getElementById('request-log-summary').textContent = '筛选失败，请检查条件后重试';
     Toast.error(error.message);
@@ -798,10 +845,17 @@ function requestLogDomesticCityZH(city) {
   return requestLogCityNamesZH[stripped] || '';
 }
 
-function requestLogCityLabel(region) {
+function requestLogCityLabel(region, recordedAtMS) {
   const raw = String(region || '').trim();
   if (!raw) return '未知';
-  if (raw === '未知' || raw === '查询中' || raw === '内网/保留地址') return raw;
+  if (raw === '查询中') {
+    // Region lookup runs async server-side; a log still pending after
+    // two minutes means the lookup timed out, say so instead of
+    // showing 查询中 forever.
+    const age = recordedAtMS ? Date.now() - Number(recordedAtMS) : 0;
+    return age > 120000 ? '归属地未知（查询超时）' : '归属地查询中…';
+  }
+  if (raw === '未知' || raw === '内网/保留地址') return raw;
   const parts = raw.split('·').map(part => part.trim()).filter(Boolean);
   if (!parts.length) return '未知';
   if (parts.length === 1) {
@@ -826,6 +880,13 @@ function requestLogCityLabel(region) {
   return second;
 }
 
+function requestLogRegionDetail(entry) {
+  const raw = String(entry?.client_region || '').trim();
+  if (!raw || raw === '未知') return '未知';
+  if (raw === '查询中') return requestLogCityLabel(raw, entry.recorded_at_ms);
+  return raw;
+}
+
 function requestLogCardHTML(entry) {
   const show = requestLogDisplaySettings;
   const status = Number(entry.status_code || 0);
@@ -843,11 +904,12 @@ function requestLogCardHTML(entry) {
   if (show.category) left.push(`<span class="request-log-category">${esc(requestLogCategoryLabel(entry.resource_category))}</span>`);
 
   const lines = [];
+  lines.push(`<div class="request-log-card-line request-log-card-path"><span class="request-log-card-label">路径</span><span class="request-log-path mono" title="${esc(requestTitle)}">${esc(requestTitle)}</span></div>`);
   // IP gets its own line pinned to the middle column's left edge, so
   // it sits at the exact same position in every card.
   if (show.client_ip) {
     const clientIP = String(entry.client_ip || '—');
-    const city = esc(requestLogCityLabel(entry.client_region));
+    const city = esc(requestLogCityLabel(entry.client_region, recordedAtMS));
     const ban = requestLogBanButtonHTML(entry.client_ip);
     const isIPv6 = clientIP.includes(':');
     // IP pinned to the middle column's left edge (same position in
@@ -875,7 +937,7 @@ function requestLogCardHTML(entry) {
   const leftHTML = left.length ? `<div class="request-log-card-left">${left.join('')}</div>` : '';
   return `
       <tr data-log-id="${esc(entry.id || '')}" title="${esc(requestTitle)}">
-        <td colspan="8" class="request-log-card-cell"><div class="request-log-card">${leftHTML}<div class="request-log-card-mid">${lines.join('')}</div></div></td>
+        <td colspan="9" class="request-log-card-cell"><div class="request-log-card">${leftHTML}<div class="request-log-card-mid">${lines.join('')}</div></div></td>
       </tr>
     `;
 }
@@ -884,8 +946,11 @@ function renderRequestLogRows(logs) {
   const body = document.getElementById('request-log-body');
   if (!body) return;
   currentRenderedLogs = Array.isArray(logs) ? logs : [];
+  const slice = requestLogPageSlice(currentRenderedLogs);
+  requestLogRenderPager(slice);
+  logs = slice.rows;
   if (!logs.length) {
-    body.innerHTML = '<tr><td colspan="8" class="request-log-empty">当前条件下暂无日志</td></tr>';
+    body.innerHTML = '<tr><td colspan="9" class="request-log-empty">当前条件下暂无日志</td></tr>';
     return;
   }
   if (requestLogIsMobileCards()) {
@@ -909,8 +974,9 @@ function renderRequestLogRows(logs) {
         <td data-log-field="timeline"><time class="request-log-time"${recordedAtMS ? ` datetime="${new Date(recordedAtMS).toISOString()}"` : ''} title="${esc(exactTime)}">${esc(requestLogRelativeTime(recordedAtMS))}</time></td>
         <td data-log-field="node"><span class="request-log-node">${esc(entry.site_name || '—')}</span></td>
         <td data-log-field="category"><span class="request-log-category">${esc(requestLogCategoryLabel(entry.resource_category))}</span></td>
+        <td><span class="request-log-path mono" title="${esc(requestTitle)}">${esc(requestTitle)}</span></td>
         <td data-log-field="status"><span class="request-log-status ${requestLogStatusClass(status)}">${status || '—'}</span></td>
-        <td data-log-field="ip"><span class="request-log-ip mono">${esc(entry.client_ip || '—')}</span><small class="request-log-region">${esc(requestLogCityLabel(entry.client_region))}</small>${requestLogBanButtonHTML(entry.client_ip)}</td>
+        <td data-log-field="ip"><span class="request-log-ip mono">${esc(entry.client_ip || '—')}</span><small class="request-log-region">${esc(requestLogCityLabel(entry.client_region, recordedAtMS))}</small>${requestLogBanButtonHTML(entry.client_ip)}</td>
         <td data-log-field="ua"><span class="request-log-ua">${esc(entry.user_agent || '—')}</span></td>
         <td data-log-field="upstream-ua"><span class="request-log-ua">${esc(entry.upstream_user_agent || '—')}</span></td>
         <td data-log-field="backend-address"><span class="request-log-backend mono">${esc(entry.backend_address || '—')}</span></td>
