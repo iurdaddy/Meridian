@@ -97,7 +97,7 @@ function renderDashboard() {
         <div style="overflow-x:auto">
           <table>
             <thead><tr>
-              <th>站点</th><th>状态</th><th>回源地址</th><th>UA 模式</th><th>入口</th><th>实时网速</th><th>已用流量</th><th>缓存大小</th>
+              <th>站点</th><th>状态</th><th>回源地址</th><th>UA 模式</th><th>入口</th><th>实时网速</th><th>已用流量</th><th>缓存大小</th><th class="dashboard-site-chevron-head" aria-hidden="true"></th>
             </tr></thead>
             <tbody id="dash-table"></tbody>
           </table>
@@ -1039,7 +1039,7 @@ async function loadDashboardTable() {
 
     if (!sites || sites.length === 0) {
       dashboardSites = [];
-      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--white-38);padding:40px">暂无站点，前往站点管理添加</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--white-38);padding:40px">暂无站点，前往站点管理添加</td></tr>';
       return;
     }
 
@@ -1073,7 +1073,7 @@ function renderDashboardTableRows() {
   }
   tbody.innerHTML = dashboardSites.map(s => `
       <tr>
-        <td style="font-weight:600"><span class="dashboard-site-name">${esc(s.name)}</span><button type="button" class="dashboard-site-logs-btn" data-site-logs="${Number(s.id)}" title="查看该站点日志">日志</button></td>
+        <td style="font-weight:600"><button type="button" class="dashboard-site-name-link" data-site-logs="${Number(s.id)}" title="查看该站点日志">${esc(s.name)}</button></td>
         <td><span class="status-badge"><span class="status-led ${s.running ? 'on' : 'off'}"></span>${s.running ? '运行中' : '已停止'}</span></td>
         <td class="mono">${esc(s.target_url)}</td>
         <td><span class="pill ${uaClassMap[s.ua_mode] || 'pill-blue'}">${esc(uaNameMap[s.ua_mode] || s.ua_mode)}</span></td>
@@ -1081,6 +1081,7 @@ function renderDashboardTableRows() {
 		<td>${dashboardSpeedMarkup(s._liveSpeed)}</td>
         <td>${formatBytes(s.monthly_traffic != null ? s.monthly_traffic : s.traffic_used)}</td>
         <td>${formatBytes(s.cache_size_bytes)}</td>
+        <td class="dashboard-site-chevron" aria-hidden="true">›</td>
       </tr>
     `).join('');
 }

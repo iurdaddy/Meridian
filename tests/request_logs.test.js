@@ -556,5 +556,9 @@ test('dashboard site rows link to site-filtered request logs', () => {
   assert.match(logs, /function requestLogSetPendingSite\(siteId\)/);
   assert.match(logs, /requestLogPendingSiteId = 'all';/);
   const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
-  assert.match(css, /\.dashboard-site-logs-btn \{/);
+  assert.match(dash, /dashboard-site-name-link/);
+  assert.doesNotMatch(dash, /dashboard-site-logs-btn/);
+  assert.match(dash, /dashboard-site-chevron/);
+  assert.match(css, /\.dashboard-site-name-link \{[^}]*color: #5eb1ef;/s);
+  assert.match(css, /\.dashboard-site-chevron \{[^}]*position: sticky;[^}]*right: 0;/s);
 });

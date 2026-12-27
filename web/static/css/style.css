@@ -1671,23 +1671,31 @@ tbody tr:hover {
 .dashboard-site-status td {
   font-size: 12px;
 }
-.dashboard-site-name {
-  display: block;
-}
-.dashboard-site-logs-btn {
-  margin-top: 5px;
-  padding: 2px 10px;
-  border: 1px solid rgba(94, 177, 239, .45);
-  border-radius: 999px;
-  background: rgba(94, 177, 239, .12);
+.dashboard-site-name-link {
+  padding: 0;
+  border: 0;
+  background: none;
   color: #5eb1ef;
-  font-size: 11.5px;
-  line-height: 1.5;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
   cursor: pointer;
-  white-space: nowrap;
 }
-.dashboard-site-logs-btn:active {
-  background: rgba(94, 177, 239, .28);
+.dashboard-site-name-link:active {
+  opacity: .65;
+}
+.dashboard-site-chevron-head,
+.dashboard-site-chevron {
+  position: sticky;
+  right: 0;
+  width: 28px;
+  min-width: 28px;
+  text-align: center;
+  background: var(--panel, #12161f);
+}
+.dashboard-site-chevron {
+  color: var(--white-38);
+  font-size: 18px;
 }
 .dashboard-speed {
   white-space: nowrap;
