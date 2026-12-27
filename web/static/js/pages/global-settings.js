@@ -184,6 +184,7 @@ function bindGlobalSettingsNav(root = document) {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => scrollSettingsNavToActive(root));
   root.querySelectorAll('[data-settings-section]').forEach(button => {
     button.onclick = () => {
+      button.blur();
       globalSettingsSection = button.dataset.settingsSection;
       if (Router.current !== 'global-settings') Router.navigate('global-settings');
       else paintGlobalSettings(document.getElementById('page-global-settings'));

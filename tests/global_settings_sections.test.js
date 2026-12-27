@@ -67,3 +67,14 @@ test('egress settings page exposes routes, nodes and assignments', () => {
     assert.match(api, new RegExp(`${method}\\(`), `${method} API must exist`);
   }
 });
+
+test('nav tab hover highlight does not stick on touch devices', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/global-settings.js'), 'utf8');
+  // Hover background only where a real pointer can hover; iOS tap-sticky
+  // :hover otherwise leaves a grey tab next to the blue active one.
+  assert.match(css, /@media \(hover: hover\) and \(pointer: fine\) \{\s*\.settings-nav-item:hover:not\(\.active\)/);
+  assert.doesNotMatch(css, /^\.settings-nav-item:hover \{/m);
+  assert.doesNotMatch(css, /^\.site-modal-tab:hover \{/m);
+  assert.match(js, /button\.blur\(\);/);
+});

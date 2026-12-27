@@ -2138,9 +2138,6 @@ body.is-site-dragging {
   background: transparent;
   transform: translateX(-50%);
 }
-.site-modal-tab:hover {
-  color: #eef1f6;
-}
 .site-modal-tab.active {
   color: var(--blue);
   font-weight: 600;
@@ -2572,9 +2569,18 @@ body.is-site-dragging {
   text-align: left;
   white-space: nowrap;
 }
-.settings-nav-item:hover {
-  background: var(--surface);
-  color: var(--white);
+@media (hover: hover) and (pointer: fine) {
+  .settings-nav-item:hover:not(.active) {
+    background: var(--surface);
+    color: var(--white);
+  }
+  .site-modal-tab:hover:not(.active) {
+    color: #eef1f6;
+  }
+}
+.settings-nav-item:focus:not(:focus-visible),
+.settings-nav-item:active:not(.active) {
+  background: transparent;
 }
 .settings-nav-item.active {
   background: var(--blue-dim);

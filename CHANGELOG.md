@@ -1,5 +1,9 @@
 # 更新记录
 
+## v1.14.2-custom.65
+
+- 设置导航与站点编辑标签的悬停高亮只在真实指针设备上生效，修复触屏点击后相邻标签残留灰色高亮、误导当前页面的问题；点击后主动失焦。
+
 ## v1.14.2-custom.64
 
 - 节点导入新增 Surge / Loon / Quantumult X 格式支持：如 `vless=example.com:443, method=none, password=<uuid>, obfs=over-tls, obfs-host=cdn.example.com, tls-verification=false` 这类 key=value 节点行可直接粘贴导入，ss、vmess、trojan、hysteria2、socks5、http 同样支持。
