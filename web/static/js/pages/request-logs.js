@@ -1189,7 +1189,7 @@ function openRequestLogBanDialog(ip) {
     button.disabled = true;
     try {
       const duration = Number(overlay.querySelector('#request-log-ban-duration').value) || 0;
-      await API.blockIP({ ip, duration_seconds: duration, note: '请求日志一键拉黑' });
+      await API.blockIP({ ip, duration_seconds: duration, note: '请求日志一键拉黑', source: 'log' });
       requestLogAccessState.block = requestLogAccessState.block.filter(entry => entry.ip_or_cidr !== ip);
       requestLogAccessState.block.push({ ip_or_cidr: ip, expires_at_unix: duration ? Math.floor(Date.now() / 1000) + duration : 0, note: '请求日志一键拉黑', created_at: Math.floor(Date.now() / 1000) });
       requestLogRefreshBanButtons();

@@ -35,7 +35,7 @@ const (
 var startTime = time.Now()
 
 // appVersion is overridable at build time via -ldflags "-X main.appVersion=vX.Y.Z".
-var appVersion = "v1.14.2-custom.74"
+var appVersion = "v1.14.2-custom.75"
 
 func main() {
 	if handled, err := runCommandLine(os.Args[1:], os.Stdin, os.Stdout); handled {
@@ -269,6 +269,9 @@ func main() {
 	mux.HandleFunc("/api/system/restart", cors(app.authMiddleware(app.handleSystemRestart)))
 	mux.HandleFunc("/api/backup/export", cors(app.authMiddleware(app.handleBackupExport)))
 	mux.HandleFunc("/api/backup/restore", cors(app.authMiddleware(app.handleBackupRestore)))
+	mux.HandleFunc("/api/backup/history", cors(app.authMiddleware(app.handleBackupHistory)))
+	mux.HandleFunc("/api/log-stats", cors(app.authMiddleware(app.handleLogStats)))
+	mux.HandleFunc("/api/domain-binding/resolve", cors(app.authMiddleware(app.handleDomainResolve)))
 	mux.HandleFunc("/api/sites", cors(app.authMiddleware(app.handleSites)))
 	mux.HandleFunc("/api/sites/reorder", cors(app.authMiddleware(app.handleSiteReorder)))
 	mux.HandleFunc("/api/site-data/export", cors(app.authMiddleware(app.handleSiteDataExport)))

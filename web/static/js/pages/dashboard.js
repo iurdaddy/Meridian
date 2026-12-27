@@ -12,6 +12,8 @@ let dashboardSpeedSamples = new Map();
 let dashboardLiveSpeeds = new Map();
 let dashboardRealtimeTrendSamples = new Map();
 let dashboardRealtimeTrendSiteSamples = new Map();
+let dashboardTableSearch = '';
+let dashboardTableSort = { key: '', dir: 1 };
 
 function renderDashboard() {
   const page = document.getElementById('page-dashboard');
@@ -92,13 +94,15 @@ function renderDashboard() {
       <div class="glass-card dashboard-site-status">
         <div class="glass-card-header">
           <div class="glass-card-title"><span class="live-dot"></span>站点实时状态</div>
-          <div class="glass-card-title" style="font-size:12px;color:var(--white-38)" id="s-requests" title="全部站点自 Meridian 进程启动以来累计处理的请求数，服务重启后重新计数；与趋势图按时间范围统计的请求数口径不同">0 请求 · 累计</div>
+          <div class="dashboard-table-toolbar">
+            <input type="search" class="form-input dashboard-table-search" id="dashboard-table-search" placeholder="搜索站点 / 回源 / 入口" aria-label="搜索站点" spellcheck="false">
+            <span class="dashboard-table-count" id="dashboard-table-count"></span>
+            <div class="glass-card-title" style="font-size:12px;color:var(--white-38)" id="s-requests" title="全部站点自 Meridian 进程启动以来累计处理的请求数，服务重启后重新计数；与趋势图按时间范围统计的请求数口径不同">0 请求 · 累计</div>
+          </div>
         </div>
         <div style="overflow-x:auto">
           <table>
-            <thead><tr>
-              <th class="dashboard-col-name">站点</th><th class="dashboard-col-status">状态</th><th class="dashboard-col-target">回源地址</th><th class="dashboard-col-secondary">UA 模式</th><th class="dashboard-col-secondary">入口</th><th class="dashboard-col-secondary">实时网速</th><th class="dashboard-col-secondary">已用流量</th><th class="dashboard-col-secondary">缓存大小</th><th class="dashboard-site-chevron-head" aria-hidden="true"></th>
-            </tr></thead>
+            <thead><tr id="dashboard-table-head"></tr></thead>
             <tbody id="dash-table"></tbody>
           </table>
         </div>
@@ -106,6 +110,13 @@ function renderDashboard() {
     `;
   }
 
+  const tableSearch = document.getElementById('dashboard-table-search');
+  if (tableSearch && !tableSearch._bound) {
+    tableSearch._bound = true;
+    tableSearch.value = dashboardTableSearch;
+    tableSearch.addEventListener('input', () => { dashboardTableSearch = tableSearch.value; renderDashboardTableRows(); });
+  }
+  renderDashboardTableHead();
   startDashSSE();
   setupDashboardTrendControls();
   observeDashboardTrendResize();
@@ -445,7 +456,7 @@ function drawDashboardTrendChart(metric) {
     const y = top + plotH * i / scale.ticks;
     ctx.strokeStyle = 'rgba(100,116,139,.18)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(width - right, y); ctx.stroke();
-    ctx.textAlign = 'right'; ctx.fillStyle = '#64748b';
+    ctx.textAlign = 'right'; ctx.fillStyle = '#8d97a9';
     ctx.fillText(dashboardTrendValueLabel(value, metric), left - 7, y);
   }
   if (ctx.setLineDash) ctx.setLineDash([]);
@@ -486,7 +497,7 @@ function drawDashboardTrendChart(metric) {
     const peakWidth = typeof ctx.measureText === 'function' ? ctx.measureText(peakLabel).width : peakLabel.length * 7;
     const peakX = Math.max(left + peakWidth / 2, Math.min(width - right - peakWidth / 2, peak.point.x));
     const peakY = Math.max(10, peak.point.y - 10);
-    ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#aab4c4'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     ctx.fillText(peakLabel, peakX, peakY);
     ctx.font = `400 12px ${chartFont}`;
   }
@@ -495,7 +506,7 @@ function drawDashboardTrendChart(metric) {
     const point = pointsOnCanvas[chart.hoverIndex];
     ctx.beginPath(); ctx.arc(point.x, point.y, 4, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = canvasSeries[0].color; ctx.lineWidth = 2; ctx.stroke();
   }
-  ctx.fillStyle = '#64748b'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#8d97a9'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   dashboardTimeLabelIndexes(points.length, plotW, dashboardTrendState.range).forEach(index => {
     const label = dashboardTrendTimeLabel(points[index].timestamp_ms, dashboardTrendState.range);
     const labelWidth = typeof ctx.measureText === 'function' ? ctx.measureText(label).width : label.length * 7;
@@ -1088,6 +1099,93 @@ async function loadDashboardTable() {
   }
 }
 
+const DASHBOARD_TABLE_COLUMNS = [
+  ['name', '站点', 'dashboard-col-name'],
+  ['status', '状态', 'dashboard-col-status'],
+  ['target', '回源地址', 'dashboard-col-target'],
+  ['ua', 'UA 模式', 'dashboard-col-secondary'],
+  ['ingress', '入口', 'dashboard-col-secondary'],
+  ['speed', '实时网速', 'dashboard-col-secondary'],
+  ['traffic', '已用流量 / 配额', 'dashboard-col-secondary'],
+  ['cache', '缓存大小', 'dashboard-col-secondary'],
+];
+
+function renderDashboardTableHead() {
+  const head = document.getElementById('dashboard-table-head');
+  if (!head) return;
+  head.innerHTML = DASHBOARD_TABLE_COLUMNS.map(([key, label, cls]) => {
+    const active = dashboardTableSort.key === key;
+    const arrow = active ? `<span class="dashboard-sort-arrow" aria-hidden="true">${dashboardTableSort.dir > 0 ? '▲' : '▼'}</span>` : '';
+    return `<th class="${cls}"${active ? ` aria-sort="${dashboardTableSort.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button type="button" class="dashboard-sort-btn" data-dashboard-sort="${key}" title="按${label}排序">${label}${arrow}</button></th>`;
+  }).join('') + '<th class="dashboard-site-chevron-head" aria-hidden="true"></th>';
+  head.querySelectorAll('[data-dashboard-sort]').forEach(button => {
+    button.onclick = () => {
+      const key = button.dataset.dashboardSort;
+      if (dashboardTableSort.key === key) dashboardTableSort.dir *= -1;
+      else dashboardTableSort = { key, dir: 1 };
+      renderDashboardTableHead();
+      renderDashboardTableRows();
+    };
+  });
+}
+
+function dashboardSiteTrafficUsed(site) {
+  return dashboardSafeNonNegative(site.monthly_traffic != null ? site.monthly_traffic : site.traffic_used);
+}
+
+function dashboardTableSortValue(site, key) {
+  switch (key) {
+    case 'name': return String(site.name || '');
+    case 'status': return site.running ? 0 : 1;
+    case 'target': return String(site.target_url || '');
+    case 'ua': return String(uaNameMap[site.ua_mode] || site.ua_mode || '');
+    case 'ingress': return String(site.path_prefix || site.public_host || site.listen_port || '');
+    case 'speed': return dashboardSafeNonNegative(site._liveSpeed && site._liveSpeed.down) + dashboardSafeNonNegative(site._liveSpeed && site._liveSpeed.up);
+    case 'traffic': return dashboardSiteTrafficUsed(site);
+    case 'cache': return dashboardSafeNonNegative(site.cache_size_bytes);
+    default: return 0;
+  }
+}
+
+function dashboardVisibleSites() {
+  const keyword = dashboardTableSearch.trim().toLowerCase();
+  let sites = dashboardSites.filter(site => !keyword
+    || [site.name, site.target_url, site.public_host, site.path_prefix]
+      .some(value => String(value || '').toLowerCase().includes(keyword)));
+  if (dashboardTableSort.key) {
+    const { key, dir } = dashboardTableSort;
+    sites = [...sites].sort((a, b) => {
+      const va = dashboardTableSortValue(a, key);
+      const vb = dashboardTableSortValue(b, key);
+      const cmp = typeof va === 'string' ? va.localeCompare(String(vb), 'zh-CN') : va - vb;
+      return cmp * dir || String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+    });
+  }
+  return sites;
+}
+
+function dashboardQuotaMarkup(site) {
+  const used = dashboardSiteTrafficUsed(site);
+  const quota = dashboardSafeNonNegative(site.traffic_quota);
+  if (!quota) return `${formatBytes(used)}<div class="dashboard-quota-meta">配额不限</div>`;
+  const pct = Math.min(100, used / quota * 100);
+  const pctClass = pct >= 100 ? 'danger' : pct > 85 ? 'danger' : pct > 50 ? 'warn' : 'normal';
+  const metaClass = pct >= 100 || pct > 85 ? ' is-danger' : pct > 50 ? ' is-warn' : '';
+  const meta = used >= quota
+    ? `额度已用尽 · ${pct.toFixed(1)}%`
+    : `剩余 ${formatBytes(quota - used)} · ${pct.toFixed(1)}%`;
+  return `<div class="dashboard-quota"><span>${formatBytes(used)} / ${formatBytes(quota)}</span><span class="progress-track"><span class="progress-fill ${pctClass}" style="width:${pct}%"></span></span><span class="dashboard-quota-meta${metaClass}">${meta}</span></div>`;
+}
+
+function dashboardExpiryMarkup(site) {
+  const expiry = String(site.nearest_account_expiry || '').slice(0, 10);
+  if (!expiry) return '';
+  const days = Math.ceil((Date.parse(expiry + 'T00:00:00') - Date.now()) / 86400000);
+  const cls = days < 0 ? ' is-danger' : days <= 30 ? ' is-warn' : '';
+  const label = days < 0 ? `账号已到期 ${expiry}` : `最近账号到期 ${expiry}（${days} 天）`;
+  return `<div class="dashboard-expiry${cls}" title="该站点账号中最近的到期日">${esc(label)}</div>`;
+}
+
 function renderDashboardTableRows() {
   const tbody = document.getElementById('dash-table');
   if (!tbody || !dashboardSites.length) return;
@@ -1103,15 +1201,24 @@ function renderDashboardTableRows() {
       Router.navigate('request-logs');
     });
   }
-  tbody.innerHTML = dashboardSites.map(s => `
+  const visible = dashboardVisibleSites();
+  const count = document.getElementById('dashboard-table-count');
+  if (count) count.textContent = dashboardTableSearch.trim()
+    ? `匹配 ${visible.length} / 共 ${dashboardSites.length} 个站点`
+    : `共 ${dashboardSites.length} 个站点`;
+  if (!visible.length) {
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--white-38);padding:32px">没有匹配「${esc(dashboardTableSearch.trim())}」的站点，换个关键词试试。</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = visible.map(s => `
       <tr>
-        <td class="dashboard-col-name"><button type="button" class="dashboard-site-name-link" data-site-logs="${Number(s.id)}" title="查看该站点日志">${esc(s.name)}</button></td>
+        <td class="dashboard-col-name"><button type="button" class="dashboard-site-name-link" data-site-logs="${Number(s.id)}" title="查看该站点日志">${esc(s.name)}</button>${dashboardExpiryMarkup(s)}</td>
         <td class="dashboard-col-status"><span class="status-badge"><span class="status-led ${s.running ? 'on' : 'off'}"></span>${s.running ? '运行中' : '已停止'}</span></td>
         <td class="mono dashboard-col-target" title="${esc(s.target_url)}">${esc(s.target_url)}</td>
         <td class="dashboard-col-secondary"><span class="pill ${uaClassMap[s.ua_mode] || 'pill-blue'}">${esc(uaNameMap[s.ua_mode] || s.ua_mode)}</span></td>
         <td class="mono dashboard-col-secondary">${dashboardIngressLabel(s)}</td>
 		<td class="dashboard-col-secondary">${dashboardSpeedMarkup(s._liveSpeed)}</td>
-        <td class="dashboard-col-secondary">${formatBytes(s.monthly_traffic != null ? s.monthly_traffic : s.traffic_used)}</td>
+        <td class="dashboard-col-secondary">${dashboardQuotaMarkup(s)}</td>
         <td class="dashboard-col-secondary">${formatBytes(s.cache_size_bytes)}</td>
         <td class="dashboard-site-chevron" aria-hidden="true">›</td>
       </tr>

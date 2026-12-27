@@ -62,16 +62,18 @@ func (a *App) handleSites(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Add running status
+		nearestExpiry := a.db.nearestAccountExpiryBySite()
 		type SiteWithStatus struct {
 			Site
-			Running        bool  `json:"running"`
-			CacheSizeBytes int64 `json:"cache_size_bytes"`
-			MonthlyTraffic int64 `json:"monthly_traffic"`
+			Running              bool   `json:"running"`
+			CacheSizeBytes       int64  `json:"cache_size_bytes"`
+			MonthlyTraffic       int64  `json:"monthly_traffic"`
+			NearestAccountExpiry string `json:"nearest_account_expiry,omitempty"`
 		}
 		result := make([]SiteWithStatus, len(sites))
 		for i, s := range sites {
 			st := live[s.ID]
-			result[i] = SiteWithStatus{Site: s, Running: st.Running, CacheSizeBytes: cacheSizes[s.ID], MonthlyTraffic: st.MonthlyTraffic}
+			result[i] = SiteWithStatus{Site: s, Running: st.Running, CacheSizeBytes: cacheSizes[s.ID], MonthlyTraffic: st.MonthlyTraffic, NearestAccountExpiry: nearestExpiry[s.ID]}
 			result[i].TrafficUsed = st.TrafficUsed
 		}
 		a.jsonOK(w, result)

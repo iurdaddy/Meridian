@@ -84,6 +84,7 @@ function renderTelegramReport() {
             </label>
           </div>
         </section>
+        <div class="telegram-error-area" id="telegram-error-area" role="alert" hidden></div>
         <div class="telegram-report-actions telegram-bot-actions">
           <button class="telegram-btn secondary" type="button" id="telegram-test" disabled title="正在读取设置…" data-disabled-reason="正在读取设置…">立即发送日报</button>
           <button class="telegram-btn primary" type="button" id="telegram-save" disabled title="正在读取设置…" data-disabled-reason="正在读取设置…">保存设置</button>
@@ -141,6 +142,9 @@ function showTelegramBotStatus(settings) {
   element.textContent = ({ online: '已连接', error: '连接异常', connecting: '连接中', disabled: '未启用管理' })[bot.status] || '未启用管理';
   element.dataset.state = bot.status || 'disabled';
   document.getElementById('telegram-bot-connection').textContent = bot.enabled ? (bot.status_message || '') : '';
+  if (bot.status === 'error' && bot.status_message) {
+    showTelegramError('Bot 连接异常', `${bot.status_message}。${telegramErrorHint(bot.status_message)}`);
+  }
 }
 
 function scheduleTelegramBotStatus() {
@@ -217,8 +221,33 @@ function telegramReportPayload(action) {
   };
 }
 
+function showTelegramError(title, message) {
+  const area = document.getElementById('telegram-error-area');
+  if (!area) return;
+  if (!message) { area.hidden = true; area.innerHTML = ''; return; }
+  area.innerHTML = `<strong>${esc(title)}</strong><span>${esc(message)}</span>`;
+  area.hidden = false;
+  area.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function telegramErrorHint(message) {
+  const text = String(message || '');
+  if (/unauthorized|401|token/i.test(text)) return '多半是 Bot Token 不对或已被 @BotFather 重置，请重新复制完整 Token。';
+  if (/chat not found|chat_id|400/i.test(text)) return '多半是 Chat ID 不对，或 Bot 还没被拉进该群组/频道；先给 Bot 发一条消息再试。';
+  if (/forbidden|403|blocked/i.test(text)) return 'Bot 被对方屏蔽或没有发言权限，请解除屏蔽并确认 Bot 在群组里有发言权。';
+  if (/timeout|network|connection|dial|tls/i.test(text)) return '服务器连不上 Telegram，请检查服务器网络或代理后再试。';
+  return '请核对上方填写内容后重试；仍失败时把这条原因发给维护者。';
+}
+
 function validateTelegramForm(payload, testOnly) {
-  const reject = (id, message) => { const field = document.getElementById(id); setFieldError(field, message); field.focus(); return false; };
+  const reject = (id, message) => {
+    const field = document.getElementById(id);
+    setFieldError(field, message);
+    showTelegramError('校验未通过', message);
+    field.focus();
+    return false;
+  };
+  showTelegramError('', '');
   document.querySelectorAll('#page-telegram-report input').forEach(field => setFieldError(field, ''));
   if ((testOnly || payload.enabled || payload.bot?.enabled) && !payload.bot_token && !telegramTokenConfigured) return reject('telegram-bot-token', '请先填写 Bot Token');
   if ((testOnly || payload.enabled) && !payload.chat_id) return reject('telegram-chat-id', '请填写日报接收 Chat ID');
@@ -248,6 +277,7 @@ async function submitTelegramReport(testOnly) {
   button.textContent = testOnly ? '正在发送…' : '正在保存…';
   try {
     const result = await API.saveTelegramReportSettings(payload);
+    showTelegramError('', '');
     if (testOnly) Toast.success('日报已发送');
     else {
       Toast.success('Telegram 设置已保存');
@@ -256,6 +286,7 @@ async function submitTelegramReport(testOnly) {
     return result;
   } catch (error) {
     Toast.error((testOnly ? '发送失败：' : '保存失败：') + error.message);
+    showTelegramError(testOnly ? '日报发送失败' : '保存失败', `${error.message}。${telegramErrorHint(error.message)}`);
   } finally {
     telegramSubmitBusy = false;
     if (button.isConnected) {

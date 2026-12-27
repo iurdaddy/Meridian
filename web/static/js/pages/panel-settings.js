@@ -37,6 +37,13 @@ async function renderTLSSettings() {
       ? '这是反向代理的内部回源端口，不能只在面板修改。需要切换时请使用安装器或同步调整部署配置。'
       : '保存后需应用并重启。新端口还需在云防火墙或容器映射中放行。';
     page.innerHTML = `<div class="settings-layout fade-up">${globalSettingsNav('tls')}<main class="settings-content">
+      ${tlsExpiryBannerHTML(status)}
+      ${tlsSavedNoticeHTML(status)}
+      <ol class="tls-steps" aria-label="TLS 配置步骤">
+        <li class="${status.panel_domain ? 'is-done' : ''}"><span><strong>第 1 步：填面板域名与监听端口</strong>，点「检查配置」确认无阻止项。</span></li>
+        <li class="${status.configured ? 'is-done' : ''}"><span><strong>第 2 步：选择证书来源并应用证书</strong>（自动申请 / 服务器文件 / 上传），路径后缀复用现有证书时可跳过。</span></li>
+        <li class="${status.restart_required ? '' : 'is-done'}"><span><strong>第 3 步：保存后点「应用设置并重启」</strong>，新域名/端口/证书才真正生效；重启会短暂中断连接。</span></li>
+      </ol>
       <section class="settings-panel settings-panel-narrow" id="p-endpoint-settings">
         <header><h2>面板访问地址</h2></header>
         <div class="panel-endpoint-current"><span>当前访问地址</span><strong class="mono">${esc(activeURL)}</strong><small>${status.external_proxy ? '外部反向代理管理入口' : status.tls_enabled ? 'Meridian 原生 HTTPS 已启用' : 'Meridian HTTP'}</small></div>
@@ -169,7 +176,12 @@ async function renderTLSSettings() {
       if (button.disabled || !validateFields(get('endpoint-settings'))) return;
       checkSequence++; busy = true; syncActions();
       get('endpoint-validation').textContent = '正在检查并保存…';
-      try { await API.savePanelSettings(settingsPayload()); window.location.reload(); }
+      try {
+        await API.savePanelSettings(settingsPayload());
+        try { sessionStorage.setItem('meridian.tlsSavedNotice', '1'); } catch (_) {}
+        Toast.success('已保存，页面刷新后按提示应用');
+        window.location.reload();
+      }
       catch (error) { if (button.isConnected) { busy = false; showError(error); } }
     };
     get('cert-apply').onclick = async () => {
@@ -222,6 +234,35 @@ async function renderTLSSettings() {
     if (Router.current !== 'settings-tls') return;
     page.querySelector('.settings-content').innerHTML = `<div class="settings-loading request-log-error">读取 TLS 状态失败：${esc(error.message)}</div>`;
   }
+}
+
+function tlsExpiryBannerHTML(status) {
+  if (status.external_proxy) {
+    return '<div class="settings-alert tls-expiry-banner" role="alert">当前证书由外部代理管理，到期时间请在代理中查看；本页只管理 Meridian 原生监听证书。</div>';
+  }
+  const active = status.active_certificate || {};
+  const expiresAt = active.expires_at || status.expires_at;
+  if (!expiresAt) {
+    return '<div class="settings-alert settings-alert-danger tls-expiry-banner" role="alert">尚未配置证书：按下方步骤保存域名后申请或上传证书，再应用并重启。</div>';
+  }
+  const days = Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86400000);
+  const when = panelCertificateTime(expiresAt);
+  if (Number.isNaN(days)) return '';
+  if (days < 0) return `<div class="settings-alert settings-alert-danger tls-expiry-banner" role="alert">证书已过期（到期 ${esc(when)}），请立即更新证书并应用。</div>`;
+  if (days <= 30) return `<div class="settings-alert tls-expiry-banner" role="alert">证书将在 ${days} 天后到期（${esc(when)}），请确认自动续期已启用或提前更新。</div>`;
+  return `<div class="settings-alert tls-expiry-banner" role="status" style="border-color:var(--green);background:var(--green-dim);color:var(--green)">证书有效，到期 ${esc(when)}（剩余 ${days} 天）。</div>`;
+}
+
+function tlsSavedNoticeHTML(status) {
+  let saved = false;
+  try {
+    saved = sessionStorage.getItem('meridian.tlsSavedNotice') === '1';
+    if (saved) sessionStorage.removeItem('meridian.tlsSavedNotice');
+  } catch (_) {}
+  if (!saved) return '';
+  return status.restart_required
+    ? '<div class="settings-alert tls-expiry-banner" role="alert">设置已保存但尚未应用：确认新端口已放行后，点下方「应用设置并重启」才会生效。</div>'
+    : '<div class="settings-alert tls-expiry-banner" role="status" style="border-color:var(--green);background:var(--green-dim);color:var(--green)">设置已保存并生效，无需重启。</div>';
 }
 
 function panelCertificateTime(value) {

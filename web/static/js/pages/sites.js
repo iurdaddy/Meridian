@@ -14,6 +14,14 @@ function formatAccountExpiryDate(value) {
   const match = text.match(/^(\d{4}-\d{2}-\d{2})/);
   return match ? match[1] : text;
 }
+function siteCardExpiryRow(site) {
+  const expiry = String(site.nearest_account_expiry || '').slice(0, 10);
+  if (!expiry) return '';
+  const days = Math.ceil((Date.parse(expiry + 'T00:00:00') - Date.now()) / 86400000);
+  const cls = days < 0 ? 'site-expiry-danger' : days <= 30 ? 'site-expiry-warn' : '';
+  const label = days < 0 ? `已到期（${expiry}）` : `${expiry}（剩余 ${days} 天）`;
+  return `<div class="site-row site-expiry-row"><span class="site-row-label">最近账号到期</span><span class="${cls}" title="该站点账号中最近的到期日">${esc(label)}</span></div>`;
+}
 function renderSites() {
   const page = document.getElementById('page-sites');
   if (!page) return;
@@ -44,16 +52,17 @@ function renderSites() {
         </details>
         <input id="site-import-file" type="file" accept=".json,.csv,text/csv,application/json" hidden>
         <label class="sites-search"><span class="sr-only">搜索站点</span><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16" y1="16" x2="21" y2="21"/></svg><input id="sites-search" type="search" placeholder="搜索站点名称或回源地址"></label>
-        <select class="form-select account-lifecycle-filter" id="account-lifecycle-filter" aria-label="账号生命周期筛选">
-          <option value="">账号：全部</option>
+        <select class="form-select account-lifecycle-filter" id="account-lifecycle-filter" aria-label="按账号到期状态筛选下方提醒" title="筛选下方到期提醒条，不筛选站点卡片">
+          <option value="">到期提醒：全部账号</option>
           <option value="expiring">即将到期</option>
           <option value="expired">已到期</option>
           <option value="disabled">站点已停用</option>
           <option value="no-reminder">未设置提醒</option>
-          <option value="active">正常</option>
+          <option value="active">正常（未临近到期）</option>
         </select>
-        <button class="btn-ghost btn-test-all" id="btn-test-all-sites"><span aria-hidden="true">⌁</span> 全部测速</button>
-        <button class="btn-ghost" id="btn-account-reminder-history">提醒记录</button>
+        <button class="btn-ghost btn-test-all" id="btn-test-all-sites" title="逐个探测每个站点的回源延迟，结果显示在各卡片「回源延迟」处；不测播放速度" aria-label="全部测速：探测每个站点的回源延迟"><span aria-hidden="true">◉</span> 全部测速</button>
+        <button class="btn-ghost" id="btn-account-reminder-history" title="查看账号到期提醒的发送记录与失败原因">到期提醒记录</button>
+        <span class="sites-test-all-hint">全部测速 = 探测各站回源延迟，结果在卡片上</span>
         <div class="toolbar-info" id="sites-count"></div>
       </div>
       <div class="site-account-reminders" id="site-account-reminders" hidden></div>
@@ -200,21 +209,22 @@ async function loadSites() {
 			<span>${upstreamHeaderCount} 个（加密）</span>
 		  </div>` : ''}
           ${s.traffic_quota > 0 ? `
-          <div class="progress-wrap">
+          <div class="progress-wrap" title="本周期已用 ${formatBytes(quotaUsed)} / 配额 ${formatBytes(s.traffic_quota)}">
             <div class="progress-labels">
-              <span>${quotaUsed >= s.traffic_quota ? '额度已用尽' : '本周期已用'} ${formatBytes(quotaUsed)}</span>
-              <span>${formatBytes(s.traffic_quota)}</span>
+              <span>${quotaUsed >= s.traffic_quota ? '额度已用尽' : '本周期已用'} ${formatBytes(quotaUsed)} <span class="site-quota-pct">(${pct}%)</span></span>
+              <span>${quotaUsed >= s.traffic_quota ? formatBytes(s.traffic_quota) : `剩余 ${formatBytes(Math.max(0, s.traffic_quota - quotaUsed))} / ${formatBytes(s.traffic_quota)}`}</span>
             </div>
-            <div class="progress-track">
+            <div class="progress-track" role="progressbar" aria-label="配额使用 ${pct}%" aria-valuenow="${Math.min(pct, 100)}" aria-valuemin="0" aria-valuemax="100">
               <div class="progress-fill ${pctClass}" style="width:${Math.min(pct, 100)}%"></div>
             </div>
           </div>
           ` : `
           <div class="site-row">
             <span class="site-row-label">已用流量</span>
-            <span>${formatBytes(s.traffic_used)}</span>
+            <span>${formatBytes(s.traffic_used)}（配额不限）</span>
           </div>
           `}
+          ${siteCardExpiryRow(s)}
         </div>
         <div class="site-actions">
           <button class="btn-ghost site-action-test" data-site-action="latency" data-site-id="${s.id}">测速</button>
@@ -377,7 +387,7 @@ async function showAccountReminderRecords() {
   try {
     const records = await API.getAccountReminderRecords();
     document.getElementById('modal-body').innerHTML = `
-      <h2>提醒发送记录</h2>
+      <h2>到期提醒记录</h2>
       <p class="form-help">这里保留每次发送尝试和失败原因；账号密码不会出现在记录中。处理或忽略后，该到期批次不会再次发送。</p>
       <div class="account-reminder-history">${records.length ? records.map((record, index) => `<div class="account-reminder-history-row ${record.status === 'failed' ? 'is-failed' : ''}"><strong>${esc(record.site_name)} · ${esc(record.account_name)}</strong><span>${record.status === 'failed' ? '发送失败' : '发送成功'} · 到期日 ${esc(formatAccountExpiryDate(record.expires_at))} · 提前 ${record.reminder_days} 天 · ${esc(record.attempted_at || record.sent_at || '')}${record.error ? ` · ${esc(record.error)}` : ''}${record.action ? ` · 已${record.action === 'handled' ? '处理' : record.action === 'ignored' ? '忽略' : '延后'}` : ''}</span>${record.status === 'sent' && !record.action ? `<div class="account-reminder-history-actions"><button type="button" class="btn-ghost" data-reminder-action="handled" data-reminder-index="${index}">已处理</button><button type="button" class="btn-ghost" data-reminder-action="ignored" data-reminder-index="${index}">忽略本次</button><button type="button" class="btn-ghost" data-reminder-action="snoozed" data-reminder-index="${index}">明天再提醒</button></div>` : ''}</div>`).join('') : '<div class="form-help">暂无提醒发送记录。</div>'}</div>`;
     document.getElementById('modal-footer').innerHTML = '<button class="btn-modal secondary" id="account-reminder-history-close">关闭</button>';
@@ -397,7 +407,7 @@ async function showAccountReminderRecords() {
     });
     openModal({ closeOnBackdrop: true });
   } catch (error) {
-    Toast.error(error.message || '提醒记录读取失败');
+    Toast.error(error.message || '到期提醒记录读取失败');
   }
 }
 
@@ -643,12 +653,19 @@ async function testSiteLatency(id, button) {
 async function testAllSitesLatency() {
   const button = document.getElementById('btn-test-all-sites');
   if (!button || button.disabled) return;
-  button.disabled = true;
-  button.textContent = '全部测速中…';
   const buttons = [...document.querySelectorAll('[data-site-action="latency"]')];
-  await Promise.all(buttons.map(siteButton => testSiteLatency(Number(siteButton.dataset.siteId), siteButton)));
+  if (!buttons.length) return Toast.error('暂无站点可测速');
+  button.disabled = true;
+  let done = 0;
+  button.textContent = `全部测速中 0/${buttons.length}…`;
+  await Promise.all(buttons.map(async siteButton => {
+    await testSiteLatency(Number(siteButton.dataset.siteId), siteButton);
+    done++;
+    if (button.isConnected) button.textContent = `全部测速中 ${done}/${buttons.length}…`;
+  }));
   button.disabled = false;
-  button.textContent = '全部测速';
+  button.innerHTML = '<span aria-hidden="true">◉</span> 全部测速';
+  Toast.success(`全部测速完成：${buttons.length} 个站点，结果见各卡片「回源延迟」`);
 }
 
 function customUAFormState(mode, site) {

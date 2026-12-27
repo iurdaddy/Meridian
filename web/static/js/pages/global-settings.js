@@ -28,7 +28,7 @@ function settingsFormSnapshot(page) {
   if (!content || !content.querySelector('#settings-save')) return null;
   const parts = [];
   content.querySelectorAll('input, select, textarea').forEach(control => {
-    if (['access-block-ip', 'access-block-note', 'access-block-duration'].includes(control.id)) return;
+    if (['access-block-ip', 'access-block-note', 'access-block-duration', 'domain-tag-entry'].includes(control.id)) return;
     parts.push(control.id + '=' + (control.type === 'checkbox' ? String(control.checked) : control.value));
   });
   content.querySelectorAll('.settings-choice button.active').forEach(button => {
@@ -112,9 +112,15 @@ function renderBackupRestore() {
     <section class="settings-panel"><header><h2>数据备份</h2><b>密码加密</b></header>
       <p class="settings-panel-help">包含站点、账户、流量、日志、全局设置与 Telegram 配置；不含缓存与部署密钥。</p>
       <div class="settings-grid">${backupPasswordField('backup-password', '备份密码')}${backupPasswordField('backup-password-confirm', '确认备份密码')}</div>
+      <div class="backup-strength" aria-live="polite"><span>密码强度</span><span class="backup-strength-track"><span class="backup-strength-fill" id="backup-strength-fill" style="display:block"></span></span><strong id="backup-strength-label">未填写</strong></div>
+      <p class="settings-panel-help">建议至少 12 个字符，混合字母、数字和符号；密码只用于加密这份备份，服务器不保存。</p>
       ${settingsCheck('backup-include-tls', '包含 TLS 设置与证书', false, '勾选后包含域名、端口、证书和 ACME 账户；恢复时会覆盖目标服务器的 TLS 配置。')}
       <div class="settings-alert settings-alert-danger" role="alert">备份含账户和凭据，请妥善保管；忘记备份密码将无法恢复。</div>
       <div class="settings-save-bar"><button class="telegram-btn primary" type="button" id="backup-download">下载加密备份</button></div>
+    </section>
+    <section class="settings-panel"><header><h2>备份历史</h2><b>最近 50 次</b></header>
+      <p class="settings-panel-help">只记录在本机创建的备份（时间、大小、是否含 TLS），备份文件本身保存在你下载的位置，服务器不留副本。</p>
+      <ul class="backup-history-list" id="backup-history-list"><li>正在读取…</li></ul>
     </section>
     <section class="settings-panel backup-restore-danger"><header><h2>数据恢复</h2><b>自动重启</b></header>
       <p class="settings-panel-help">恢复会覆盖当前数据并重启；备份未含 TLS 时保留现有证书。</p>
@@ -132,6 +138,49 @@ function renderBackupRestore() {
   bindFilePickers(page);
   document.getElementById('backup-download').onclick = downloadMeridianBackup;
   document.getElementById('backup-restore-submit').onclick = restoreMeridianBackup;
+  const passwordInput = document.getElementById('backup-password');
+  if (passwordInput) passwordInput.addEventListener('input', () => updateBackupStrength(passwordInput.value));
+  loadBackupHistory();
+}
+
+function backupPasswordStrength(password) {
+  const value = String(password || '');
+  if (!value) return { score: 0, label: '未填写', cls: '' };
+  let score = 0;
+  if (value.length >= 6) score++;
+  if (value.length >= 12) score++;
+  if (/[a-z]/.test(value) && /[A-Z]/.test(value)) score++;
+  if (/\d/.test(value)) score++;
+  if (/[^A-Za-z0-9]/.test(value)) score++;
+  if (value.length >= 20) score++;
+  const label = value.length < 6 ? '太短（至少 6 个字符）' : score <= 2 ? '弱' : score <= 4 ? '中' : '强';
+  return { score, label, cls: score <= 2 ? '' : score <= 4 ? 'is-weak' : 'is-good' };
+}
+
+function updateBackupStrength(password) {
+  const fill = document.getElementById('backup-strength-fill');
+  const label = document.getElementById('backup-strength-label');
+  if (!fill || !label) return;
+  const strength = backupPasswordStrength(password);
+  fill.style.width = Math.round(strength.score / 6 * 100) + '%';
+  fill.className = 'backup-strength-fill ' + strength.cls;
+  label.textContent = strength.label;
+}
+
+async function loadBackupHistory() {
+  const list = document.getElementById('backup-history-list');
+  if (!list || !API.getBackupHistory) return;
+  try {
+    const entries = await API.getBackupHistory();
+    if (!list.isConnected) return;
+    if (!entries || !entries.length) {
+      list.innerHTML = '<li>暂无备份记录，在上方创建第一份备份后会显示在这里。</li>';
+      return;
+    }
+    list.innerHTML = entries.map(entry => `<li><strong>${esc(entry.created_at || '')}</strong><span>${formatBytes(entry.size_bytes || 0)}</span><span>${entry.include_tls ? '含 TLS' : '不含 TLS'}</span>${entry.app_version ? `<span class="mono">${esc(entry.app_version)}</span>` : ''}</li>`).join('');
+  } catch (error) {
+    if (list.isConnected) list.innerHTML = `<li>读取备份历史失败：${esc(error.message)}</li>`;
+  }
 }
 
 function backupFilename(disposition) {
@@ -159,6 +208,7 @@ async function downloadMeridianBackup() {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     Toast.success('加密备份已创建，请妥善保存');
+    loadBackupHistory();
   } catch (error) {
     Toast.error(error.message);
   } finally {
@@ -232,8 +282,8 @@ function timezoneSelect(value, legacyOffset) {
   return `<label class="settings-field"><span>时区</span><div><select class="form-select" id="setting-schedule-timezone">${options.join('')}</select><input type="hidden" id="setting-schedule-timezone-offset" value="${offset}"></div><small>用于流量重置、日志时间和定时通知。</small></label>`;
 }
 
-function settingsCheck(id, label, checked, help) {
-  return `<label class="settings-check"><input id="${id}" type="checkbox" ${checked ? 'checked' : ''}><span class="settings-check-copy"><strong>${label}</strong>${help ? `<small>${help}</small>` : ''}</span></label>`;
+function settingsCheck(id, label, checked, help, sensitive) {
+  return `<label class="settings-check${sensitive ? ' is-sensitive' : ''}"><input id="${id}" type="checkbox" ${checked ? 'checked' : ''}><span class="settings-check-copy"><strong>${label}${sensitive ? '<span class="settings-sensitive-badge">敏感</span>' : ''}</strong>${help ? `<small>${help}</small>` : ''}</span></label>`;
 }
 
 function settingsRange(id, label, value, min, max, step, unit, help) {
@@ -308,6 +358,7 @@ function paintGlobalSettings(page = document.getElementById('page-global-setting
   bindUpdateSettings(page);
   bindAccessControl(page);
   bindDomainBinding(page);
+  if (globalSettingsSection === 'logs') loadLogStats(page);
   if (globalSettingsSection === 'egress') loadEgress(page);
   const saveButton = page.querySelector('#settings-save');
   if (saveButton) saveButton.onclick = saveGlobalSettings;
@@ -336,10 +387,18 @@ function renderDomainBindingForm(s) {
     <p class="settings-panel-help">绑定的域名与后台面板域名共用同一套路径后缀：绑 example.com 后，example.com/msky 与面板域名/msky 是同一个站。可绑多个，留空关闭，保存后立即生效。</p>
     <div class="settings-alert" role="alert">只能按「域名/后缀」访问，不能整站给某个 Emby 站；域名须先解析或反代到本面板端口，且不能与面板域名、站点域名重复。</div>
     <div class="settings-grid settings-system-fields">
-    ${settingsText('setting-path-ingress-hosts', '绑定的入口域名', s.path_ingress_hosts || '', '例如 emby.example.com', '多个域名用逗号分隔，最多 16 个。')}
-    ${settingsCheck('setting-path-ingress-panel', '同时开放后台面板', !!s.path_ingress_panel, '打开后绑定域名根路径可进面板登录页；带后缀仍进对应 Emby 站。')}
+    <label class="settings-field"><span>绑定的入口域名</span><div>
+      <div class="domain-tag-input" id="domain-tag-input">
+        <span id="domain-tags"></span>
+        <input class="domain-tag-entry" id="domain-tag-entry" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="输入域名后回车添加，如 emby.example.com" aria-label="添加绑定域名">
+      </div>
+      <input type="hidden" id="setting-path-ingress-hosts" value="${esc(s.path_ingress_hosts || '')}">
+    </div><small>回车或逗号添加一个域名，点 × 删除；最多 16 个。粘贴多个域名会自动拆分。</small></label>
+    ${settingsCheck('setting-path-ingress-panel', '同时开放后台面板', !!s.path_ingress_panel, '打开后绑定域名根路径可进面板登录页，等于多开一个面板入口；带后缀仍进对应 Emby 站。不需要就保持关闭。', true)}
     ${settingsCheck('setting-path-ingress-cert', '申请证书时包含绑定域名', !!s.path_ingress_cert, '申请/续期证书时一并包含上面绑定的域名。')}
     </div>
+    <div class="settings-save-bar"><button type="button" class="telegram-btn" id="domain-dns-check">检测 DNS 解析</button></div>
+    <p class="settings-panel-help" id="domain-dns-hint">检测从本服务器查询每个绑定域名的解析结果，确认已指向本机或反代入口；走 CDN/优选时显示的是 CDN 地址，属正常。</p>
     <div class="settings-alert" role="alert">绑定域名的 DNS 不在同一个 Cloudflare 账号时，不要打开「申请证书时包含绑定域名」，否则证书申请会失败。</div>
     <div id="domain-binding-preview" class="domain-binding-preview" aria-live="polite"></div>
   </section>${settingsSaveBar()}`;
@@ -351,7 +410,7 @@ function domainBindingPreviewHTML(raw, panelOpen) {
   if (!items.length) return '<p class="settings-preview-empty">未绑定域名：路径后缀站点只能通过后台面板域名访问。</p>';
   const rows = items.map(item => item.error && !item.duplicate
     ? `<li class="is-invalid"><span class="mono">${esc(item.value)}</span><span>${esc(item.error)}</span></li>`
-    : `<li><span class="mono">https://${esc(item.host)}/&lt;后缀&gt;</span><span>${item.duplicate ? '重复，保存时自动去重' : '进对应 Emby 站'}${panelOpen ? '；根路径进后台面板' : '；根路径不开放面板'}</span></li>`).join('');
+    : `<li><span class="mono">https://${esc(item.host)}/&lt;后缀&gt;</span><span>${item.duplicate ? '重复，保存时自动去重' : '进对应 Emby 站'}${panelOpen ? '；根路径进后台面板' : '；根路径不开放面板'}</span><span class="domain-dns-result" data-domain-dns="${esc(item.host)}"></span></li>`).join('');
   const valid = items.filter(item => !item.error || item.duplicate).length;
   return `<p class="settings-preview-count">共 ${items.length} 个域名，${valid} 个可用${items.length > 16 ? '；超过上限 16 个' : ''}</p><ul class="settings-preview-list">${rows}</ul>`;
 }
@@ -361,19 +420,109 @@ function bindDomainBinding(page) {
   const preview = page.querySelector('#domain-binding-preview');
   if (!input || !preview) return;
   const panelToggle = page.querySelector('#setting-path-ingress-panel');
+  const tagBox = page.querySelector('#domain-tags');
+  const entry = page.querySelector('#domain-tag-entry');
+  const hosts = () => parseDomainList(input.value).map(item => item.value);
+  const renderTags = () => {
+    if (!tagBox) return;
+    tagBox.innerHTML = parseDomainList(input.value).map((item, index) =>
+      `<span class="domain-tag${item.error && !item.duplicate ? ' is-invalid' : ''}" title="${esc(item.error || item.host)}">${esc(item.value)}<button type="button" class="domain-tag-remove" data-domain-tag-remove="${index}" aria-label="删除 ${esc(item.value)}">×</button></span>`).join(' ');
+    tagBox.querySelectorAll('[data-domain-tag-remove]').forEach(button => {
+      button.onclick = () => {
+        const list = hosts();
+        list.splice(Number(button.dataset.domainTagRemove), 1);
+        setHosts(list);
+      };
+    });
+  };
   const refresh = () => {
+    renderTags();
     preview.innerHTML = domainBindingPreviewHTML(input.value, !!(panelToggle && panelToggle.checked));
     const items = parseDomainList(input.value);
     const invalid = items.find(item => item.error && !item.duplicate);
-    setFieldError(input, invalid ? `「${invalid.value}」${invalid.error}` : items.length > 16 ? '最多绑定 16 个域名' : '');
+    if (entry) setFieldError(entry, invalid ? `「${invalid.value}」${invalid.error}` : items.length > 16 ? '最多绑定 16 个域名' : '');
   };
-  input.addEventListener('input', refresh);
+  const setHosts = list => {
+    input.value = list.join(', ');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    refresh();
+  };
+  const addEntry = () => {
+    const raw = entry.value.trim();
+    if (!raw) return;
+    const additions = raw.split(/[,;\s]+/).filter(Boolean);
+    entry.value = '';
+    setHosts([...hosts(), ...additions]);
+  };
+  if (entry) {
+    entry.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addEntry(); }
+      else if (event.key === 'Backspace' && !entry.value) {
+        const list = hosts();
+        if (list.length) { list.pop(); setHosts(list); }
+      }
+    });
+    entry.addEventListener('blur', addEntry);
+    entry.addEventListener('paste', event => {
+      const text = (event.clipboardData || window.clipboardData)?.getData('text') || '';
+      if (/[,;\s]/.test(text.trim())) {
+        event.preventDefault();
+        entry.value = text;
+        addEntry();
+      }
+    });
+  }
+  const tagInput = page.querySelector('#domain-tag-input');
+  if (tagInput && entry) tagInput.addEventListener('click', event => {
+    if (event.target === tagInput || event.target === tagBox) entry.focus();
+  });
   if (panelToggle) panelToggle.addEventListener('change', refresh);
+  const dnsButton = page.querySelector('#domain-dns-check');
+  if (dnsButton) dnsButton.onclick = async () => {
+    const valid = parseDomainList(input.value).filter(item => !item.error).map(item => item.host);
+    if (!valid.length) return Toast.error('先添加至少一个有效域名再检测');
+    dnsButton.disabled = true;
+    dnsButton.textContent = '检测中…';
+    valid.forEach(host => {
+      const cell = preview.querySelector(`[data-domain-dns="${CSS.escape(host)}"]`);
+      if (cell) { cell.textContent = 'DNS 检测中…'; cell.className = 'domain-dns-result'; }
+    });
+    try {
+      const results = await API.resolveDomains(valid);
+      let okCount = 0;
+      (results || []).forEach(result => {
+        const cell = preview.querySelector(`[data-domain-dns="${CSS.escape(result.host)}"]`);
+        if (!cell) return;
+        if (result.error) {
+          cell.textContent = 'DNS：' + result.error;
+          cell.className = 'domain-dns-result is-bad';
+        } else {
+          okCount++;
+          cell.textContent = `DNS：${result.cname ? 'CNAME ' + result.cname + ' → ' : ''}${(result.addresses || []).join('、')}`;
+          cell.className = 'domain-dns-result is-ok';
+        }
+      });
+      Toast.success(`DNS 检测完成：${okCount}/${valid.length} 个域名有解析记录`);
+    } catch (error) {
+      Toast.error('DNS 检测失败：' + error.message);
+    } finally {
+      if (dnsButton.isConnected) { dnsButton.disabled = false; dnsButton.textContent = '检测 DNS 解析'; }
+    }
+  };
   refresh();
 }
 
 function renderLogSettingsForm(s) {
-  return `<section class="settings-panel settings-panel-narrow"><header><h2>日志设置</h2></header>
+  return `<section class="settings-panel settings-panel-narrow"><header><h2>日志占用</h2></header>
+    <div class="log-stats-grid" id="log-stats-grid" aria-live="polite">
+      <div class="log-stat"><strong>—</strong><span>日志条数</span></div>
+      <div class="log-stat"><strong>—</strong><span>日志占用（约）</span></div>
+      <div class="log-stat"><strong>—</strong><span>数据库文件</span></div>
+      <div class="log-stat"><strong>—</strong><span>最早一条</span></div>
+    </div>
+    <p class="settings-panel-help" id="log-stats-note" style="margin-top:10px">正在读取日志占用…</p>
+  </section>
+  <section class="settings-panel settings-panel-narrow"><header><h2>日志设置</h2></header>
     ${settingsCheck('setting-log-enabled', '开启日志记录与查询', s.log_enabled)}
     ${settingsCheck('setting-report-hide-crawlers', 'Telegram 日报隐藏浏览器与疑似爬虫', s.report_hide_crawlers !== false, '仅影响客户端排名。请求总数、流量和原始日志保持不变。')}
     <span class="settings-label">日志写入模式</span><div class="settings-choice" id="log-level-choice"><button data-setting-choice="info" class="${s.log_level === 'info' ? 'active' : ''}">INFO（常规记录）</button><button data-setting-choice="error" class="${s.log_level === 'error' ? 'active' : ''}">ERROR（仅异常错误）</button></div>
@@ -441,6 +590,25 @@ function renderLogSettingsForm(s) {
   ${settingsSaveBar()}`;
 }
 
+async function loadLogStats(page) {
+  const grid = page.querySelector('#log-stats-grid');
+  const note = page.querySelector('#log-stats-note');
+  if (!grid || !API.getLogStats) return;
+  try {
+    const stats = await API.getLogStats();
+    if (!grid.isConnected) return;
+    const oldest = stats.oldest_ms ? meridianFormatDateTime(stats.oldest_ms) : '暂无日志';
+    grid.innerHTML = `
+      <div class="log-stat"><strong>${formatNumber(stats.count || 0)}</strong><span>日志条数</span></div>
+      <div class="log-stat"><strong>${formatBytes(stats.approx_bytes || 0)}</strong><span>日志占用（约，含索引）</span></div>
+      <div class="log-stat"><strong>${stats.db_bytes ? formatBytes(stats.db_bytes) : '—'}</strong><span>数据库文件（含 WAL）</span></div>
+      <div class="log-stat"><strong style="font-size:13px">${esc(oldest)}</strong><span>最早一条</span></div>`;
+    if (note) note.textContent = `保存周期到期后自动清理旧日志；占用为估算值，清理后文件空间由 SQLite 复用。${stats.dropped ? `本次运行已丢弃 ${formatNumber(stats.dropped)} 条写入失败的日志。` : ''}`;
+  } catch (error) {
+    if (note && note.isConnected) note.textContent = '读取日志占用失败：' + error.message;
+  }
+}
+
 function settingsSaveBar() { return '<div class="settings-save-bar settings-save-bar-dirty"><span class="settings-dirty-hint" id="settings-dirty-hint" hidden>● 有未保存修改</span><button class="telegram-btn primary" type="button" id="settings-save">保存设置</button></div>'; }
 
 function activeSettingChoice(id, fallback) {
@@ -465,8 +633,9 @@ async function saveGlobalSettings() {
     const input = document.getElementById('setting-path-ingress-hosts');
     const items = parseDomainList(input ? input.value : '');
     const invalid = items.find(item => item.error && !item.duplicate);
-    if (invalid) return rejectField(input, `「${invalid.value}」${invalid.error}`);
-    if (items.length > 16) return rejectField(input, '最多绑定 16 个域名');
+    const entry = document.getElementById('domain-tag-entry') || input;
+    if (invalid) return rejectField(entry, `「${invalid.value}」${invalid.error}`);
+    if (items.length > 16) return rejectField(entry, '最多绑定 16 个域名');
   }
   if (globalSettingsSection === 'access') {
     const allowlist = document.getElementById('setting-ip-allowlist');
@@ -584,6 +753,25 @@ function accessBlockExpiryLabel(entry) {
   return `至 ${year}${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function accessBlockSourceLabel(entry) {
+  if (entry.source === 'auto_ban') return ['自动拉黑', true];
+  if (entry.source === 'log') return ['请求日志', false];
+  if (entry.source === 'manual') return ['手动添加', false];
+  // Entries created before source tracking: infer from the note.
+  if (String(entry.note || '').includes('自动拉黑')) return ['自动拉黑', true];
+  if (String(entry.note || '').includes('请求日志')) return ['请求日志', false];
+  return ['手动添加', false];
+}
+
+function accessBlockCreatedLabel(entry) {
+  const created = Number(entry.created_at) || 0;
+  if (!created) return '—';
+  const d = new Date(created * 1000);
+  const pad = n => String(n).padStart(2, '0');
+  const year = d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '-';
+  return `${year}${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function renderAccessBlockRows() {
   if (!accessBlockEntries.length) return '<p class="access-empty">黑名单为空，也可以在请求日志里点「拉黑」添加。</p>';
   const keyword = accessBlockSearch.trim().toLowerCase();
@@ -591,13 +779,23 @@ function renderAccessBlockRows() {
     .map((entry, index) => ({ entry, index }))
     .filter(({ entry }) => !keyword
       || String(entry.ip_or_cidr).toLowerCase().includes(keyword)
-      || String(entry.note || '').toLowerCase().includes(keyword));
+      || String(entry.note || '').toLowerCase().includes(keyword)
+      || accessBlockSourceLabel(entry)[0].includes(keyword));
   if (!visible.length) return `<p class="access-empty">没有匹配「${esc(accessBlockSearch.trim())}」的黑名单条目。</p>`;
-  return visible.map(({ entry, index }) => `<div class="access-block-row">
-    <span class="access-block-main"><span class="mono access-block-ip" title="${esc(entry.ip_or_cidr)}">${esc(entry.ip_or_cidr)}</span>${entry.note ? `<span class="access-block-note" title="${esc(entry.note)}">${esc(entry.note)}</span>` : ''}</span>
-    <span class="access-block-expiry">${esc(accessBlockExpiryLabel(entry))}</span>
-    <button type="button" class="access-unblock-btn" data-access-unblock="${index}">解除</button>
-  </div>`).join('');
+  const rows = visible.map(({ entry, index }) => {
+    const [source, isAuto] = accessBlockSourceLabel(entry);
+    return `<tr class="access-block-row">
+    <td class="mono" title="${esc(entry.ip_or_cidr)}">${esc(entry.ip_or_cidr)}</td>
+    <td class="access-block-note-cell" title="${esc(entry.note || '')}">${esc(entry.note || '—')}</td>
+    <td>${esc(accessBlockCreatedLabel(entry))}</td>
+    <td>${esc(accessBlockExpiryLabel(entry))}</td>
+    <td><span class="access-source-badge${isAuto ? ' is-auto' : ''}">${source}</span></td>
+    <td><button type="button" class="access-unblock-btn" data-access-unblock="${index}">解除</button></td>
+  </tr>`;
+  }).join('');
+  return `<div class="access-block-table-wrap"><table class="access-block-table">
+    <thead><tr><th>IP / 网段</th><th>备注（归属）</th><th>拉黑时间</th><th>到期</th><th>来源</th><th>操作</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
 }
 
 const ACCESS_SECTION_STATE_KEY = 'meridian.accessSections.v1';
@@ -671,16 +869,11 @@ function renderAccessControlForm(s) {
     <p class="settings-panel-help">同一 IP 多次登录后台失败将自动拉黑；白名单不受影响，登录成功后计数清零。已配置 Telegram 时会发通知。</p>
     <div class="settings-grid access-auto-grid">
     ${settingsCheck('setting-auto-ban-enabled', '自动拉黑后台登录失败', autoBanOn, '默认开启；自己输错多次也会被拉黑，常用 IP 先加白名单。')}
-    <label class="settings-field"><span>失败次数</span><div><select class="form-select" id="setting-auto-ban-threshold">
-      ${[3, 5, 10].map(n => `<option value="${n}" ${(s.auto_ban_panel_threshold || 5) === n ? 'selected' : ''}>${n} 次</option>`).join('')}
-    </select></div></label>
-    <label class="settings-field"><span>统计窗口</span><div><select class="form-select" id="setting-auto-ban-window">
-      ${[5, 10, 30].map(n => `<option value="${n}" ${(s.auto_ban_panel_window_minutes || 10) === n ? 'selected' : ''}>${n} 分钟内</option>`).join('')}
-    </select></div></label>
-    <label class="settings-field"><span>拉黑时长</span><div><select class="form-select" id="setting-auto-ban-minutes">
-      ${[[30, '30 分钟'], [60, '1 小时'], [360, '6 小时'], [1440, '1 天']].map(([n, label]) => `<option value="${n}" ${(s.auto_ban_panel_minutes || 60) === n ? 'selected' : ''}>${label}</option>`).join('')}
-    </select></div></label>
-    </div>`, false)
+    ${settingsNumber('setting-auto-ban-threshold', '失败次数阈值', s.auto_ban_panel_threshold || 5, 3, 20, '次', '同一 IP 失败达到此次数即拉黑')}
+    ${settingsNumber('setting-auto-ban-window', '统计窗口', s.auto_ban_panel_window_minutes || 10, 1, 60, '分钟', '只统计窗口内的失败次数')}
+    ${settingsNumber('setting-auto-ban-minutes', '拉黑时长', s.auto_ban_panel_minutes || 60, 5, 10080, '分钟', '60=1 小时，1440=1 天，10080=7 天')}
+    </div>
+    <p class="access-auto-summary" id="access-auto-summary" aria-live="polite"></p>`, false)
   + accessSection('geo', '地区限制', geoSummary, `
     <p class="settings-panel-help">按 Cloudflare 判断的访客地区限制 Emby 站点，后台面板不受影响。</p>
     <div class="settings-alert" role="alert">没走 Cloudflare 的直连访问判断不了地区，会直接放行。</div>
@@ -755,6 +948,21 @@ function bindAccessControl(page) {
   page.querySelectorAll('[data-geo-country]').forEach(input => input.addEventListener('change', refreshGeo));
   if (geoExtra) geoExtra.addEventListener('input', refreshGeo);
   refreshGeo();
+  const autoSummary = page.querySelector('#access-auto-summary');
+  const refreshAutoSummary = () => {
+    if (!autoSummary) return;
+    const on = page.querySelector('#setting-auto-ban-enabled')?.checked;
+    const threshold = page.querySelector('#setting-auto-ban-threshold')?.value;
+    const windowMin = page.querySelector('#setting-auto-ban-window')?.value;
+    const minutes = Number(page.querySelector('#setting-auto-ban-minutes')?.value) || 0;
+    const duration = minutes >= 1440 ? `${(minutes / 1440).toFixed(minutes % 1440 ? 1 : 0)} 天` : minutes >= 60 ? `${(minutes / 60).toFixed(minutes % 60 ? 1 : 0)} 小时` : `${minutes} 分钟`;
+    autoSummary.textContent = on
+      ? `当前规则：同一 IP 在 ${windowMin} 分钟内登录后台失败 ${threshold} 次，自动拉黑 ${duration}。`
+      : '自动拉黑已关闭：登录失败不会自动拉黑，仍可手动拉黑。';
+  };
+  ['setting-auto-ban-enabled', 'setting-auto-ban-threshold', 'setting-auto-ban-window', 'setting-auto-ban-minutes']
+    .forEach(id => page.querySelector('#' + id)?.addEventListener('input', refreshAutoSummary));
+  refreshAutoSummary();
   rows.onclick = event => {
     const button = event.target.closest('[data-access-unblock]');
     if (!button) return;
@@ -784,6 +992,7 @@ function bindAccessControl(page) {
       expires_at_unix: duration ? Math.floor(Date.now() / 1000) + duration : 0,
       note: page.querySelector('#access-block-note').value.trim(),
       created_at: Math.floor(Date.now() / 1000),
+      source: 'manual',
     });
     rows.innerHTML = renderAccessBlockRows();
     refreshBlockSummary();
@@ -914,7 +1123,7 @@ async function loadEgress(page = document.getElementById('page-global-settings')
 function egressRouteRows(routes) {
   if (!routes.length) return '<p class="access-empty">还没有反代线路，在下面添加一条。</p>';
   return routes.map(route => `<div class="access-block-row egress-row">
-    <span class="access-block-main"><span class="access-block-ip">${esc(route.name)}${route.enabled ? '' : '（已停用）'}${route.site_count ? `<span class="egress-inuse-badge">被 ${route.site_count} 个站点使用</span>` : ''}</span>
+    <span class="access-block-main"><span class="access-block-ip">${esc(route.name)}<span class="egress-status-badge${route.enabled ? '' : ' is-off'}">${route.enabled ? '启用中' : '已停用'}</span><span class="egress-inuse-badge">${route.site_count ? `被 ${route.site_count} 个站点引用` : '未被引用'}</span></span>
     <span class="access-block-note mono" title="${esc(route.url_template)}">${esc(route.url_template)}</span></span>
     <span class="egress-actions">
       <button type="button" class="access-unblock-btn" data-egress-route-test="${route.id}">测速</button>
@@ -937,7 +1146,7 @@ function egressNodeRows(nodes, kernel) {
     const latencyLabel = !latency ? '未测速'
       : latency.ok ? `${latency.latency_ms} ms` : '不通';
     return `<div class="access-block-row egress-row egress-node-row">
-    <span class="access-block-main"><span class="access-block-ip">${esc(node.name)}${node.enabled ? '' : '（已停用）'} <span class="egress-node-protocol">${esc(node.protocol)}</span>${node.site_count ? `<span class="egress-inuse-badge">被 ${node.site_count} 个站点使用</span>` : ''}</span>${meta.length ? `
+    <span class="access-block-main"><span class="access-block-ip">${esc(node.name)}<span class="egress-status-badge${node.enabled ? '' : ' is-off'}">${node.enabled ? '启用中' : '已停用'}</span> <span class="egress-node-protocol">${esc(node.protocol)}</span><span class="egress-inuse-badge">${node.site_count ? `被 ${node.site_count} 个站点引用` : '未被引用'}</span></span>${meta.length ? `
     <span class="access-block-note">${esc(meta.join(' · '))}</span>` : ''}</span>
     <span class="egress-node-latency${latency ? (latency.ok ? ' is-ok' : ' is-bad') : ''}" title="延迟（点测速更新）">${esc(latencyLabel)}</span>
     <span class="egress-actions egress-node-actions">
@@ -1047,15 +1256,18 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
     <p class="settings-panel-help">把站点请求转发给反代服务（如 Cloudflare Worker）。{suffix} 代表站点后缀；域名站点无后缀，用固定路径。前缀型线路用 {upstream}，自动拼完整上游地址。</p>
     <div class="settings-alert" role="alert">例：https://proxy.example.com/{suffix}、https://proxy.example.com/{upstream}。填错占位符会导致站点打不开。</div>
     <div class="access-block-list egress-list">${egressRouteRows(data.routes)}</div>
-    <div class="access-add-grid egress-route-form">
-      ${settingsText('egress-route-name', '线路名称', '', '如：CF Worker', '')}
-      ${settingsText('egress-route-template', '线路地址', '', 'https://proxy.example.com/{suffix}', '')}
-      ${settingsCheck('egress-route-enabled', '启用这条线路', true, '')}
-    </div>
-    <div class="settings-save-bar">
-      <button type="button" class="telegram-btn" id="egress-route-cancel" hidden>取消编辑</button>
-      <button type="button" class="telegram-btn primary" id="egress-route-save">添加线路</button>
-    </div>
+    <details class="egress-add-details" id="egress-route-add-details" ${data.routes.length ? '' : 'open'}>
+      <summary id="egress-route-add-summary">＋ 新增反代线路</summary>
+      <div class="access-add-grid egress-route-form">
+        ${settingsText('egress-route-name', '线路名称', '', '如：CF Worker', '')}
+        ${settingsText('egress-route-template', '线路地址', '', 'https://proxy.example.com/{suffix}', '')}
+        ${settingsCheck('egress-route-enabled', '启用这条线路', true, '')}
+      </div>
+      <div class="settings-save-bar">
+        <button type="button" class="telegram-btn" id="egress-route-cancel" hidden>取消编辑</button>
+        <button type="button" class="telegram-btn primary" id="egress-route-save">添加线路</button>
+      </div>
+    </details>
   </div>`;
   }
   body.innerHTML = status + tabs + content;
@@ -1146,6 +1358,10 @@ function bindEgress(page) {
       const route = (egressOverviewCache.routes || []).find(item => item.id === Number(button.dataset.egressRouteEdit));
       if (!route) return;
       egressEditingRouteID = route.id;
+      const details = page.querySelector('#egress-route-add-details');
+      if (details) details.open = true;
+      const summary = page.querySelector('#egress-route-add-summary');
+      if (summary) summary.textContent = `编辑反代线路「${route.name}」`;
       page.querySelector('#egress-route-name').value = route.name;
       page.querySelector('#egress-route-template').value = route.url_template;
       page.querySelector('#egress-route-enabled').checked = !!route.enabled;

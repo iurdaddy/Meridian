@@ -71,6 +71,10 @@ func (a *App) autoBanTracker() *panelLoginFailureTracker {
 // addIPBlockEntry inserts or replaces one blocklist entry and returns the
 // encoded blocklist. Shared by the manual block endpoint and auto-ban.
 func addIPBlockEntry(rawBlocklist, canonical string, durationSeconds int64, note string, now time.Time) (string, error) {
+	return addIPBlockEntrySource(rawBlocklist, canonical, durationSeconds, note, "", now)
+}
+
+func addIPBlockEntrySource(rawBlocklist, canonical string, durationSeconds int64, note, source string, now time.Time) (string, error) {
 	entries, err := parseIPBlocklist(rawBlocklist)
 	if err != nil {
 		return "", err
@@ -85,7 +89,7 @@ func addIPBlockEntry(rawBlocklist, canonical string, durationSeconds int64, note
 		}
 		kept = append(kept, entry)
 	}
-	entry := ipBlockEntry{IPOrCIDR: canonical, Note: note, CreatedAt: now.Unix()}
+	entry := ipBlockEntry{IPOrCIDR: canonical, Note: note, CreatedAt: now.Unix(), Source: source}
 	if durationSeconds > 0 {
 		entry.ExpiresAt = now.Unix() + durationSeconds
 	}
@@ -120,8 +124,8 @@ func (a *App) notePanelLoginFailure(client string, now time.Time) bool {
 	if err != nil {
 		return false
 	}
-	encoded, err := addIPBlockEntry(settings.IPBlocklist, canonical,
-		int64(settings.AutoBanPanelMinutes)*60, "自动拉黑：后台登录失败", now)
+	encoded, err := addIPBlockEntrySource(settings.IPBlocklist, canonical,
+		int64(settings.AutoBanPanelMinutes)*60, "自动拉黑：后台登录失败", "auto_ban", now)
 	if err != nil {
 		log.Printf("panel auto-ban: encode blocklist: %v", err)
 		return false

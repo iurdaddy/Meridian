@@ -22,6 +22,7 @@ type ipBlockEntry struct {
 	ExpiresAt int64  `json:"expires_at_unix"` // 0 = permanent
 	Note      string `json:"note,omitempty"`
 	CreatedAt int64  `json:"created_at,omitempty"`
+	Source    string `json:"source,omitempty"` // manual | log | auto_ban
 }
 
 const (
@@ -270,6 +271,7 @@ type accessBlockRequest struct {
 	IP              string `json:"ip"`
 	DurationSeconds int64  `json:"duration_seconds"` // 0 = permanent
 	Note            string `json:"note"`
+	Source          string `json:"source,omitempty"` // "log" from request-log one-click ban
 }
 
 // handleAccessBlock adds one IP/CIDR to the blocklist (log one-click ban and
@@ -300,7 +302,11 @@ func (a *App) handleAccessBlock(w http.ResponseWriter, r *http.Request) {
 		a.jsonErr(w, http.StatusBadRequest, "该 IP 在白名单里，白名单永远放行；请先从白名单移除再拉黑")
 		return
 	}
-	encoded, err := addIPBlockEntry(settings.IPBlocklist, canonical, req.DurationSeconds, strings.TrimSpace(req.Note), now)
+	source := req.Source
+	if source != "log" {
+		source = "manual"
+	}
+	encoded, err := addIPBlockEntrySource(settings.IPBlocklist, canonical, req.DurationSeconds, strings.TrimSpace(req.Note), source, now)
 	if err != nil {
 		a.jsonErr(w, http.StatusBadRequest, err.Error())
 		return

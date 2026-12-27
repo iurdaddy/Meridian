@@ -1094,6 +1094,7 @@ func (a *App) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 		a.jsonErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	a.db.recordBackupHistory(int64(len(payload)), includeTLS)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="meridian-backup-%s.mrbak"`, time.Now().Format("20060102-150405")))
 	w.Header().Set("Cache-Control", "no-store")

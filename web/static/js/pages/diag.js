@@ -12,7 +12,15 @@ function renderDiag() {
         </div>
         <div class="diag-grid" id="diag-grid">
           <div class="diag-card diag-card-wide fade-up stagger-2">
-            <div class="diag-empty">选择站点后开始诊断</div>
+            <div class="diag-empty">选择站点后开始诊断，将依次检测以下项目（只读探测，不改配置）：</div>
+            <ul class="diag-checklist">
+              <li><strong>主回源健康</strong>：可达性、Emby 版本、响应延迟与探针结果</li>
+              <li><strong>主回源 TLS</strong>：证书是否有效、颁发机构与到期时间</li>
+              <li><strong>播放回源</strong>：单独配置时检测其健康与 TLS，未配置则说明复用主回源</li>
+              <li><strong>备用线路</strong>：配置了 failover 时逐条探测可用性与延迟</li>
+              <li><strong>请求头配置</strong>：发往上游的 UA / Client / Version 是否按预期改写</li>
+              <li><strong>代理状态</strong>：本地反代是否运行、入口模式与端口监听状态</li>
+            </ul>
           </div>
         </div>
       </main>
