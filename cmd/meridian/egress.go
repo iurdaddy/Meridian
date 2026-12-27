@@ -114,6 +114,12 @@ func validateEgressRouteTemplate(raw string) (string, error) {
 			return "", fmt.Errorf("{suffix} 只能放在路径里，不能放在域名里")
 		}
 	}
+	if strings.Count(value, "{suffix}") > 1 {
+		return "", fmt.Errorf("线路地址里 {suffix} 只能出现一次")
+	}
+	if strings.ContainsAny(strings.ReplaceAll(value, "{suffix}", ""), "{}") {
+		return "", fmt.Errorf("线路地址只支持 {suffix} 占位符")
+	}
 	probe := strings.ReplaceAll(value, "{suffix}", "suffix")
 	parsed, err := url.Parse(probe)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
@@ -133,13 +139,15 @@ func validateEgressRouteTemplate(raw string) (string, error) {
 // "" for host/port sites.
 func resolveEgressRouteBase(template, suffix string) (*url.URL, error) {
 	name := strings.Trim(suffix, "/")
+	if name == "" && strings.Contains(template, "{suffix}") {
+		return nil, fmt.Errorf("域名站点不能使用带{suffix}的线路，请用固定路径线路")
+	}
 	expanded := strings.ReplaceAll(template, "{suffix}", name)
 	parsed, err := url.Parse(expanded)
 	if err != nil || parsed.Host == "" {
 		return nil, fmt.Errorf("invalid egress route template")
 	}
-	// Collapse the empty segment left when a host/port site uses a
-	// {suffix} template.
+	// Collapse duplicate slashes from template joins.
 	for strings.Contains(parsed.Path, "//") {
 		parsed.Path = strings.ReplaceAll(parsed.Path, "//", "/")
 	}
@@ -244,7 +252,7 @@ func (d *DB) getEgressNode(id int64, withSecrets bool) (*egressNode, error) {
 // validateEgressAssignment ensures the referenced route/node exists and is
 // enabled. Called when a site is created/updated so a typo cannot silently
 // strand a site on a dead egress.
-func (d *DB) validateEgressAssignment(egressType string, egressID int64) error {
+func (d *DB) validateEgressAssignment(egressType string, egressID int64, pathPrefix string) error {
 	switch egressType {
 	case egressTypeDirect:
 		return nil
@@ -258,6 +266,9 @@ func (d *DB) validateEgressAssignment(egressType string, egressID int64) error {
 		}
 		if !route.Enabled {
 			return fmt.Errorf("所选反代线路「%s」已停用", route.Name)
+		}
+		if strings.Trim(pathPrefix, "/") == "" && strings.Contains(route.URLTemplate, "{suffix}") {
+			return fmt.Errorf("域名站点不能使用带{suffix}的线路，请用固定路径线路")
 		}
 		return nil
 	case egressTypeNode:
@@ -549,6 +560,13 @@ func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id i
 			a.jsonErr(w, http.StatusNotFound, "线路不存在")
 			return
 		}
+		if strings.Contains(template, "{suffix}") {
+			var bad int
+			if err := a.db.db.QueryRow("SELECT COUNT(*) FROM sites WHERE egress_type='route' AND egress_id=? AND TRIM(path_prefix,'/')=''", id).Scan(&bad); err == nil && bad > 0 {
+				a.jsonErr(w, http.StatusBadRequest, "这条线路正被域名站点使用，域名站点不能使用带{suffix}的线路，请用固定路径线路")
+				return
+			}
+		}
 		if _, err := a.db.db.Exec("UPDATE egress_routes SET name=?, url_template=?, enabled=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
 			req.Name, template, sqliteBool(enabled), id); err != nil {
 			a.jsonErr(w, http.StatusInternalServerError, err.Error())
@@ -744,15 +762,15 @@ func (a *App) handleEgressAssignment(w http.ResponseWriter, r *http.Request, sit
 		a.jsonErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := a.db.validateEgressAssignment(egressType, egressID); err != nil {
-		a.jsonErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
 	a.siteLifecycleMu.Lock()
 	defer a.siteLifecycleMu.Unlock()
 	site, err := a.db.GetSite(siteID)
 	if err != nil {
 		a.jsonErr(w, http.StatusNotFound, "站点不存在")
+		return
+	}
+	if err := a.db.validateEgressAssignment(egressType, egressID, site.PathPrefix); err != nil {
+		a.jsonErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	site.EgressType = egressType

@@ -27,15 +27,20 @@ func TestEgressRouteTemplateResolve(t *testing.T) {
 	if got != "https://proxy.example.com/fy/emby/System/Info/Public" {
 		t.Fatalf("route URL = %s", got)
 	}
-	// Host/port sites have no suffix: the empty segment collapses.
-	base, err = resolveEgressRouteBase(template, "")
+	// Host/port sites have no suffix: a {suffix} template must be rejected
+	// instead of collapsing to the route root (which 404s on the worker).
+	if _, err = resolveEgressRouteBase(template, ""); err == nil {
+		t.Fatal("empty suffix with {suffix} template accepted")
+	}
+	// Fixed-path template works for host sites.
+	base, err = resolveEgressRouteBase("https://proxy.example.com/sntp", "")
 	if err != nil {
-		t.Fatalf("resolve empty suffix: %v", err)
+		t.Fatalf("resolve fixed path: %v", err)
 	}
-	if got := egressRouteRequestURL(base, "/emby/System/Info/Public").String(); got != "https://proxy.example.com/emby/System/Info/Public" {
-		t.Fatalf("route URL without suffix = %s", got)
+	if got := egressRouteRequestURL(base, "/emby/System/Info/Public").String(); got != "https://proxy.example.com/sntp/emby/System/Info/Public" {
+		t.Fatalf("fixed route URL = %s", got)
 	}
-	for _, bad := range []string{"", "proxy.example.com", "ftp://proxy.example.com", "https://user:pass@proxy.example.com", "https://proxy.example.com/?x=1", "https://{suffix}.example.com"} {
+	for _, bad := range []string{"", "proxy.example.com", "ftp://proxy.example.com", "https://user:pass@proxy.example.com", "https://proxy.example.com/?x=1", "https://{suffix}.example.com", "https://proxy.example.com/{suffix}/{suffix}", "https://proxy.example.com/{host}"} {
 		if _, err := validateEgressRouteTemplate(bad); err == nil {
 			t.Fatalf("template %q accepted", bad)
 		}

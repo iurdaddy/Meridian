@@ -286,7 +286,7 @@ func (a *App) handleSites(w http.ResponseWriter, r *http.Request) {
 			a.jsonErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := a.db.validateEgressAssignment(req.EgressType, req.EgressID); err != nil {
+		if err := a.db.validateEgressAssignment(req.EgressType, req.EgressID, req.PathPrefix); err != nil {
 			a.jsonErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -939,7 +939,7 @@ func (a *App) handleSiteByID(w http.ResponseWriter, r *http.Request) {
 			a.jsonErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := a.db.validateEgressAssignment(candidate.EgressType, candidate.EgressID); err != nil {
+		if err := a.db.validateEgressAssignment(candidate.EgressType, candidate.EgressID, candidate.PathPrefix); err != nil {
 			a.jsonErr(w, http.StatusBadRequest, err.Error())
 			return
 		}

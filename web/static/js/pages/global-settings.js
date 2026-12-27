@@ -742,7 +742,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   </div>
   <div class="egress-block">
     <h3 class="egress-block-title">第三方反代线路</h3>
-    <p class="settings-panel-help">把站点请求转发给另一个反代服务（如 Cloudflare Worker），由它去访问 Emby。地址里可以用 {suffix} 代表站点后缀，如 https://proxy.example.com/{suffix}：后缀为 fy 的站点请求会发到 https://proxy.example.com/fy/emby/...。</p>
+    <p class="settings-panel-help">把站点请求转发给另一个反代服务（如 Cloudflare Worker），由它去访问 Emby。地址里可以用 {suffix} 代表站点后缀，如 https://proxy.example.com/{suffix}：后缀为 fy 的站点请求会发到 https://proxy.example.com/fy/emby/...。域名站点没有后缀，不能用带 {suffix} 的线路，要给它建一条固定路径线路，如 https://proxy.example.com/sntp。</p>
     <div class="access-block-list egress-list">${egressRouteRows(data.routes)}</div>
     <div class="access-add-grid egress-route-form">
       ${settingsText('egress-route-name', '线路名称', '', '如：CF Worker', '')}

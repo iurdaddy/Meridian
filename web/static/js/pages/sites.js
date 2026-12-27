@@ -1626,7 +1626,7 @@ async function showSiteModal(site) {
     <div class="form-group">
       <label for="m-egress">出口线路</label>
       <select class="form-select modal-select" id="m-egress">${egressOptions}</select>
-      <div class="form-help">本站点访问 Emby 时走哪条路：本机直连、第三方反代线路或代理节点。线路和节点在「设置 → 出口线路」里管理；出口不通时直接报错，不会改回直连。</div>
+      <div class="form-help">本站点访问 Emby 时走哪条路：本机直连、第三方反代线路或代理节点。线路和节点在「设置 → 出口线路」里管理；出口不通时直接报错，不会改回直连。域名站点（无路径后缀）不能选带 {suffix} 的线路，请用固定路径线路。</div>
     </div>
     <div class="form-group">
       <label for="m-quota">站点流量额度 (GB, 0=不限；仍受全局额度限制)</label>
