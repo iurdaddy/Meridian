@@ -87,6 +87,7 @@ type RequestLogFilter struct {
 	UA          string
 	Exclude     string
 	Query       string
+	SiteID      int64
 	Limit       int
 }
 
@@ -238,6 +239,13 @@ func (d *DB) ListRequestLogs(filter RequestLogFilter) ([]RequestLog, error) {
 		return nil, err
 	}
 
+	if filter.SiteID < 0 {
+		return nil, fmt.Errorf("invalid request log site filter")
+	}
+	if filter.SiteID > 0 {
+		conditions = append(conditions, "request_logs.site_id=?")
+		args = append(args, filter.SiteID)
+	}
 	if filter.FromMS > 0 {
 		conditions = append(conditions, "recorded_at_ms>=?")
 		args = append(args, filter.FromMS)
@@ -678,6 +686,14 @@ func (a *App) handleRequestLogs(w http.ResponseWriter, r *http.Request) {
 				}
 				*target = value
 			}
+		}
+		if raw := strings.TrimSpace(query.Get("site_id")); raw != "" && raw != "all" {
+			value, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || value < 0 {
+				a.jsonErr(w, http.StatusBadRequest, "site_id must be a non-negative integer")
+				return
+			}
+			filter.SiteID = value
 		}
 		if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
 			value, err := strconv.Atoi(raw)

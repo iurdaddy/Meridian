@@ -1,4 +1,11 @@
 let requestLogCategoryFilter = 'all';
+// Site pre-selected from the dashboard site table's 日志 entry.
+// Consumed by the next renderRequestLogs(); 'all' means no filter.
+let requestLogPendingSiteId = 'all';
+function requestLogSetPendingSite(siteId) {
+  const id = Number(siteId);
+  requestLogPendingSiteId = Number.isFinite(id) && id > 0 ? String(id) : 'all';
+}
 let requestLogStatusFilter = 'all';
 const requestLogCrawlerKey = 'meridian.requestLogs.crawlers';
 // UA filter is not persisted: every page load starts at 全部 UA.
@@ -268,6 +275,13 @@ function renderRequestLogs() {
       </div>
 
       <div class="request-log-filter-row">
+        <label class="request-log-filter-label" for="request-log-site">站点</label>
+        <select class="form-select request-log-filter-select" id="request-log-site">
+          <option value="all">全部站点</option>
+        </select>
+      </div>
+
+      <div class="request-log-filter-row">
         <label class="request-log-filter-label" for="request-log-category">资源类别</label>
         <select class="form-select request-log-filter-select" id="request-log-category">
           <option value="all">全部资源</option>
@@ -364,6 +378,31 @@ function renderRequestLogs() {
     </section>
   `;
 
+  const siteSelect = document.getElementById('request-log-site');
+  if (siteSelect) {
+    // Pre-select the site handed over from the dashboard; the option
+    // is added now so the filter applies to the first load even
+    // before the site list returns.
+    if (requestLogPendingSiteId !== 'all') {
+      const pending = document.createElement('option');
+      pending.value = requestLogPendingSiteId;
+      pending.textContent = `站点 ${requestLogPendingSiteId}`;
+      siteSelect.appendChild(pending);
+      siteSelect.value = requestLogPendingSiteId;
+    }
+    requestLogPendingSiteId = 'all';
+    siteSelect.onchange = () => {
+      requestLogLoadGeneration++;
+      loadRequestLogs();
+    };
+    if (API.listSites) API.listSites().then(sites => {
+      if (Router.current !== 'request-logs' || !document.getElementById('request-log-site')) return;
+      const selected = siteSelect.value;
+      siteSelect.innerHTML = '<option value="all">全部站点</option>'
+        + (sites || []).map(site => `<option value="${Number(site.id)}">${esc(site.name)}</option>`).join('');
+      siteSelect.value = [...siteSelect.options].some(option => option.value === selected) ? selected : 'all';
+    }).catch(() => {});
+  }
   const categorySelect = document.getElementById('request-log-category');
   if (categorySelect) categorySelect.onchange = event => {
     requestLogCategoryFilter = event.target.value;
@@ -557,6 +596,7 @@ async function loadRequestLogs(options = {}) {
     const response = await API.getRequestLogs({
       ...range,
       category: requestLogCategoryFilter,
+      site_id: document.getElementById('request-log-site')?.value || 'all',
       status: requestLogStatusFilter,
       crawlers: document.getElementById('request-log-crawlers')?.value || 'hide_browser',
       ua: document.getElementById('request-log-ua')?.value || 'all',

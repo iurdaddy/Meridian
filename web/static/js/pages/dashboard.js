@@ -1059,9 +1059,21 @@ async function loadDashboardTable() {
 function renderDashboardTableRows() {
   const tbody = document.getElementById('dash-table');
   if (!tbody || !dashboardSites.length) return;
+  if (!tbody.dataset.logsBound) {
+    tbody.dataset.logsBound = '1';
+    tbody.addEventListener('click', event => {
+      const button = event.target.closest ? event.target.closest('[data-site-logs]') : null;
+      if (!button) return;
+      event.stopPropagation();
+      // Hand the site to the log page, which pre-selects its site
+      // filter and loads only that site's logs.
+      if (typeof requestLogSetPendingSite === 'function') requestLogSetPendingSite(button.dataset.siteLogs);
+      Router.navigate('request-logs');
+    });
+  }
   tbody.innerHTML = dashboardSites.map(s => `
       <tr>
-        <td style="font-weight:600">${esc(s.name)}</td>
+        <td style="font-weight:600"><span class="dashboard-site-name">${esc(s.name)}</span><button type="button" class="dashboard-site-logs-btn" data-site-logs="${Number(s.id)}" title="查看该站点日志">日志</button></td>
         <td><span class="status-badge"><span class="status-led ${s.running ? 'on' : 'off'}"></span>${s.running ? '运行中' : '已停止'}</span></td>
         <td class="mono">${esc(s.target_url)}</td>
         <td><span class="pill ${uaClassMap[s.ua_mode] || 'pill-blue'}">${esc(uaNameMap[s.ua_mode] || s.ua_mode)}</span></td>

@@ -543,3 +543,18 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.match(mobile, /\.request-log-card-region \{[^}]*color: #5eb1ef;[^}]*font-size: 13\.5px;[^}]*font-weight: 500;[^}]*text-overflow: ellipsis;/s);
   assert.match(mobile, /td\.request-log-card-cell \{ padding: 4px 10px; \}/);
 });
+
+test('dashboard site rows link to site-filtered request logs', () => {
+  const dash = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/dashboard.js'), 'utf8');
+  assert.match(dash, /data-site-logs="\$\{Number\(s\.id\)\}"/);
+  assert.match(dash, /requestLogSetPendingSite\(button\.dataset\.siteLogs\)/);
+  assert.match(dash, /Router\.navigate\('request-logs'\)/);
+  const logs = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/request-logs.js'), 'utf8');
+  assert.match(logs, /id="request-log-site"/);
+  assert.match(logs, /<option value="all">全部站点<\/option>/);
+  assert.match(logs, /site_id: document\.getElementById\('request-log-site'\)\?\.value \|\| 'all'/);
+  assert.match(logs, /function requestLogSetPendingSite\(siteId\)/);
+  assert.match(logs, /requestLogPendingSiteId = 'all';/);
+  const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
+  assert.match(css, /\.dashboard-site-logs-btn \{/);
+});

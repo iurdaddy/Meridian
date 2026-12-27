@@ -289,6 +289,32 @@ func TestRequestLogResponseWriterAndAPI(t *testing.T) {
 		t.Fatalf("payload=%#v err=%v", payload, err)
 	}
 
+	// Site filter: matching site returns its logs, another site none,
+	// site_id=all returns everything, invalid value is rejected.
+	for _, tc := range []struct {
+		query string
+		want  int
+		code  int
+	}{
+		{"site_id=" + strconv.FormatInt(site.ID, 10), 1, http.StatusOK},
+		{"site_id=999999", 0, http.StatusOK},
+		{"site_id=all", 1, http.StatusOK},
+		{"site_id=-1", 0, http.StatusBadRequest},
+		{"site_id=abc", 0, http.StatusBadRequest},
+	} {
+		rec := httptest.NewRecorder()
+		app.handleRequestLogs(rec, httptest.NewRequest(http.MethodGet, "/api/request-logs?"+tc.query, nil))
+		if rec.Code != tc.code {
+			t.Fatalf("%s status=%d body=%s", tc.query, rec.Code, rec.Body.String())
+		}
+		if tc.code == http.StatusOK {
+			var filtered RequestLogsResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &filtered); err != nil || len(filtered.Logs) != tc.want {
+				t.Fatalf("%s logs=%#v err=%v", tc.query, filtered, err)
+			}
+		}
+	}
+
 	cleared := httptest.NewRecorder()
 	app.handleRequestLogs(cleared, httptest.NewRequest(http.MethodDelete, "/api/request-logs", nil))
 	if cleared.Code != http.StatusOK {
