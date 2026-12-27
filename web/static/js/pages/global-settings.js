@@ -800,7 +800,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   </div>`;
   } else {
     content = `<div class="egress-block">
-    <p class="settings-panel-help">把站点请求转发给反代服务（如 Cloudflare Worker）。地址可用 {suffix} 代表站点后缀，如 https://proxy.example.com/{suffix}；域名站点没有后缀，要用固定路径线路，如 https://proxy.example.com/sntp。</p>
+    <p class="settings-panel-help">把站点请求转发给反代服务（如 Cloudflare Worker）。地址可用 {suffix} 代表站点后缀，如 https://proxy.example.com/{suffix}；域名站点没有后缀，要用固定路径线路，如 https://proxy.example.com/sntp。前缀型线路（地址后面拼完整上游地址那种）用 {upstream}，如 https://proxy.example.com/{upstream}，会自动拼成 https://proxy.example.com/https://上游地址/请求路径。</p>
     <div class="access-block-list egress-list">${egressRouteRows(data.routes)}</div>
     <div class="access-add-grid egress-route-form">
       ${settingsText('egress-route-name', '线路名称', '', '如：CF Worker', '')}

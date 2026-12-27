@@ -19,7 +19,7 @@ func TestEgressRouteTemplateResolve(t *testing.T) {
 	if err != nil {
 		t.Fatalf("validate: %v", err)
 	}
-	base, err := resolveEgressRouteBase(template, "/fy")
+	base, err := resolveEgressRouteBase(template, "/fy", "")
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -29,18 +29,34 @@ func TestEgressRouteTemplateResolve(t *testing.T) {
 	}
 	// Host/port sites have no suffix: a {suffix} template must be rejected
 	// instead of collapsing to the route root (which 404s on the worker).
-	if _, err = resolveEgressRouteBase(template, ""); err == nil {
+	if _, err = resolveEgressRouteBase(template, "", ""); err == nil {
 		t.Fatal("empty suffix with {suffix} template accepted")
 	}
 	// Fixed-path template works for host sites.
-	base, err = resolveEgressRouteBase("https://proxy.example.com/sntp", "")
+	base, err = resolveEgressRouteBase("https://proxy.example.com/sntp", "", "")
 	if err != nil {
 		t.Fatalf("resolve fixed path: %v", err)
 	}
 	if got := egressRouteRequestURL(base, "/emby/System/Info/Public").String(); got != "https://proxy.example.com/sntp/emby/System/Info/Public" {
 		t.Fatalf("fixed route URL = %s", got)
 	}
-	for _, bad := range []string{"", "proxy.example.com", "ftp://proxy.example.com", "https://user:pass@proxy.example.com", "https://proxy.example.com/?x=1", "https://{suffix}.example.com", "https://proxy.example.com/{suffix}/{suffix}", "https://proxy.example.com/{host}"} {
+	// Prefix line: {upstream} expands to the site target origin, keeping
+	// the embedded "//" intact, request path appended after it.
+	prefix, err := validateEgressRouteTemplate("https://proxy.example.com/{upstream}")
+	if err != nil {
+		t.Fatalf("validate prefix: %v", err)
+	}
+	base, err = resolveEgressRouteBase(prefix, "", "https://upstream.example.com:8443/emby")
+	if err != nil {
+		t.Fatalf("resolve prefix: %v", err)
+	}
+	if got := egressRouteRequestURL(base, "/emby/System/Info/Public").String(); got != "https://proxy.example.com/https://upstream.example.com:8443/emby/System/Info/Public" {
+		t.Fatalf("prefix route URL = %s", got)
+	}
+	if _, err = resolveEgressRouteBase(prefix, "", ""); err == nil {
+		t.Fatal("prefix template without target accepted")
+	}
+	for _, bad := range []string{"", "proxy.example.com", "ftp://proxy.example.com", "https://user:pass@proxy.example.com", "https://proxy.example.com/?x=1", "https://{suffix}.example.com", "https://proxy.example.com/{suffix}/{suffix}", "https://proxy.example.com/{host}", "https://proxy.example.com/{upstream}/{upstream}", "https://proxy.example.com/{suffix}/{upstream}", "https://{upstream}.example.com"} {
 		if _, err := validateEgressRouteTemplate(bad); err == nil {
 			t.Fatalf("template %q accepted", bad)
 		}

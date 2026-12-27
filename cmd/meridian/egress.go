@@ -10,7 +10,11 @@ package main
 //     appended, e.g. template https://proxy.example.com/{suffix} turns a
 //     /fy site request for /emby/System/Info into
 //     https://proxy.example.com/fy/emby/System/Info. The route service is
-//     expected to know how to reach the real upstream from there.
+//     expected to know how to reach the real upstream from there. Prefix
+//     lines instead use {upstream}: template
+//     https://proxy.example.com/{upstream} expands to the prefix plus the
+//     site target origin, e.g.
+//     https://proxy.example.com/https://upstream.example/emby/System/Info.
 //   - node: a proxy node. socks5/http/https nodes are dialed natively;
 //     ss/vmess/vless/trojan/hysteria2 nodes run through a managed xray
 //     kernel that exposes a local SOCKS5 inbound per node.
@@ -113,16 +117,23 @@ func validateEgressRouteTemplate(raw string) (string, error) {
 	if schemeEnd := strings.Index(value, "://"); schemeEnd >= 0 {
 		authority := value[schemeEnd+3:]
 		if strings.Contains(strings.SplitN(authority, "/", 2)[0], "{") {
-			return "", fmt.Errorf("{suffix} 只能放在路径里，不能放在域名里")
+			return "", fmt.Errorf("占位符只能放在路径里，不能放在域名里")
 		}
 	}
 	if strings.Count(value, "{suffix}") > 1 {
 		return "", fmt.Errorf("线路地址里 {suffix} 只能出现一次")
 	}
-	if strings.ContainsAny(strings.ReplaceAll(value, "{suffix}", ""), "{}") {
-		return "", fmt.Errorf("线路地址只支持 {suffix} 占位符")
+	if strings.Count(value, "{upstream}") > 1 {
+		return "", fmt.Errorf("线路地址里 {upstream} 只能出现一次")
 	}
-	probe := strings.ReplaceAll(value, "{suffix}", "suffix")
+	if strings.Contains(value, "{suffix}") && strings.Contains(value, "{upstream}") {
+		return "", fmt.Errorf("线路地址里 {suffix} 和 {upstream} 不能同时使用")
+	}
+	rest := strings.ReplaceAll(strings.ReplaceAll(value, "{suffix}", ""), "{upstream}", "")
+	if strings.ContainsAny(rest, "{}") {
+		return "", fmt.Errorf("线路地址只支持 {suffix} 和 {upstream} 占位符")
+	}
+	probe := strings.ReplaceAll(strings.ReplaceAll(value, "{suffix}", "suffix"), "{upstream}", "https://upstream.example.com")
 	parsed, err := url.Parse(probe)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return "", fmt.Errorf("线路地址必须是 http/https 完整地址，如 https://proxy.example.com/{suffix}")
@@ -136,22 +147,35 @@ func validateEgressRouteTemplate(raw string) (string, error) {
 	return strings.TrimSuffix(value, "/"), nil
 }
 
-// resolveEgressRouteBase expands {suffix} for one site and returns the base
-// URL requests are forwarded to. suffix is the site path prefix ("/fy") or
-// "" for host/port sites.
-func resolveEgressRouteBase(template, suffix string) (*url.URL, error) {
+// resolveEgressRouteBase expands {suffix} / {upstream} for one site and
+// returns the base URL requests are forwarded to. suffix is the site path
+// prefix ("/fy") or "" for host/port sites; targetURL is the site upstream
+// (only its scheme://host[:port] origin fills {upstream}).
+func resolveEgressRouteBase(template, suffix, targetURL string) (*url.URL, error) {
 	name := strings.Trim(suffix, "/")
 	if name == "" && strings.Contains(template, "{suffix}") {
 		return nil, fmt.Errorf("域名站点不能使用带{suffix}的线路，请用固定路径线路")
 	}
 	expanded := strings.ReplaceAll(template, "{suffix}", name)
+	prefixLine := strings.Contains(template, "{upstream}")
+	if prefixLine {
+		target, err := url.Parse(strings.TrimSpace(targetURL))
+		if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
+			return nil, fmt.Errorf("{upstream} 线路需要站点有有效的上游地址")
+		}
+		origin := target.Scheme + "://" + target.Host
+		expanded = strings.ReplaceAll(expanded, "{upstream}", origin)
+	}
 	parsed, err := url.Parse(expanded)
 	if err != nil || parsed.Host == "" {
 		return nil, fmt.Errorf("invalid egress route template")
 	}
-	// Collapse duplicate slashes from template joins.
-	for strings.Contains(parsed.Path, "//") {
-		parsed.Path = strings.ReplaceAll(parsed.Path, "//", "/")
+	if !prefixLine {
+		// Collapse duplicate slashes from template joins. Prefix lines keep
+		// the "//" of the embedded upstream URL intact.
+		for strings.Contains(parsed.Path, "//") {
+			parsed.Path = strings.ReplaceAll(parsed.Path, "//", "/")
+		}
 	}
 	parsed.Path = strings.TrimSuffix(parsed.Path, "/")
 	parsed.RawPath = ""
@@ -328,7 +352,7 @@ func (pm *ProxyManager) resolveSiteEgress(site Site) (*resolvedEgress, error) {
 		if !route.Enabled {
 			return nil, fmt.Errorf("egress route %q is disabled (fail closed, no direct fallback)", route.Name)
 		}
-		base, err := resolveEgressRouteBase(route.URLTemplate, site.PathPrefix)
+		base, err := resolveEgressRouteBase(route.URLTemplate, site.PathPrefix, site.TargetURL)
 		if err != nil {
 			return nil, fmt.Errorf("egress route %q: %w", route.Name, err)
 		}
@@ -628,16 +652,22 @@ func (a *App) handleEgressRouteTest(w http.ResponseWriter, r *http.Request, id i
 		return
 	}
 	suffix := strings.TrimSpace(req.Suffix)
-	if suffix == "" {
-		sites, _ := a.db.ListSites()
-		for _, site := range sites {
-			if site.EgressType == egressTypeRoute && site.EgressID == id && site.PathPrefix != "" {
+	targetURL := ""
+	sites, _ := a.db.ListSites()
+	for _, site := range sites {
+		if site.EgressType == egressTypeRoute && site.EgressID == id {
+			if suffix == "" {
 				suffix = site.PathPrefix
-				break
 			}
+			targetURL = site.TargetURL
+			break
 		}
 	}
-	base, err := resolveEgressRouteBase(route.URLTemplate, suffix)
+	if strings.Contains(route.URLTemplate, "{upstream}") && targetURL == "" {
+		a.jsonErr(w, http.StatusBadRequest, "这是 {upstream} 前缀线路，先把某个站点分配到这条线路再测速")
+		return
+	}
+	base, err := resolveEgressRouteBase(route.URLTemplate, suffix, targetURL)
 	if err != nil {
 		a.jsonErr(w, http.StatusBadRequest, err.Error())
 		return
