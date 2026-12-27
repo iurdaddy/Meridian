@@ -1671,6 +1671,57 @@ tbody tr:hover {
 .dashboard-site-status td {
   font-size: 12px;
 }
+.dashboard-site-status .dashboard-col-name {
+  min-width: 150px;
+  max-width: 220px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dashboard-site-status .dashboard-col-status {
+  white-space: nowrap;
+}
+.dashboard-site-status .dashboard-col-target {
+  max-width: 200px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dashboard-site-name-link {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+@media (max-width: 768px) {
+  .dashboard-site-status table {
+    min-width: 0;
+    table-layout: fixed;
+    width: 100%;
+  }
+  .dashboard-site-status .dashboard-col-secondary {
+    display: none;
+  }
+  .dashboard-site-status th,
+  .dashboard-site-status td {
+    padding-left: 10px;
+    padding-right: 6px;
+  }
+  .dashboard-site-status .dashboard-col-name {
+    width: 38%;
+    min-width: 0;
+    max-width: none;
+  }
+  .dashboard-site-status .dashboard-col-status {
+    width: 24%;
+  }
+  .dashboard-site-status .dashboard-col-target {
+    width: auto;
+    max-width: none;
+  }
+}
 .dashboard-site-name-link {
   padding: 0;
   border: 0;

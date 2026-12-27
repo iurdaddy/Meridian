@@ -97,7 +97,7 @@ function renderDashboard() {
         <div style="overflow-x:auto">
           <table>
             <thead><tr>
-              <th>站点</th><th>状态</th><th>回源地址</th><th>UA 模式</th><th>入口</th><th>实时网速</th><th>已用流量</th><th>缓存大小</th><th class="dashboard-site-chevron-head" aria-hidden="true"></th>
+              <th class="dashboard-col-name">站点</th><th class="dashboard-col-status">状态</th><th class="dashboard-col-target">回源地址</th><th class="dashboard-col-secondary">UA 模式</th><th class="dashboard-col-secondary">入口</th><th class="dashboard-col-secondary">实时网速</th><th class="dashboard-col-secondary">已用流量</th><th class="dashboard-col-secondary">缓存大小</th><th class="dashboard-site-chevron-head" aria-hidden="true"></th>
             </tr></thead>
             <tbody id="dash-table"></tbody>
           </table>
@@ -1073,14 +1073,14 @@ function renderDashboardTableRows() {
   }
   tbody.innerHTML = dashboardSites.map(s => `
       <tr>
-        <td style="font-weight:600"><button type="button" class="dashboard-site-name-link" data-site-logs="${Number(s.id)}" title="查看该站点日志">${esc(s.name)}</button></td>
-        <td><span class="status-badge"><span class="status-led ${s.running ? 'on' : 'off'}"></span>${s.running ? '运行中' : '已停止'}</span></td>
-        <td class="mono">${esc(s.target_url)}</td>
-        <td><span class="pill ${uaClassMap[s.ua_mode] || 'pill-blue'}">${esc(uaNameMap[s.ua_mode] || s.ua_mode)}</span></td>
-        <td class="mono">${dashboardIngressLabel(s)}</td>
-		<td>${dashboardSpeedMarkup(s._liveSpeed)}</td>
-        <td>${formatBytes(s.monthly_traffic != null ? s.monthly_traffic : s.traffic_used)}</td>
-        <td>${formatBytes(s.cache_size_bytes)}</td>
+        <td class="dashboard-col-name"><button type="button" class="dashboard-site-name-link" data-site-logs="${Number(s.id)}" title="查看该站点日志">${esc(s.name)}</button></td>
+        <td class="dashboard-col-status"><span class="status-badge"><span class="status-led ${s.running ? 'on' : 'off'}"></span>${s.running ? '运行中' : '已停止'}</span></td>
+        <td class="mono dashboard-col-target" title="${esc(s.target_url)}">${esc(s.target_url)}</td>
+        <td class="dashboard-col-secondary"><span class="pill ${uaClassMap[s.ua_mode] || 'pill-blue'}">${esc(uaNameMap[s.ua_mode] || s.ua_mode)}</span></td>
+        <td class="mono dashboard-col-secondary">${dashboardIngressLabel(s)}</td>
+		<td class="dashboard-col-secondary">${dashboardSpeedMarkup(s._liveSpeed)}</td>
+        <td class="dashboard-col-secondary">${formatBytes(s.monthly_traffic != null ? s.monthly_traffic : s.traffic_used)}</td>
+        <td class="dashboard-col-secondary">${formatBytes(s.cache_size_bytes)}</td>
         <td class="dashboard-site-chevron" aria-hidden="true">›</td>
       </tr>
     `).join('');

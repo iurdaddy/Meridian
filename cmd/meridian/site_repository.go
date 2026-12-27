@@ -515,6 +515,12 @@ func (d *DB) updateSiteRecord(site Site, restoreRevision bool) error {
 	if err != nil {
 		return err
 	}
+	// Log rows snapshot the site name at request time; a rename must
+	// rewrite those snapshots in the same transaction so the log page
+	// and reports never keep showing the old name.
+	if _, err := tx.Exec("UPDATE request_logs SET site_name=? WHERE site_id=? AND site_name<>?", site.Name, site.ID, site.Name); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

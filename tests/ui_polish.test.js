@@ -220,3 +220,10 @@ test('floating back-to-top button watches window and log scrollers', () => {
   assert.match(cssSource, /\.back-to-top \{[^}]*position: fixed;[^}]*right: max\(18px, env\(safe-area-inset-right\)\);[^}]*bottom: calc\(18px \+ env\(safe-area-inset-bottom\)\);[^}]*z-index: 900;[^}]*border-radius: 50%;[^}]*backdrop-filter: var\(--glass-blur\);[^}]*visibility: hidden;/s);
   assert.match(cssSource, /\.back-to-top\.visible \{[^}]*opacity: 1;[^}]*visibility: visible;[^}]*pointer-events: auto;/s);
 });
+
+test('dashboard site table keeps names on one line on mobile', () => {
+  assert.match(dashboardSource, /dashboard-col-name/);
+  assert.match(dashboardSource, /dashboard-col-target/);
+  assert.match(cssSource, /\.dashboard-site-status \.dashboard-col-name \{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/);
+  assert.match(cssSource, /@media \(max-width: 768px\)[\s\S]*?\.dashboard-site-status \.dashboard-col-secondary \{\s*display: none;/);
+});
