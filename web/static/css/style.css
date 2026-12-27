@@ -1672,8 +1672,9 @@ tbody tr:hover {
   font-size: 12px;
 }
 .dashboard-site-status .dashboard-col-name {
-  min-width: 150px;
-  max-width: 220px;
+  /* Adaptive: shrink to the longest site name, cap at 180px. */
+  width: 1%;
+  max-width: 180px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -1689,6 +1690,7 @@ tbody tr:hover {
   text-overflow: ellipsis;
 }
 .dashboard-site-name-link {
+  display: inline-block;
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
@@ -1711,8 +1713,6 @@ tbody tr:hover {
     position: sticky;
     left: 0;
     z-index: 2;
-    min-width: 150px;
-    max-width: 220px;
     background: var(--panel, #12161f);
   }
   .dashboard-site-status thead .dashboard-col-name {

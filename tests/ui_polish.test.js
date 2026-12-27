@@ -228,5 +228,8 @@ test('dashboard site table keeps names on one line on mobile', () => {
   // Mobile hides no columns: table scrolls horizontally, name pinned left.
   assert.doesNotMatch(cssSource, /\.dashboard-col-secondary \{\s*display: none;/);
   assert.match(cssSource, /@media \(max-width: 768px\)[\s\S]*?\.dashboard-site-status table \{\s*min-width: 860px;/);
-  assert.match(cssSource, /@media \(max-width: 768px\)[\s\S]*?\.dashboard-site-status \.dashboard-col-name \{[^}]*position: sticky;[^}]*left: 0;[^}]*min-width: 150px;/);
+  assert.match(cssSource, /@media \(max-width: 768px\)[\s\S]*?\.dashboard-site-status \.dashboard-col-name \{[^}]*position: sticky;[^}]*left: 0;/);
+  // Name column adapts to longest name, capped at 180px (no fixed min-width).
+  assert.match(cssSource, /\.dashboard-site-status \.dashboard-col-name \{[^}]*width: 1%;[^}]*max-width: 180px;/);
+  assert.doesNotMatch(cssSource, /\.dashboard-site-status \.dashboard-col-name \{[^}]*min-width:/);
 });
