@@ -320,9 +320,20 @@ func (d *DB) migrateOnce() error {
 		config_json TEXT NOT NULL DEFAULT '{}',
 		enabled INTEGER NOT NULL DEFAULT 1,
 		source TEXT NOT NULL DEFAULT 'manual',
+		traffic_in BIGINT NOT NULL DEFAULT 0,
+		traffic_out BIGINT NOT NULL DEFAULT 0,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
+	CREATE TABLE IF NOT EXISTS egress_subscription (
+		id INTEGER PRIMARY KEY CHECK (id=1),
+		url TEXT NOT NULL DEFAULT '',
+		interval_hours INTEGER NOT NULL DEFAULT 0,
+		last_updated_at DATETIME,
+		last_error TEXT NOT NULL DEFAULT '',
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	INSERT OR IGNORE INTO egress_subscription (id) VALUES (1);
 	`); err != nil {
 		return err
 	}
@@ -491,6 +502,20 @@ func (d *DB) migrateOnce() error {
 	}
 	if err := ensurePanelSettingsListenPortSchema(ctx, conn); err != nil {
 		return err
+	}
+	for _, migration := range []struct{ column, sql string }{
+		{"traffic_in", "ALTER TABLE egress_nodes ADD COLUMN traffic_in BIGINT NOT NULL DEFAULT 0"},
+		{"traffic_out", "ALTER TABLE egress_nodes ADD COLUMN traffic_out BIGINT NOT NULL DEFAULT 0"},
+	} {
+		var exists int
+		if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('egress_nodes') WHERE name=?", migration.column).Scan(&exists); err != nil {
+			return err
+		}
+		if exists == 0 {
+			if _, err := conn.ExecContext(ctx, migration.sql); err != nil {
+				return err
+			}
+		}
 	}
 	for _, migration := range []struct{ column, sql string }{
 		{"inbound_colo", "ALTER TABLE request_logs ADD COLUMN inbound_colo TEXT NOT NULL DEFAULT ''"},

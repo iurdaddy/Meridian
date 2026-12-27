@@ -664,10 +664,14 @@ function bindUpdateSettings(page) {
 // --- 出口线路 (egress routing) ---
 let egressOverviewCache = null;
 let egressEditingRouteID = 0;
+let egressActiveTab = 'routes';
+let egressNodeSearch = '';
+let egressNodeLatency = {}; // node id -> {ok, latency_ms, error}
+let egressNodeSortByLatency = false;
 
 function renderEgressShell() {
   return `<section class="settings-panel"><header><h2>出口线路</h2></header>
-    <p class="settings-panel-help">决定每个站点从哪条路去访问它的 Emby 服务器。默认是本机直连；也可以让某个站点改走第三方反代线路（如 Cloudflare Worker），或走代理节点。分配了线路/节点的站点如果出口不通会直接报错，不会偷偷改回本机直连。</p>
+    <p class="settings-panel-help">每个站点可选反代线路或代理节点出口，默认本机直连；出口不通直接报错，不回落直连。</p>
     <div id="egress-body"><div class="settings-loading">正在读取出口线路…</div></div>
   </section>`;
 }
@@ -698,10 +702,13 @@ function egressRouteRows(routes) {
 }
 
 function egressNodeRows(nodes, kernel) {
-  if (!nodes.length) return '<p class="access-empty">还没有代理节点，粘贴节点链接或填机场订阅地址导入。</p>';
+  if (!nodes.length) return egressNodeSearch
+    ? '<p class="access-empty">没有匹配的节点，换个关键词试试。</p>'
+    : '<p class="access-empty">还没有代理节点，粘贴节点链接或填机场订阅地址导入。</p>';
   return nodes.map(node => `<div class="access-block-row egress-row">
     <span class="access-block-main"><span class="access-block-ip">${esc(node.name)}${node.enabled ? '' : '（已停用）'}</span>
-    <span class="access-block-note">${esc(node.protocol)} · ${esc(node.server)}:${node.port} · ${node.source === 'subscription' ? '订阅导入' : '手动导入'} · ${node.site_count} 个站点在用${node.needs_kernel && !kernel.installed ? ' · 需要先安装 xray 内核' : ''}</span></span>
+    <span class="access-block-note">${esc(node.protocol)} · ${esc(node.server)}:${node.port} · ${node.source === 'subscription' ? '订阅导入' : '手动导入'} · ${node.site_count} 个站点在用${node.needs_kernel && !kernel.installed ? ' · 需要先安装 xray 内核' : ''}</span>
+    <span class="access-block-note">流量 ↓${formatBytes(node.traffic_in || 0)} ↑${formatBytes(node.traffic_out || 0)}${egressNodeLatency[node.id] ? ' · ' + esc(egressTestLabel(egressNodeLatency[node.id])) : ''}</span></span>
     <span class="egress-actions">
       <button type="button" class="access-unblock-btn" data-egress-node-test="${node.id}">测速</button>
       <button type="button" class="access-unblock-btn" data-egress-node-toggle="${node.id}" data-enabled="${node.enabled ? '1' : '0'}">${node.enabled ? '停用' : '启用'}</button>
@@ -727,23 +734,67 @@ function egressAssignmentRows(data) {
   </div>`).join('');
 }
 
+function egressFilteredNodes(data) {
+  const keyword = egressNodeSearch.trim().toLowerCase();
+  let nodes = keyword
+    ? data.nodes.filter(node => [node.name, node.protocol, node.server]
+      .some(value => String(value || '').toLowerCase().includes(keyword)))
+    : [...data.nodes];
+  if (egressNodeSortByLatency) {
+    const rank = node => {
+      const result = egressNodeLatency[node.id];
+      if (!result) return Number.MAX_SAFE_INTEGER - 1;
+      return result.ok ? result.latency_ms : Number.MAX_SAFE_INTEGER;
+    };
+    nodes.sort((a, b) => rank(a) - rank(b));
+  }
+  return nodes;
+}
+
 function paintEgress(page = document.getElementById('page-global-settings')) {
   const body = page && page.querySelector('#egress-body');
   if (!body || !egressOverviewCache) return;
   const data = egressOverviewCache;
   const kernel = data.kernel || {};
-  body.innerHTML = `
-  <div class="egress-block">
-    <h3 class="egress-block-title">默认出口</h3>
-    <p class="settings-panel-help">本机直连：站点直接用这台服务器的 IP 访问 Emby。没有单独分配出口的站点都走这里。</p>
-    <p class="settings-panel-help">xray 内核（ss / vmess / vless / trojan / hysteria2 节点需要）：${kernel.installed
-      ? `已就绪${kernel.version ? ' · ' + esc(kernel.version) : ''}${kernel.managed ? '（面板下载管理）' : '（系统已安装）'}`
-      : '未安装。socks5 / http 节点不需要内核，可以直接用。'}
-    ${kernel.installed ? '' : '<button type="button" class="telegram-btn" id="egress-kernel-install">安装 xray 内核</button>'}</p>
-  </div>
-  <div class="egress-block">
-    <h3 class="egress-block-title">第三方反代线路</h3>
-    <p class="settings-panel-help">把站点请求转发给另一个反代服务（如 Cloudflare Worker），由它去访问 Emby。地址里可以用 {suffix} 代表站点后缀，如 https://proxy.example.com/{suffix}：后缀为 fy 的站点请求会发到 https://proxy.example.com/fy/emby/...。域名站点没有后缀，不能用带 {suffix} 的线路，要给它建一条固定路径线路，如 https://proxy.example.com/sntp。</p>
+  const tab = (id, label) => `<button type="button" class="egress-subtab${egressActiveTab === id ? ' active' : ''}" data-egress-tab="${id}">${label}</button>`;
+  const status = `<div class="egress-status">
+    <span>默认出口：本机直连</span>
+    <span>xray 内核：${kernel.installed ? '已就绪' + (kernel.version ? ' · ' + esc(kernel.version) : '') : '未安装（ss / vmess / vless / trojan / hysteria2 节点需要）'}</span>
+    ${kernel.installed ? '' : '<button type="button" class="telegram-btn" id="egress-kernel-install">安装 xray 内核</button>'}
+  </div>`;
+  const tabs = `<div class="egress-subtabs">${tab('routes', '反代线路')}${tab('nodes', '代理节点')}${tab('assign', '站点出口分配')}</div>`;
+  let content = '';
+  if (egressActiveTab === 'nodes') {
+    content = `<div class="egress-block">
+    <p class="settings-panel-help">支持链接与 Surge / Loon / Quantumult X 格式，一行一个；也可拉取机场订阅。凭据只存本机数据库。</p>
+    <div class="egress-node-toolbar">
+      <input type="search" class="form-input egress-node-search" id="egress-node-search" placeholder="搜索节点（名称 / 协议 / 服务器）" value="${esc(egressNodeSearch)}" spellcheck="false">
+      <button type="button" class="telegram-btn" id="egress-node-test-all">一键测速</button>
+    </div>
+    <p class="settings-panel-help" id="egress-node-test-progress" hidden></p>
+    <div class="access-block-list egress-list egress-node-list" id="egress-node-list">${egressNodeRows(egressFilteredNodes(data), kernel)}</div>
+    <label class="settings-field"><span>粘贴节点链接</span><div><textarea class="form-input" id="egress-node-import" rows="3" spellcheck="false" placeholder="socks5://… / ss://… / vmess://… 一行一个"></textarea></div></label>
+    <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-node-import-btn">导入节点</button></div>
+    <div class="access-add-grid egress-sub-form">
+      ${settingsText('egress-subscription-url', '机场订阅地址', (data.subscription && data.subscription.url) || '', 'https://example.com/sub?token=…', '')}
+    </div>
+    <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-subscription-btn">拉取订阅并导入</button></div>
+    <div class="access-add-grid egress-sub-form">
+      <label class="settings-field"><span>定期更新订阅</span><div><select class="form-select" id="egress-subscription-interval">
+        ${[0, 6, 12, 24, 72].map(hours => `<option value="${hours}" ${(data.subscription && data.subscription.interval_hours) === hours ? 'selected' : ''}>${hours === 0 ? '关闭' : '每 ' + hours + ' 小时'}</option>`).join('')}
+      </select></div></label>
+    </div>
+    <p class="settings-panel-help">${data.subscription && data.subscription.last_updated_at ? '上次更新：' + esc(data.subscription.last_updated_at) : '还没有更新记录'}${data.subscription && data.subscription.last_error ? ' · 上次失败：' + esc(data.subscription.last_error) : ''}。定期更新会原地刷新订阅节点，站点分配保持不变。</p>
+    <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-subscription-settings-btn">保存定期更新设置</button></div>
+  </div>`;
+  } else if (egressActiveTab === 'assign') {
+    content = `<div class="egress-block">
+    <p class="settings-panel-help">每个站点选自己的出口，改完立即生效（站点会自动重启）。</p>
+    <div class="access-block-list egress-list egress-assign-list">${egressAssignmentRows(data)}</div>
+  </div>`;
+  } else {
+    content = `<div class="egress-block">
+    <p class="settings-panel-help">把站点请求转发给反代服务（如 Cloudflare Worker）。地址可用 {suffix} 代表站点后缀，如 https://proxy.example.com/{suffix}；域名站点没有后缀，要用固定路径线路，如 https://proxy.example.com/sntp。</p>
     <div class="access-block-list egress-list">${egressRouteRows(data.routes)}</div>
     <div class="access-add-grid egress-route-form">
       ${settingsText('egress-route-name', '线路名称', '', '如：CF Worker', '')}
@@ -754,23 +805,9 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
       <button type="button" class="telegram-btn" id="egress-route-cancel" hidden>取消编辑</button>
       <button type="button" class="telegram-btn primary" id="egress-route-save">添加线路</button>
     </div>
-  </div>
-  <div class="egress-block">
-    <h3 class="egress-block-title">代理节点</h3>
-    <p class="settings-panel-help">支持 socks5 / http / https / ss / vmess / vless / trojan / hysteria2 链接，也支持 Surge / Loon / Quantumult X 的节点格式，一行一个；也可以填机场订阅地址自动拉取。节点凭据只保存在本机数据库里，不会显示在页面上。</p>
-    <div class="access-block-list egress-list">${egressNodeRows(data.nodes, kernel)}</div>
-    <label class="settings-field"><span>粘贴节点链接</span><div><textarea class="form-input" id="egress-node-import" rows="3" spellcheck="false" placeholder="socks5://… / ss://… / vmess://… 一行一个"></textarea></div></label>
-    <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-node-import-btn">导入节点</button></div>
-    <div class="access-add-grid egress-sub-form">
-      ${settingsText('egress-subscription-url', '机场订阅地址', '', 'https://example.com/sub?token=…', '')}
-    </div>
-    <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-subscription-btn">拉取订阅并导入</button></div>
-  </div>
-  <div class="egress-block">
-    <h3 class="egress-block-title">按站点分配</h3>
-    <p class="settings-panel-help">每个站点选自己的出口，改完立即生效（站点会自动重启）。也可以在编辑站点时改。</p>
-    <div class="access-block-list egress-list">${egressAssignmentRows(data)}</div>
   </div>`;
+  }
+  body.innerHTML = status + tabs + content;
   bindEgress(page);
 }
 
@@ -785,6 +822,23 @@ function bindEgress(page) {
     if (message) Toast.success(message);
     egressEditingRouteID = 0;
     await loadEgress(page);
+  };
+  page.querySelectorAll('[data-egress-tab]').forEach(button => {
+    button.onclick = () => {
+      egressActiveTab = button.dataset.egressTab;
+      egressEditingRouteID = 0;
+      button.blur();
+      paintEgress(page);
+    };
+  });
+  const nodeSearch = page.querySelector('#egress-node-search');
+  if (nodeSearch) nodeSearch.oninput = () => {
+    egressNodeSearch = nodeSearch.value;
+    const list = page.querySelector('#egress-node-list');
+    if (list && egressOverviewCache) {
+      list.innerHTML = egressNodeRows(egressFilteredNodes(egressOverviewCache), egressOverviewCache.kernel || {});
+      bindEgressNodeButtons(page, refresh);
+    }
   };
   const kernelInstall = page.querySelector('#egress-kernel-install');
   if (kernelInstall) kernelInstall.onclick = async () => {
@@ -868,6 +922,44 @@ function bindEgress(page) {
       } finally { button.disabled = false; }
     };
   });
+  const testAllButton = page.querySelector('#egress-node-test-all');
+  if (testAllButton) testAllButton.onclick = async () => {
+    const nodes = (egressOverviewCache && egressOverviewCache.nodes) || [];
+    if (!nodes.length) return Toast.error('还没有代理节点');
+    const progress = page.querySelector('#egress-node-test-progress');
+    testAllButton.disabled = true;
+    let done = 0;
+    const queue = [...nodes];
+    const worker = async () => {
+      while (queue.length) {
+        const node = queue.shift();
+        try { egressNodeLatency[node.id] = await API.testEgressNode(node.id); }
+        catch (error) { egressNodeLatency[node.id] = { ok: false, error: error.message }; }
+        done++;
+        if (progress) { progress.hidden = false; progress.textContent = `测速中 ${done}/${nodes.length}…`; }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(8, nodes.length) }, worker));
+    egressNodeSortByLatency = true;
+    const okCount = nodes.filter(node => egressNodeLatency[node.id] && egressNodeLatency[node.id].ok).length;
+    Toast.success(`测速完成：${okCount}/${nodes.length} 个节点可用，已按延迟排序`);
+    paintEgress(page);
+  };
+  const subscriptionSettingsButton = page.querySelector('#egress-subscription-settings-btn');
+  if (subscriptionSettingsButton) subscriptionSettingsButton.onclick = async () => {
+    subscriptionSettingsButton.disabled = true;
+    try {
+      egressOverviewCache = await API.saveEgressSubscriptionSettings({
+        url: page.querySelector('#egress-subscription-url').value.trim(),
+        interval_hours: Number(page.querySelector('#egress-subscription-interval').value) || 0,
+      });
+      Toast.success('定期更新设置已保存');
+      paintEgress(page);
+    } catch (error) {
+      Toast.error(error.message);
+      subscriptionSettingsButton.disabled = false;
+    }
+  };
   const importButton = page.querySelector('#egress-node-import-btn');
   if (importButton) importButton.onclick = async () => {
     const text = page.querySelector('#egress-node-import').value.trim();
@@ -900,6 +992,11 @@ function bindEgress(page) {
       subscriptionButton.textContent = '拉取订阅并导入';
     }
   };
+  bindEgressNodeButtons(page, refresh);
+  bindEgressAssign(page);
+}
+
+function bindEgressNodeButtons(page, refresh) {
   page.querySelectorAll('[data-egress-node-test]').forEach(button => {
     button.onclick = async () => {
       const result = page.querySelector(`[data-egress-node-result="${button.dataset.egressNodeTest}"]`);
@@ -928,6 +1025,9 @@ function bindEgress(page) {
       catch (error) { Toast.error(error.message); }
     };
   });
+}
+
+function bindEgressAssign(page) {
   page.querySelectorAll('[data-egress-assign]').forEach(select => {
     select.onchange = async () => {
       const [type, id] = select.value.split(':');

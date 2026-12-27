@@ -5501,10 +5501,21 @@ body.is-site-dragging {
 }
 
 /* 出口线路 (egress routing) */
-.egress-block { margin-top: 22px; }
-.egress-block:first-child { margin-top: 6px; }
-.egress-block-title { font-size: 14px; margin: 0 0 6px; color: var(--white-87); }
+.egress-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 6px; color: var(--white-60); font-size: 12.5px; }
+.egress-subtabs { display: flex; gap: 6px; margin-top: 14px; }
+.egress-subtab { flex: 1; min-height: 38px; padding: 8px 4px; border-radius: 9px; background: var(--surface); color: var(--white-60); font-size: 13px; white-space: nowrap; }
+.egress-subtab.active { background: var(--blue-dim); color: var(--blue); font-weight: 600; }
+@media (hover: hover) and (pointer: fine) {
+  .egress-subtab:hover:not(.active) { color: var(--white); }
+}
+.egress-subtab:focus:not(:focus-visible),
+.egress-subtab:active:not(.active) { background: var(--surface); }
+.egress-block { margin-top: 16px; }
 .egress-list { max-height: none; }
+.egress-node-toolbar { display: flex; gap: 8px; margin-bottom: 10px; }
+.egress-node-toolbar .egress-node-search { flex: 1; min-width: 0; }
+.egress-node-toolbar .telegram-btn { flex: none; }
+.egress-node-list, .egress-assign-list { max-height: 512px; overflow-y: auto; overscroll-behavior: contain; }
 .egress-row { grid-template-columns: minmax(0, 1fr) auto; }
 .egress-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .egress-test-result { grid-column: 1 / -1; color: var(--white-60); font-size: 12px; min-height: 0; }

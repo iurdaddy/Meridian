@@ -60,7 +60,7 @@ test('egress settings page exposes routes, nodes and assignments', () => {
   const js = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/global-settings.js'), 'utf8');
   const api = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/api.js'), 'utf8');
   assert.match(js, /button\('egress', '出口线路'\)/);
-  for (const phrase of ['默认出口', '本机直连', '第三方反代线路', '代理节点', '按站点分配', '机场订阅地址', '安装 xray 内核']) {
+  for (const phrase of ['默认出口', '本机直连', '反代线路', '代理节点', '站点出口分配', '机场订阅地址', '安装 xray 内核', 'egress-node-search', 'data-egress-tab', '一键测速', '定期更新订阅', 'traffic_in']) {
     assert.match(js, new RegExp(phrase));
   }
   for (const method of ['getEgress', 'createEgressRoute', 'testEgressRoute', 'importEgressNodes', 'importEgressSubscription', 'testEgressNode', 'installEgressKernel', 'assignSiteEgress']) {

@@ -12,13 +12,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -911,50 +909,26 @@ func (a *App) handleEgressNodeSubscription(w http.ResponseWriter, r *http.Reques
 		a.jsonErr(w, http.StatusBadRequest, "订阅地址必须是 http/https 完整地址")
 		return
 	}
-	// The subscription URL is administrator-supplied and fetching it is the
-	// feature; cap size/time/redirects so a bad URL cannot hang the panel.
-	client := &http.Client{
-		Timeout: 20 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return fmt.Errorf("订阅地址跳转次数过多")
-			}
-			return nil
-		},
-	}
-	fetchReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, subscriptionURL, nil)
+	configs, failed, ignored, err := fetchEgressSubscription(r.Context(), subscriptionURL)
 	if err != nil {
-		a.jsonErr(w, http.StatusBadRequest, "订阅地址有误")
+		a.jsonErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	// Ask for the generic base64 link list most providers serve to v2ray
-	// clients; Clash YAML is parsed too if that is what comes back.
-	fetchReq.Header.Set("User-Agent", "v2rayN/6.0")
-	resp, err := client.Do(fetchReq)
-	if err != nil {
-		// Do not echo err: url.Error includes the subscription URL, which
-		// usually carries a token.
-		a.jsonErr(w, http.StatusBadGateway, "拉取订阅失败：无法连接订阅地址")
-		return
+	a.siteLifecycleMu.Lock()
+	imported, updated, removed, changedIDs, syncErr := a.syncEgressSubscriptionNodes(configs)
+	if syncErr == nil {
+		for _, nodeID := range changedIDs {
+			_ = a.restartEgressSites(egressTypeNode, nodeID)
+		}
+		// Remember the URL so periodic refresh can reuse it.
+		if settings, settingsErr := a.db.getEgressSubscription(); settingsErr == nil {
+			_ = a.db.saveEgressSubscription(subscriptionURL, settings.IntervalHours)
+		}
+		_, _ = a.db.db.Exec("UPDATE egress_subscription SET last_updated_at=CURRENT_TIMESTAMP, last_error='' WHERE id=1")
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		a.jsonErr(w, http.StatusBadGateway, fmt.Sprintf("拉取订阅失败：HTTP %d", resp.StatusCode))
-		return
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
-	if err != nil || len(body) > 4<<20 {
-		a.jsonErr(w, http.StatusBadGateway, "订阅内容过大或读取失败")
-		return
-	}
-	configs, failures, ignored, err := parseEgressNodeListDetailed(string(body))
-	if err != nil {
-		a.jsonErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	imported, skipped, err := a.importEgressNodeConfigs(configs, "subscription")
-	if err != nil {
-		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+	a.siteLifecycleMu.Unlock()
+	if syncErr != nil {
+		a.jsonErr(w, http.StatusInternalServerError, syncErr.Error())
 		return
 	}
 	overview, err := a.egressOverview()
@@ -963,8 +937,9 @@ func (a *App) handleEgressNodeSubscription(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	overview["imported"] = imported
-	overview["skipped"] = skipped
-	overview["failed"] = len(failures)
+	overview["skipped"] = updated
+	overview["removed"] = removed
+	overview["failed"] = failed
 	overview["ignored"] = ignored
 	a.jsonOK(w, overview)
 }

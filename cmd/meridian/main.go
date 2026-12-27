@@ -35,7 +35,7 @@ const (
 var startTime = time.Now()
 
 // appVersion is overridable at build time via -ldflags "-X main.appVersion=vX.Y.Z".
-var appVersion = "v1.14.2-custom.66"
+var appVersion = "v1.14.2-custom.67"
 
 func main() {
 	if handled, err := runCommandLine(os.Args[1:], os.Stdin, os.Stdout); handled {
@@ -237,6 +237,7 @@ func main() {
 		restartCh:         make(chan struct{}),
 	}
 	go runPanelCertificateRenewalScheduler(ctx, db, panelCertificates)
+	go app.runEgressSubscriptionScheduler(ctx)
 	go app.runTelegramBot(ctx)
 
 	mux := http.NewServeMux()
