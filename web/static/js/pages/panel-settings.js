@@ -37,7 +37,7 @@ async function renderTLSSettings() {
       ? '这是反向代理的内部回源端口，不能只在面板修改。需要切换时请使用安装器或同步调整部署配置。'
       : '保存后需应用并重启。新端口还需在云防火墙或容器映射中放行。';
     page.innerHTML = `<div class="settings-layout fade-up">${globalSettingsNav('tls')}<main class="settings-content">
-      <section class="settings-panel" id="p-endpoint-settings">
+      <section class="settings-panel settings-panel-narrow" id="p-endpoint-settings">
         <header><h2>面板访问地址</h2></header>
         <div class="panel-endpoint-current"><span>当前访问地址</span><strong class="mono">${esc(activeURL)}</strong><small>${status.external_proxy ? '外部反向代理管理入口' : status.tls_enabled ? 'Meridian 原生 HTTPS 已启用' : 'Meridian HTTP'}</small></div>
         ${status.external_proxy || !status.active_access_url ? '' : `<p class="form-help">Meridian 监听地址：<span class="mono">${esc(status.active_access_url)}</span>。经由代理访问时，浏览器地址和证书可能不同；原生端口需单独放行。</p>`}
@@ -51,31 +51,31 @@ async function renderTLSSettings() {
         </div>
         <div class="settings-save-bar tls-settings-actions"><button class="telegram-btn" id="p-endpoint-check" type="button">检查配置</button><button class="telegram-btn primary" id="p-cert-save" type="button">检查并保存</button></div>
         <div class="panel-endpoint-validation" id="p-endpoint-validation" role="status" aria-live="polite"></div>
-        <p class="form-help">检查解析、代理端口、监听、站点冲突与证书条件；检查通过不代表云防火墙或外部转发已放行。</p>
+        <div class="settings-alert" role="alert">检查通过不代表云防火墙或外部转发已放行，新端口需另行放行。</div>
         <div class="settings-save-bar" ${status.restart_required ? '' : 'hidden'}><button class="telegram-btn primary" id="p-cert-restart" type="button" disabled>应用设置并重启</button></div>
       </section>
-      <section class="settings-panel">
+      <section class="settings-panel settings-panel-narrow">
         <header><h2>${status.external_proxy ? '当前证书由外部代理管理' : '配置原生 HTTPS 证书'}</h2></header>
         <p class="settings-panel-help">${status.external_proxy
-          ? '当前 HTTPS 由 Nginx、Caddy 或其他网关提供，证书需在该代理中管理。只添加路径后缀（例如 /cinema/）可直接复用现有地址和证书，无需申请泛域名证书。使用域名前缀时，代理还需配置对应的泛域名证书、DNS 和转发规则。'
-          : '路径后缀复用现有面板证书，无需额外申请。只有使用不同子域名的域名前缀入口，才需要覆盖这些域名的证书。'}</p>
+          ? '当前 HTTPS 由外部代理提供，证书在代理中管理。路径后缀可复用现有地址与证书；域名前缀还需代理配置泛域名证书、DNS 与转发。'
+          : '路径后缀复用现有面板证书，无需额外申请；域名前缀入口才需要覆盖对应子域名的证书。'}</p>
         <div ${status.external_proxy ? 'hidden' : ''}>
         <label class="settings-field"><span>证书来源</span><select class="form-select" id="p-cert-source"><option value="acme">自动申请（Cloudflare DNS）</option><option value="path">服务器文件路径</option><option value="upload">上传证书与私钥</option></select></label>
         <div id="p-source-acme" class="tls-source-fields">
-          <p class="settings-panel-help">通过 DNS 验证申请泛域名证书，签发后自动续期，无需开放 80 端口。请先保存节点泛域名。</p>
+          <p class="settings-panel-help">DNS 验证申请泛域名证书，自动续期，无需开放 80 端口；请先保存节点泛域名。</p>
           <label class="settings-field"><span>ACME 邮箱</span><input class="form-input" id="p-acme-email" type="email" value="${esc(status.acme_email || '')}" autocomplete="email" placeholder="admin@example.com"></label>
           <label class="settings-field"><span>Cloudflare DNS API Token</span><div class="secret-input-wrap"><input class="form-input" id="p-acme-token" type="password" autocomplete="new-password" maxlength="512" placeholder="${status.dns_api_token_configured ? '已保存，留空继续使用' : '填写 DNS API Token'}">${secretToggleButton('p-acme-token', 'Cloudflare DNS API Token')}</div><small>需要对应域名的 Zone:Read 与 DNS:Edit 权限。默认遮罩显示。</small></label>
           <label class="settings-check"><input id="p-acme-staging" type="checkbox"><span>测试签发（不替换当前证书）</span></label>
         </div>
         <div id="p-source-path" class="tls-source-fields" hidden>
-          <p class="settings-panel-help">读取服务器上的 PEM 文件；外部续期后会自动重新加载。Meridian 服务账户需要文件读取权限。</p>
+          <p class="settings-panel-help">读取服务器 PEM 文件，外部续期后自动重载；服务账户需有读取权限。</p>
           <label class="settings-field"><span>完整证书链路径</span><input class="form-input" id="p-certificate-path" value="${esc(status.certificate_path || '')}" placeholder="/etc/letsencrypt/live/example.com/fullchain.pem" autocomplete="off" spellcheck="false"></label>
           <label class="settings-field"><span>私钥路径</span><input class="form-input" id="p-private-key-path" value="${esc(status.private_key_path || '')}" placeholder="/etc/letsencrypt/live/example.com/privkey.pem" autocomplete="off" spellcheck="false"></label>
         </div>
         <div id="p-source-upload" class="tls-source-fields" hidden>
-          <p class="settings-panel-help">上传 PEM 格式的完整证书链和未加密私钥。更新证书时再次上传即可。</p>
-          <label class="settings-field"><span>完整证书链文件</span><input class="form-input" id="p-certificate-file" type="file" accept=".pem,.crt,.cer"></label>
-          <label class="settings-field"><span>私钥文件</span><input class="form-input" id="p-private-key-file" type="file" accept=".pem,.key"></label>
+          <p class="settings-panel-help">上传 PEM 完整证书链与未加密私钥；更新时再次上传即可。</p>
+          <label class="settings-field"><span>完整证书链文件</span>${filePickerHTML('p-certificate-file', '.pem,.crt,.cer')}</label>
+          <label class="settings-field"><span>私钥文件</span>${filePickerHTML('p-private-key-file', '.pem,.key')}</label>
         </div>
         <div class="settings-save-bar tls-settings-actions">
           <button class="telegram-btn primary" id="p-cert-apply" type="button" ${status.issuing ? 'disabled' : ''}>应用证书</button>
@@ -86,6 +86,7 @@ async function renderTLSSettings() {
     </main></div>`;
     bindGlobalSettingsNav(page);
     bindSecretToggles(page);
+    bindFilePickers(page);
     const get = id => page.querySelector(`#p-${id}`);
     const validationElement = get('endpoint-validation');
     const stillCurrent = () => Router.current === 'settings-tls' && page.querySelector('#p-endpoint-validation') === validationElement;
@@ -111,6 +112,19 @@ async function renderTLSSettings() {
       get('endpoint-check').disabled = busy;
       get('cert-apply').disabled = busy || dirty() || status.issuing || status.external_proxy || !validation || !validation.can_save;
       get('cert-restart').disabled = busy || dirty() || !validation || !validation.can_restart || !status.restart_required;
+      setDisabledReason(get('cert-save'), busy ? '正在处理…' : validation && !validation.can_save ? '配置检查未通过，见上方提示' : '');
+      setDisabledReason(get('endpoint-check'), busy ? '正在处理…' : '');
+      setDisabledReason(get('cert-apply'), busy ? '正在处理…'
+        : status.external_proxy ? '当前证书由外部代理管理'
+        : status.issuing ? '证书签发中，请稍候'
+        : dirty() ? '先保存域名与端口'
+        : !validation ? '先检查配置'
+        : !validation.can_save ? '配置检查未通过，见上方提示' : '');
+      setDisabledReason(get('cert-restart'), busy ? '正在处理…'
+        : !status.restart_required ? '没有待应用的设置，无需重启'
+        : dirty() ? '先保存域名与端口'
+        : !validation ? '先检查配置'
+        : !validation.can_restart ? '重启条件尚未满足，见上方提示' : '');
       for (const id of ['panel-domain', 'wildcard-domain', 'panel-listen-port']) get(id).disabled = busy;
       get('cert-save').textContent = busy ? '处理中…' : '检查并保存';
     };
@@ -213,7 +227,10 @@ async function renderTLSSettings() {
 function panelCertificateTime(value) {
   if (!value) return '尚无记录';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN', {hour12: false});
+  if (Number.isNaN(date.getTime())) return '—';
+  if (typeof meridianFormatDateTime === 'function') return meridianFormatDateTime(date.getTime());
+  const pad = n => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 function renderPanelCertificateStatus(status) {

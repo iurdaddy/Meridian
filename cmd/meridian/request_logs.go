@@ -94,6 +94,9 @@ type RequestLogFilter struct {
 type RequestLogsResponse struct {
 	Logs        []RequestLog `json:"logs"`
 	DroppedLogs uint64       `json:"dropped_logs"`
+	// HiddenLogs counts rows matching the time/site/category/status/
+	// search filters that the crawler/UA/exclude filters hid.
+	HiddenLogs int64 `json:"hidden_logs"`
 }
 
 type queuedRequestLog struct {
@@ -205,42 +208,49 @@ func (d *DB) ClearRequestLogs() error {
 }
 
 func (d *DB) ListRequestLogs(filter RequestLogFilter) ([]RequestLog, error) {
+	logs, _, err := d.ListRequestLogsWithHidden(filter)
+	return logs, err
+}
+
+func (d *DB) ListRequestLogsWithHidden(filter RequestLogFilter) ([]RequestLog, int64, error) {
 	if filter.FromMS < 0 || filter.ToMS < 0 || filter.FromMS > 0 && filter.ToMS > 0 && filter.FromMS > filter.ToMS {
-		return nil, fmt.Errorf("invalid request log time range")
+		return nil, 0, fmt.Errorf("invalid request log time range")
 	}
 	if filter.Category != "" && filter.Category != "all" && !validRequestLogCategory(filter.Category) {
-		return nil, fmt.Errorf("invalid request log category")
+		return nil, 0, fmt.Errorf("invalid request log category")
 	}
 	switch filter.StatusGroup {
 	case "", "all", "2xx", "3xx", "4xx", "5xx":
 	default:
-		return nil, fmt.Errorf("invalid request log status filter")
+		return nil, 0, fmt.Errorf("invalid request log status filter")
 	}
 	filter.Query = strings.TrimSpace(filter.Query)
 	if len(filter.Query) > 200 {
-		return nil, fmt.Errorf("request log search must not exceed 200 bytes")
+		return nil, 0, fmt.Errorf("request log search must not exceed 200 bytes")
 	}
 	if filter.Limit == 0 {
 		filter.Limit = 200
 	}
 	if filter.Limit < 1 || filter.Limit > 500 {
-		return nil, fmt.Errorf("request log limit must be between 1 and 500")
+		return nil, 0, fmt.Errorf("request log limit must be between 1 and 500")
 	}
-	conditions, args, err := filter.crawlerConditions()
+	hideConditions, hideArgs, err := filter.crawlerConditions()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	uaConditions, err := filter.uaConditions()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	conditions = append(conditions, uaConditions...)
+	hideConditions = append(hideConditions, uaConditions...)
+	var conditions []string
+	var args []any
 	if err := d.flushDynamicObservations(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	if filter.SiteID < 0 {
-		return nil, fmt.Errorf("invalid request log site filter")
+		return nil, 0, fmt.Errorf("invalid request log site filter")
 	}
 	if filter.SiteID > 0 {
 		conditions = append(conditions, "request_logs.site_id=?")
@@ -287,21 +297,22 @@ func (d *DB) ListRequestLogs(filter RequestLogFilter) ([]RequestLog, error) {
 		}
 	}
 	query := `SELECT request_logs.id, request_logs.site_id, request_logs.site_name, request_logs.resource_category, request_logs.status_code, request_logs.client_ip, request_logs.user_agent, request_logs.upstream_user_agent, request_logs.backend_address, request_logs.method, request_logs.path, request_logs.timeline_at_ms, request_logs.inbound_colo, request_logs.outbound_colo FROM request_logs LEFT JOIN sites ON sites.id=request_logs.site_id`
-	if len(conditions) > 0 {
-		query += " WHERE " + strings.Join(conditions, " AND ") // #nosec G202 -- conditions are fixed SQL fragments selected from validated filters; values remain parameters.
+	allConditions := append(append([]string{}, conditions...), hideConditions...)
+	if len(allConditions) > 0 {
+		query += " WHERE " + strings.Join(allConditions, " AND ") // #nosec G202 -- conditions are fixed SQL fragments selected from validated filters; values remain parameters.
 	}
 	query += " ORDER BY request_logs.recorded_at_ms DESC, request_logs.id DESC LIMIT ?"
-	args = append(args, filter.Limit)
-	rows, err := d.db.Query(query, args...)
+	queryArgs := append(append(append([]any{}, args...), hideArgs...), filter.Limit)
+	rows, err := d.db.Query(query, queryArgs...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	logs := make([]RequestLog, 0)
 	for rows.Next() {
 		var entry RequestLog
 		if err := rows.Scan(&entry.ID, &entry.SiteID, &entry.SiteName, &entry.ResourceCategory, &entry.StatusCode, &entry.ClientIP, &entry.UserAgent, &entry.UpstreamUserAgent, &entry.BackendAddress, &entry.Method, &entry.Path, &entry.RecordedAtMS, &entry.InboundColo, &entry.OutboundColo); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if entry.ResourceCategory == requestLogCategoryPlayback && isRequestLogPlaybackActivityPath(entry.Path) {
 			entry.ResourceCategory = requestLogCategoryPlaybackSync
@@ -327,9 +338,33 @@ func (d *DB) ListRequestLogs(filter RequestLogFilter) ([]RequestLog, error) {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return logs, nil
+	var hidden int64
+	if len(hideConditions) > 0 {
+		count := func(extra []string, extraArgs []any) (int64, error) {
+			all := append(append([]string{}, conditions...), extra...)
+			query := `SELECT COUNT(*) FROM request_logs LEFT JOIN sites ON sites.id=request_logs.site_id`
+			if len(all) > 0 {
+				query += " WHERE " + strings.Join(all, " AND ") // #nosec G202 -- fixed fragments, values are parameters.
+			}
+			var n int64
+			err := d.db.QueryRow(query, append(append([]any{}, args...), extraArgs...)...).Scan(&n)
+			return n, err
+		}
+		total, err := count(nil, nil)
+		if err != nil {
+			return nil, 0, err
+		}
+		visible, err := count(hideConditions, hideArgs)
+		if err != nil {
+			return nil, 0, err
+		}
+		if total > visible {
+			hidden = total - visible
+		}
+	}
+	return logs, hidden, nil
 }
 
 func (d *DB) writeRequestLogBatch(batch []queuedRequestLog) (int, error) {
@@ -703,13 +738,13 @@ func (a *App) handleRequestLogs(w http.ResponseWriter, r *http.Request) {
 			}
 			filter.Limit = value
 		}
-		logs, err := a.db.ListRequestLogs(filter)
+		logs, hidden, err := a.db.ListRequestLogsWithHidden(filter)
 		if err != nil {
 			a.jsonErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		a.clientIPRegions.enrich(logs)
-		a.jsonOK(w, RequestLogsResponse{Logs: logs, DroppedLogs: a.db.DroppedRequestLogs()})
+		a.jsonOK(w, RequestLogsResponse{Logs: logs, DroppedLogs: a.db.DroppedRequestLogs(), HiddenLogs: hidden})
 	case http.MethodDelete:
 		if err := a.db.ClearRequestLogs(); err != nil {
 			a.jsonErr(w, http.StatusInternalServerError, "clear request logs failed")

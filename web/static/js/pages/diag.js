@@ -8,7 +8,7 @@ function renderDiag() {
           <select class="form-select" id="diag-select" aria-label="选择诊断站点">
             <option value="">加载中...</option>
           </select>
-          <button class="btn-scan" id="btn-scan" disabled>开始诊断</button>
+          <button class="btn-scan" id="btn-scan" disabled title="正在加载站点…" data-disabled-reason="正在加载站点…">开始诊断</button>
         </div>
         <div class="diag-grid" id="diag-grid">
           <div class="diag-card diag-card-wide fade-up stagger-2">
@@ -30,10 +30,13 @@ async function loadDiagSites() {
     const sel = document.getElementById('diag-select');
     if (!sites || sites.length === 0) {
       sel.innerHTML = '<option value="">暂无站点</option>';
+      setDisabledReason(document.getElementById('btn-scan'), '暂无站点，先添加站点');
       return;
     }
     sel.innerHTML = sites.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
-    document.getElementById('btn-scan').disabled = false;
+    const scanButton = document.getElementById('btn-scan');
+    scanButton.disabled = false;
+    setDisabledReason(scanButton, '');
   } catch (e) {
     document.getElementById('diag-select').innerHTML = '<option value="">站点加载失败</option>';
     Toast.error('加载站点失败');
@@ -52,6 +55,7 @@ async function runDiag() {
   const select = document.getElementById('diag-select');
   btn.disabled = true;
   select.disabled = true;
+  setDisabledReason(btn, '诊断进行中…');
   btn.textContent = '诊断中…';
   btn.classList.add('running');
   document.getElementById('diag-grid').innerHTML = loadingSkeletonHTML('正在诊断，请稍候…');
@@ -97,6 +101,7 @@ async function runDiag() {
     btn.classList.remove('running');
     btn.disabled = false;
     select.disabled = false;
+    setDisabledReason(btn, '');
     btn.textContent = '开始诊断';
   }
 }

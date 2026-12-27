@@ -1,7 +1,12 @@
 const Router = {
   routes: Object.create(null),
   current: null,
+  // Full hash without '#', e.g. 'global-settings/egress/nodes'.
+  currentHash: '',
+  // Segments after the page name, e.g. ['egress', 'nodes'].
+  subpath: [],
   initialized: false,
+  _suppressNext: false,
   pageMeta: {
     dashboard: '仪表盘',
     sites: '站点管理',
@@ -23,16 +28,42 @@ const Router = {
     location.hash = path;
   },
 
+  // Rewrite the hash without firing hashchange (canonical deep link
+  // for the section/tab already on screen, so refresh keeps it).
+  replaceHash(path) {
+    this.currentHash = path;
+    this.subpath = path.split('/').slice(1);
+    if (typeof history !== 'undefined' && typeof history.replaceState === 'function') {
+      history.replaceState(null, '', '#' + path);
+    } else {
+      this._suppressNext = true;
+      location.hash = path;
+    }
+  },
+
   resolve() {
-    const hash = location.hash.slice(1) || 'dashboard';
+    if (this._suppressNext) {
+      this._suppressNext = false;
+      return;
+    }
+    const fullHash = location.hash.slice(1) || 'dashboard';
+    const segments = fullHash.split('/').filter(Boolean);
+    const hash = segments[0] || 'dashboard';
     if (hash === 'traffic') {
       location.hash = 'dashboard';
       return;
     }
     const previous = this.current;
-    if (previous === 'global-settings' && hash !== 'global-settings'
+    const previousHash = this.currentHash;
+    // Leaving global settings, or switching its section, with unsaved
+    // edits needs confirmation; cancelling restores the old hash.
+    const leavingSettings = previous === 'global-settings'
+      && (hash !== 'global-settings'
+        || (segments[1] && previousHash.split('/')[1] && segments[1] !== previousHash.split('/')[1]));
+    if (leavingSettings
       && typeof confirmLeaveSettings === 'function' && !confirmLeaveSettings()) {
-      location.hash = previous;
+      this._suppressNext = true;
+      location.hash = previousHash || previous;
       return;
     }
 
@@ -44,6 +75,8 @@ const Router = {
     }
 
     this.current = hash;
+    this.currentHash = fullHash;
+    this.subpath = segments.slice(1);
 
     let activeNav = null;
     document.querySelectorAll('.topnav-link').forEach(link => {

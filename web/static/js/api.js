@@ -75,7 +75,8 @@ function meridianFormatDateTime(timestamp, includeSeconds = true) {
 
 function meridianFormatDate(timestamp) {
   const date = meridianTimezoneDate(timestamp);
-  return `${date.getUTCFullYear()}/${date.getUTCMonth() + 1}/${date.getUTCDate()}`;
+  const pad = value => String(value).padStart(2, '0');
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 }
 
 function meridianDateTimeLocalValue(dateOrTimestamp) {

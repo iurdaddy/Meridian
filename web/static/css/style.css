@@ -5696,3 +5696,122 @@ body.is-site-dragging {
 }
 .request-log-pager[hidden] { display: none; }
 .request-log-page-info { color: var(--white-60); font-size: 12px; }
+
+/* --- UX audit P2 (.74): deep links, alerts, validation preview,
+   list search, localization, space, disabled reasons --- */
+/* Key constraints as a prominent bar instead of long help text. */
+.settings-alert {
+  padding: 10px 14px;
+  margin: 0 0 16px;
+  border-left: 3px solid var(--orange);
+  border-radius: 0 6px 6px 0;
+  background: var(--orange-dim);
+  color: var(--orange);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+.settings-alert-danger {
+  border-color: var(--red);
+  background: var(--red-dim);
+  color: var(--red);
+}
+.settings-panel > .settings-alert { margin-top: 14px; }
+.settings-panel-help { margin-bottom: 14px; line-height: 1.7; }
+/* Form panels do not stretch across wide screens. */
+.settings-panel-narrow { max-width: 860px; }
+.settings-count-line { color: var(--white-38); font-size: 12px; margin-top: 8px; }
+.access-block-toolbar .settings-count-line,
+.egress-node-toolbar .settings-count-line { margin-top: 0; align-self: center; white-space: nowrap; }
+/* Domain binding parse preview */
+.domain-binding-preview { margin-top: 16px; }
+.settings-preview-empty { color: var(--white-38); font-size: 12px; }
+.settings-preview-count { color: var(--white-60); font-size: 12px; margin-bottom: 8px; }
+.settings-preview-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.settings-preview-list li {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline;
+  padding: 8px 12px; border: 1px solid var(--glass-border); border-radius: 8px;
+  background: var(--panel-soft); font-size: 12px; color: var(--white-60);
+}
+.settings-preview-list li.is-invalid { border-color: #5a2e35; color: var(--red); }
+/* Blacklist search */
+.access-block-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.access-block-search { flex: 1; min-width: 0; }
+/* Compact geo chips */
+.access-geo-chips { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.access-geo-chip { min-height: 32px; padding: 4px 4px; gap: 4px; font-size: 11.5px; }
+@media (max-width: 767px) {
+  .access-geo-chips { gap: 5px; }
+  .access-geo-chip { min-height: 30px; padding: 3px 2px; font-size: 11px; }
+}
+/* Egress in-use badge + latency column */
+.egress-inuse-badge {
+  display: inline-block; margin-left: 8px; padding: 1px 8px;
+  border: 1px solid #334663; border-radius: 999px;
+  background: var(--blue-dim); color: #b8d3ff;
+  font-size: 11px; font-weight: 500; vertical-align: 1px; white-space: nowrap;
+}
+.egress-node-row { grid-template-columns: minmax(0, 1fr) 64px auto; }
+.egress-node-latency {
+  text-align: right; color: var(--white-38); font-size: 12px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.egress-node-latency.is-ok { color: var(--green); }
+.egress-node-latency.is-bad { color: var(--red); }
+@media (max-width: 640px) {
+  .egress-node-row { grid-template-columns: minmax(0, 1fr) 52px auto; }
+}
+/* Chinese file picker */
+.file-picker { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.file-picker-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.file-picker-btn { flex: none; }
+.file-picker-name {
+  color: var(--white-60); font-size: 12px; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* Disabled reason tooltip (title attribute is the fallback) */
+[data-disabled-reason] { position: relative; }
+[data-disabled-reason]:hover::after,
+[data-disabled-reason]:focus-visible::after {
+  content: attr(data-disabled-reason);
+  position: absolute; left: 50%; bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  z-index: 60; width: max-content; max-width: 240px;
+  padding: 6px 10px; border: 1px solid var(--glass-border); border-radius: 8px;
+  background: var(--panel-raised); color: var(--white-87);
+  font-size: 12px; font-weight: 400; line-height: 1.5; text-align: center;
+  white-space: normal; pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+/* Update page meta */
+.update-meta { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-bottom: 12px; color: var(--white-60); font-size: 12.5px; }
+.update-meta strong { color: var(--white-87); font-weight: 600; }
+#update-notes { margin-top: 16px; }
+#update-notes summary { cursor: pointer; font-size: 13px; color: var(--white-87); }
+#update-notes .update-release-notes { margin-top: 10px; }
+/* Request log quick ranges + collapsible filters */
+.request-log-quick-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  grid-column: 1 / -1;
+}
+.request-log-quick-btn {
+  min-height: 32px; padding: 5px 14px;
+  border: 1px solid var(--glass-border); border-radius: 999px;
+  background: var(--panel-raised); color: var(--white-60);
+  font-size: 12px; cursor: pointer;
+}
+.request-log-quick-btn.active { border-color: #334663; background: var(--blue-dim); color: #b8d3ff; font-weight: 600; }
+.request-log-reset-btn { margin-left: auto; }
+.request-log-filters { grid-column: 1 / -1; }
+.request-log-filters > summary {
+  cursor: pointer; font-size: 13px; color: var(--white-87);
+  padding: 4px 0; list-style-position: inside;
+}
+.request-log-filter-count, #request-log-filter-count { color: var(--blue); font-size: 12px; }
+.request-log-filters-body {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px; margin-top: 14px;
+}
+@media (max-width: 767px) {
+  .request-log-filters-body { grid-template-columns: 1fr; gap: 12px; }
+  .request-log-quick-btn { min-height: 38px; }
+}

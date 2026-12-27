@@ -79,14 +79,14 @@ function renderTelegramReport() {
               </select>
             </label>
             <label class="telegram-field"><span>发送时间</span>
-              <input class="form-input" type="time" id="telegram-schedule-time" value="20:00" required>
+              <input class="form-input" type="time" id="telegram-schedule-time" value="20:00" lang="zh-CN" required>
               <small>按全局设置中的时区发送。</small>
             </label>
           </div>
         </section>
         <div class="telegram-report-actions telegram-bot-actions">
-          <button class="telegram-btn secondary" type="button" id="telegram-test" disabled>立即发送日报</button>
-          <button class="telegram-btn primary" type="button" id="telegram-save" disabled>保存设置</button>
+          <button class="telegram-btn secondary" type="button" id="telegram-test" disabled title="正在读取设置…" data-disabled-reason="正在读取设置…">立即发送日报</button>
+          <button class="telegram-btn primary" type="button" id="telegram-save" disabled title="正在读取设置…" data-disabled-reason="正在读取设置…">保存设置</button>
         </div>
       </main>
     </div>`;
@@ -100,7 +100,32 @@ function renderTelegramReport() {
   };
   document.getElementById('telegram-save').onclick = () => submitTelegramReport(false);
   document.getElementById('telegram-test').onclick = () => submitTelegramReport(true);
+  ['telegram-bot-token', 'telegram-chat-id'].forEach(id =>
+    document.getElementById(id).addEventListener('input', updateTelegramDisabledReasons));
   loadTelegramReportSettings();
+}
+
+// Explain disabled send/save buttons instead of leaving them grey
+// with no reason (hover tooltip via data-disabled-reason).
+function updateTelegramDisabledReasons() {
+  const test = document.getElementById('telegram-test');
+  const save = document.getElementById('telegram-save');
+  if (!test || !save) return;
+  if (!telegramReportLoaded) {
+    test.disabled = true; save.disabled = true;
+    setDisabledReason(test, '正在读取设置…');
+    setDisabledReason(save, '正在读取设置…');
+    return;
+  }
+  if (telegramSubmitBusy) return; // submit handler owns the reason
+  save.disabled = false;
+  setDisabledReason(save, '');
+  const token = document.getElementById('telegram-bot-token').value.trim();
+  const chatID = document.getElementById('telegram-chat-id').value.trim();
+  const reason = !token && !telegramTokenConfigured ? '先填写 Bot Token 才能发送'
+    : !chatID ? '先填写接收 Chat ID 才能发送' : '';
+  test.disabled = !!reason;
+  setDisabledReason(test, reason);
 }
 
 function updateTelegramFrequencyFields() {
@@ -153,13 +178,16 @@ async function loadTelegramReportSettings() {
     document.getElementById('telegram-schedule-time').value = settings.schedule_time || '20:00';
     document.getElementById('telegram-token-state').textContent = telegramTokenConfigured ? 'Token 已加密保存' : '尚未配置';
     document.getElementById('telegram-secret-warning').hidden = settings.secret_stable !== false;
-    document.getElementById('telegram-save').disabled = false;
-    document.getElementById('telegram-test').disabled = false;
+    updateTelegramDisabledReasons();
     showTelegramBotStatus(settings);
     updateTelegramFrequencyFields();
     scheduleTelegramBotStatus();
   } catch (error) {
     Toast.error('读取 Telegram 设置失败：' + error.message);
+    ['telegram-test', 'telegram-save'].forEach(id => {
+      const element = document.getElementById(id);
+      if (element) setDisabledReason(element, '设置读取失败，请刷新页面重试');
+    });
   }
 }
 
@@ -212,7 +240,11 @@ async function submitTelegramReport(testOnly) {
   const button = document.getElementById(testOnly ? 'telegram-test' : 'telegram-save');
   const original = button.textContent;
   telegramSubmitBusy = true;
-  ['telegram-test', 'telegram-save'].forEach(id => document.getElementById(id).disabled = true);
+  ['telegram-test', 'telegram-save'].forEach(id => {
+    const element = document.getElementById(id);
+    element.disabled = true;
+    setDisabledReason(element, testOnly ? '正在发送日报…' : '正在保存设置…');
+  });
   button.textContent = testOnly ? '正在发送…' : '正在保存…';
   try {
     const result = await API.saveTelegramReportSettings(payload);
@@ -227,8 +259,8 @@ async function submitTelegramReport(testOnly) {
   } finally {
     telegramSubmitBusy = false;
     if (button.isConnected) {
-      ['telegram-test', 'telegram-save'].forEach(id => { const element = document.getElementById(id); if (element) element.disabled = !telegramReportLoaded; });
       button.textContent = original;
+      updateTelegramDisabledReasons();
     }
   }
 }

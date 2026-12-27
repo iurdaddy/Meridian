@@ -24,6 +24,9 @@ let requestLogLoading = false;
 let requestLogReloadQueued = false;
 let currentRenderedLogs = [];
 let requestLogPage = 1;
+// Quick time range ('hour' | 'today' | 'week' | ''); bounds are
+// recomputed on every load so 近1小时 keeps rolling on auto-refresh.
+let requestLogQuickRange = '';
 function requestLogLoadingHTML() {
   return typeof loadingSkeletonHTML === 'function'
     ? loadingSkeletonHTML('正在加载日志…') : '正在加载…';
@@ -47,8 +50,14 @@ function requestLogRenderPager(slice) {
   if (info) info.textContent = `第 ${slice.page} / ${slice.totalPages} 页 · 共 ${slice.total} 条`;
   const prev = document.getElementById('request-log-page-prev');
   const next = document.getElementById('request-log-page-next');
-  if (prev) prev.disabled = slice.page <= 1;
-  if (next) next.disabled = slice.page >= slice.totalPages;
+  if (prev) {
+    prev.disabled = slice.page <= 1;
+    if (typeof setDisabledReason === 'function') setDisabledReason(prev, prev.disabled ? '已经是第一页' : '');
+  }
+  if (next) {
+    next.disabled = slice.page >= slice.totalPages;
+    if (typeof setDisabledReason === 'function') setDisabledReason(next, next.disabled ? '已经是最后一页' : '');
+  }
 }
 let requestLogUserInteracting = false;
 let requestLogDisplaySettings = { node: true, category: true, status: true, client_ip: true, ua: true, upstream_ua: true, backend_address: true, timeline: true };
@@ -180,12 +189,55 @@ function requestLogParseDateOnly(value, endOfDay) {
 
 function requestLogFormatDateTime(timestamp) {
   if (typeof meridianFormatDateTime === 'function') return meridianFormatDateTime(timestamp);
-  return new Date(Number(timestamp)).toLocaleString('zh-CN', { hour12: false });
+  const date = new Date(Number(timestamp));
+  const pad = n => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 function requestLogFormatDate(timestamp) {
   if (typeof meridianFormatDate === 'function') return meridianFormatDate(timestamp);
-  return new Date(Number(timestamp)).toLocaleDateString('zh-CN');
+  return requestLogDateOnlyValue(Number(timestamp));
+}
+
+// Quick ranges: 近1小时 / 今天 / 近7天. Returns epoch bounds plus the
+// date-input values to display alongside.
+function requestLogQuickRangeBounds(kind, now = Date.now()) {
+  const todayValue = requestLogDateInputValue(now);
+  if (kind === 'hour') {
+    return { from_ms: now - 60 * 60 * 1000, to_ms: now, fromValue: requestLogDateInputValue(now - 60 * 60 * 1000), toValue: todayValue };
+  }
+  if (kind === 'today') {
+    return { from_ms: requestLogParseDateOnly(todayValue, false), to_ms: now, fromValue: todayValue, toValue: todayValue };
+  }
+  if (kind === 'week') {
+    const fromValue = requestLogDateInputValue(now - 6 * 24 * 60 * 60 * 1000);
+    return { from_ms: requestLogParseDateOnly(fromValue, false), to_ms: requestLogParseDateOnly(todayValue, true), fromValue, toValue: todayValue };
+  }
+  return null;
+}
+
+function requestLogActiveFilterCount() {
+  const value = id => (document.getElementById(id) || {}).value || '';
+  let count = 0;
+  if (value('request-log-site') && value('request-log-site') !== 'all') count++;
+  if (value('request-log-category') && value('request-log-category') !== 'all') count++;
+  if (value('request-log-status') && value('request-log-status') !== 'all') count++;
+  if (value('request-log-crawlers') && value('request-log-crawlers') !== 'hide_browser') count++;
+  if (value('request-log-ua') && value('request-log-ua') !== 'all') count++;
+  if (value('request-log-exclude').trim()) count++;
+  if (value('request-log-search').trim()) count++;
+  if (requestLogQuickRange) count++;
+  return count;
+}
+
+function requestLogRefreshFilterSummary() {
+  const label = document.getElementById('request-log-filter-count');
+  if (!label) return;
+  const count = requestLogActiveFilterCount();
+  label.textContent = count ? `· 已选 ${count} 项` : '';
+  document.querySelectorAll('[data-quick-range]').forEach(button => {
+    button.classList.toggle('active', button.dataset.quickRange === requestLogQuickRange);
+  });
 }
 
 function requestLogApplyDisplaySettings(settings) {
@@ -278,6 +330,7 @@ function renderRequestLogs() {
   const yesterday = today - 24 * 60 * 60 * 1000;
   requestLogCategoryFilter = 'all';
   requestLogStatusFilter = 'all';
+  requestLogQuickRange = '';
 
   page.innerHTML = `
 
@@ -286,12 +339,12 @@ function renderRequestLogs() {
         <div class="request-log-date-range" role="group" aria-label="日期范围">
           <label class="request-log-date-field">
             <span>开始日期</span>
-            <input type="date" class="form-input" id="request-log-from" value="${requestLogDateInputValue(yesterday)}">
+            <input type="date" class="form-input" id="request-log-from" lang="zh-CN" value="${requestLogDateInputValue(yesterday)}">
           </label>
           <span class="request-log-date-separator" aria-hidden="true">至</span>
           <label class="request-log-date-field">
             <span>结束日期</span>
-            <input type="date" class="form-input" id="request-log-to" value="${requestLogDateInputValue(today)}">
+            <input type="date" class="form-input" id="request-log-to" lang="zh-CN" value="${requestLogDateInputValue(today)}">
           </label>
         </div>
         <label class="request-log-search-field">
@@ -301,6 +354,17 @@ function renderRequestLogs() {
         </label>
       </div>
 
+      <div class="request-log-quick-row" role="group" aria-label="快捷时间范围">
+        <span class="request-log-filter-label">快捷范围</span>
+        <button type="button" class="request-log-quick-btn" data-quick-range="hour">近 1 小时</button>
+        <button type="button" class="request-log-quick-btn" data-quick-range="today">今天</button>
+        <button type="button" class="request-log-quick-btn" data-quick-range="week">近 7 天</button>
+        <button type="button" class="request-log-quick-btn request-log-reset-btn" id="request-log-reset">重置筛选</button>
+      </div>
+
+      <details class="request-log-filters" id="request-log-filters">
+        <summary>筛选条件 <span id="request-log-filter-count"></span></summary>
+        <div class="request-log-filters-body">
       <div class="request-log-filter-row">
         <label class="request-log-filter-label" for="request-log-site">站点</label>
         <select class="form-select request-log-filter-select" id="request-log-site">
@@ -369,6 +433,9 @@ function renderRequestLogs() {
         <input type="search" id="request-log-exclude" class="form-input request-log-filter-select"
           placeholder="IP 或 UA 关键词，逗号分隔" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="256">
       </div>
+
+        </div>
+      </details>
 
       <div class="request-log-actions">
         <button type="button" class="request-log-action danger" id="request-cache-clear">
@@ -471,8 +538,49 @@ function renderRequestLogs() {
       loadRequestLogs();
     };
   }
-  document.getElementById('request-log-from').onchange = () => { requestLogPage = 1; loadRequestLogs(); };
-  document.getElementById('request-log-to').onchange = () => { requestLogPage = 1; loadRequestLogs(); };
+  const filtersDetails = document.getElementById('request-log-filters');
+  if (filtersDetails && typeof window !== 'undefined' && window.innerWidth > 768) filtersDetails.open = true;
+  document.querySelectorAll('[data-quick-range]').forEach(button => {
+    button.onclick = () => {
+      const bounds = requestLogQuickRangeBounds(button.dataset.quickRange);
+      if (!bounds) return;
+      requestLogQuickRange = button.dataset.quickRange;
+      document.getElementById('request-log-from').value = bounds.fromValue;
+      document.getElementById('request-log-to').value = bounds.toValue;
+      requestLogPage = 1;
+      requestLogRefreshFilterSummary();
+      loadRequestLogs();
+    };
+  });
+  const resetButton = document.getElementById('request-log-reset');
+  if (resetButton) resetButton.onclick = () => {
+    requestLogQuickRange = '';
+    requestLogCategoryFilter = 'all';
+    requestLogStatusFilter = 'all';
+    requestLogPage = 1;
+    document.getElementById('request-log-from').value = requestLogDateInputValue(Date.now() - 24 * 60 * 60 * 1000);
+    document.getElementById('request-log-to').value = requestLogDateInputValue(Date.now());
+    document.getElementById('request-log-search').value = '';
+    const exclude = document.getElementById('request-log-exclude');
+    if (exclude) exclude.value = '';
+    const setValue = (id, value) => { const el = document.getElementById(id); if (el) el.value = value; };
+    setValue('request-log-site', 'all');
+    setValue('request-log-category', 'all');
+    setValue('request-log-status', 'all');
+    setValue('request-log-crawlers', 'hide_browser');
+    setValue('request-log-ua', 'all');
+    try { localStorage.setItem(requestLogCrawlerKey, 'hide_browser'); } catch { /* optional */ }
+    requestLogRefreshFilterSummary();
+    loadRequestLogs();
+  };
+  const manualDateChange = () => {
+    requestLogQuickRange = '';
+    requestLogPage = 1;
+    requestLogRefreshFilterSummary();
+    loadRequestLogs();
+  };
+  document.getElementById('request-log-from').onchange = manualDateChange;
+  document.getElementById('request-log-to').onchange = manualDateChange;
   const scheduleSearch = () => {
     requestLogPage = 1;
     requestLogLoadGeneration++;
@@ -605,6 +713,7 @@ function setRequestLogActivePill(containerId, activeButton) {
 async function loadRequestLogs(options = {}) {
   const body = document.getElementById('request-log-body');
   if (!body) return;
+  requestLogRefreshFilterSummary();
   if (requestLogLoading) {
     requestLogReloadQueued = true;
     return;
@@ -612,7 +721,8 @@ async function loadRequestLogs(options = {}) {
   requestLogReloadQueued = false;
   const from = document.getElementById('request-log-from').value;
   const to = document.getElementById('request-log-to').value;
-  const range = requestLogRangeMilliseconds(from, to);
+  const quick = requestLogQuickRange ? requestLogQuickRangeBounds(requestLogQuickRange) : null;
+  const range = quick || requestLogRangeMilliseconds(from, to);
   if (!range.from_ms || !range.to_ms || range.from_ms > range.to_ms) {
     Toast.error('请选择有效的日志日期范围');
     return;
@@ -662,11 +772,13 @@ async function loadRequestLogs(options = {}) {
       }
     }
     const dropped = Number(response.dropped_logs || 0);
+    const hidden = Number(response.hidden_logs || 0);
     const slice = requestLogPageSlice(response.logs || []);
     const rangeText = slice.total ? `显示第 ${slice.start + 1}–${slice.end} 条 / 共 ${slice.total} 条` : '暂无日志';
+    const hiddenText = hidden > 0 ? `，已隐藏 ${hidden} 条（爬虫/UA/排除筛选）` : '';
     document.getElementById('request-log-summary').textContent = dropped > 0
-      ? `${rangeText}，繁忙时已丢弃 ${dropped} 条`
-      : `${rangeText}（最多读取 500 条）`;
+      ? `${rangeText}${hiddenText}，繁忙时已丢弃 ${dropped} 条`
+      : `${rangeText}${hiddenText}（最多读取 500 条）`;
   } catch (error) {
     if (generation !== requestLogLoadGeneration) return;
     if (!body.querySelector('tr[data-log-id]')) {

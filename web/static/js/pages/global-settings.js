@@ -5,6 +5,21 @@ let globalSettingsLoadGeneration = 0;
 let settingsDirty = false;
 let settingsSnapshot = '';
 
+const SETTINGS_SECTIONS = ['system-ui', 'domains', 'access', 'egress', 'logs', 'updates'];
+const EGRESS_TABS = ['routes', 'nodes', 'assign'];
+
+// Deep link: #global-settings/<section>[/<egress-tab>], so a refresh
+// or a shared link lands on the same settings sub-page.
+function settingsHashFor(section = globalSettingsSection, tab = egressActiveTab) {
+  return 'global-settings/' + section + (section === 'egress' ? '/' + tab : '');
+}
+
+function applySettingsHash() {
+  const [section, tab] = (typeof Router !== 'undefined' && Router.subpath) || [];
+  if (SETTINGS_SECTIONS.includes(section)) globalSettingsSection = section;
+  if (globalSettingsSection === 'egress' && EGRESS_TABS.includes(tab)) egressActiveTab = tab;
+}
+
 // Snapshot of every control in the current settings form, used to mark
 // unsaved changes. Sections without a 保存设置 bar (egress, updates)
 // save through their own buttons and never count as dirty here.
@@ -95,25 +110,26 @@ function renderBackupRestore() {
   if (!page) return;
   page.innerHTML = `<div class="settings-layout fade-up">${globalSettingsNav('backup')}<main class="settings-content backup-restore-content">
     <section class="settings-panel"><header><h2>数据备份</h2><b>密码加密</b></header>
-      <p class="settings-panel-help">备份包含站点、账户、流量与请求日志、全局设置及 Telegram 配置；不包含缓存、.env 或部署密钥文件。</p>
+      <p class="settings-panel-help">包含站点、账户、流量、日志、全局设置与 Telegram 配置；不含缓存与部署密钥。</p>
       <div class="settings-grid">${backupPasswordField('backup-password', '备份密码')}${backupPasswordField('backup-password-confirm', '确认备份密码')}</div>
       ${settingsCheck('backup-include-tls', '包含 TLS 设置与证书', false, '勾选后包含域名、端口、证书和 ACME 账户；恢复时会覆盖目标服务器的 TLS 配置。')}
-      <div class="backup-warning">备份含账户和凭据，请妥善保管。忘记备份密码后无法恢复。</div>
+      <div class="settings-alert settings-alert-danger" role="alert">备份含账户和凭据，请妥善保管；忘记备份密码将无法恢复。</div>
       <div class="settings-save-bar"><button class="telegram-btn primary" type="button" id="backup-download">下载加密备份</button></div>
     </section>
     <section class="settings-panel backup-restore-danger"><header><h2>数据恢复</h2><b>自动重启</b></header>
-      <p class="settings-panel-help">恢复将覆盖当前数据并重启；备份未包含 TLS 时，保留现有证书与 TLS 设置。</p>
+      <p class="settings-panel-help">恢复会覆盖当前数据并重启；备份未含 TLS 时保留现有证书。</p>
       <div class="settings-grid">
-        <label class="settings-field"><span>Meridian 备份文件</span><div><input class="form-input backup-file-input" id="restore-file" type="file" accept=".mrbak,application/octet-stream"></div></label>
+        <label class="settings-field"><span>Meridian 备份文件</span><div>${filePickerHTML('restore-file', '.mrbak,application/octet-stream')}</div></label>
         ${backupPasswordField('restore-password', '备份密码')}
       </div>
       <label class="settings-field backup-confirm-field"><span>输入“恢复”确认</span><div><input class="form-input" id="restore-confirm" type="text" autocomplete="off" placeholder="恢复"></div><small>恢复前建议先备份当前数据。</small></label>
-      <div class="backup-warning danger">恢复后当前登录会失效；请使用备份中的管理员用户名和密码重新登录。</div>
+      <div class="settings-alert settings-alert-danger" role="alert">恢复后当前登录失效，需用备份中的管理员账号重新登录。</div>
       <div class="settings-save-bar"><button class="telegram-btn danger" type="button" id="backup-restore-submit">校验并恢复</button></div>
     </section>
   </main></div>`;
   bindGlobalSettingsNav(page);
   bindSecretToggles(page);
+  bindFilePickers(page);
   document.getElementById('backup-download').onclick = downloadMeridianBackup;
   document.getElementById('backup-restore-submit').onclick = restoreMeridianBackup;
 }
@@ -177,7 +193,9 @@ async function restoreMeridianBackup() {
 }
 
 function settingsNumber(id, label, value, min, max, unit, help) {
-  return `<label class="settings-field"><span>${label}</span><div><input class="form-input" id="${id}" type="number" min="${min}" max="${max}" step="1" inputmode="numeric" required value="${value}"><em>${unit}</em></div>${help ? `<small>${help}</small>` : ''}</label>`;
+  const rangeHint = `可填 ${min}–${max} ${unit}`;
+  const hint = help ? `${help}（${rangeHint}）` : rangeHint;
+  return `<label class="settings-field"><span>${label}</span><div><input class="form-input" id="${id}" type="number" min="${min}" max="${max}" step="1" inputmode="numeric" required value="${value}"><em>${unit}</em></div><small>${hint}</small></label>`;
 }
 
 function settingsText(id, label, value, placeholder, help) {
@@ -225,6 +243,8 @@ function settingsRange(id, label, value, min, max, step, unit, help) {
 function renderGlobalSettings() {
   const page = document.getElementById('page-global-settings');
   if (!page) return;
+  applySettingsHash();
+  if (typeof Router !== 'undefined' && Router.replaceHash) Router.replaceHash(settingsHashFor());
   page.innerHTML = `<div class="settings-layout fade-up">${globalSettingsNav(globalSettingsSection)}<main class="settings-content">${loadingSkeletonHTML('正在读取设置…')}</main></div>`;
   bindGlobalSettingsNav(page);
   if (globalSettingsCache) paintGlobalSettings(page);
@@ -244,20 +264,14 @@ function bindGlobalSettingsNav(root = document) {
   bindFieldValidation(root);
   scrollSettingsNavToActive(root);
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => scrollSettingsNavToActive(root));
-  root.querySelectorAll('a.settings-nav-item').forEach(link => {
-    link.onclick = event => {
-      if (Router.current === 'global-settings' && !confirmLeaveSettings()) event.preventDefault();
-    };
-  });
   root.querySelectorAll('[data-settings-section]').forEach(button => {
     button.onclick = () => {
       button.blur();
-      if (Router.current === 'global-settings'
-        && button.dataset.settingsSection !== globalSettingsSection
-        && !confirmLeaveSettings()) return;
-      globalSettingsSection = button.dataset.settingsSection;
-      if (Router.current !== 'global-settings') Router.navigate('global-settings');
-      else paintGlobalSettings(document.getElementById('page-global-settings'));
+      const section = button.dataset.settingsSection;
+      if (Router.current === 'global-settings' && section === globalSettingsSection) return;
+      // Hash navigation: Router confirms unsaved edits and the URL
+      // keeps the section across refresh.
+      Router.navigate(settingsHashFor(section));
     };
   });
 }
@@ -293,6 +307,7 @@ function paintGlobalSettings(page = document.getElementById('page-global-setting
         : renderSystemUIForm(globalSettingsCache);
   bindUpdateSettings(page);
   bindAccessControl(page);
+  bindDomainBinding(page);
   if (globalSettingsSection === 'egress') loadEgress(page);
   const saveButton = page.querySelector('#settings-save');
   if (saveButton) saveButton.onclick = saveGlobalSettings;
@@ -306,10 +321,10 @@ function paintGlobalSettings(page = document.getElementById('page-global-setting
 }
 
 function renderSystemUIForm(s) {
-  return `<section class="settings-panel"><header><h2>流量与时间</h2></header>
+  return `<section class="settings-panel settings-panel-narrow"><header><h2>流量与时间</h2></header>
     <span class="settings-label">计费方向</span><div class="settings-choice" id="traffic-billing-mode-choice"><button data-setting-choice="outbound" class="${s.traffic_billing_mode === 'outbound' ? 'active' : ''}">单向（仅下载）</button><button data-setting-choice="bidirectional" class="${s.traffic_billing_mode !== 'outbound' ? 'active' : ''}">双向（下载 + 上传）</button></div>
     <div class="settings-grid settings-system-fields">
-    ${settingsNumber('setting-global-traffic-quota', '全局流量额度', (Number(s.global_traffic_quota) || 0) / 1073741824, 0, 8388607, 'GB', '0 为不限。所有站点共享当前计费周期的额度，达到后拒绝新请求并限制正在传输的数据。建议预留 VPS 其他流量和协议开销。')}
+    ${settingsNumber('setting-global-traffic-quota', '全局流量额度', (Number(s.global_traffic_quota) || 0) / 1073741824, 0, 8388607, 'GB', '0 为不限；所有站点共享，达额后拒绝新请求。建议预留其他流量。')}
     ${trafficResetDaySelect(s.traffic_reset_day == null ? 1 : s.traffic_reset_day)}
     ${timezoneSelect(s.schedule_timezone, s.schedule_timezone_offset)}
     </div>
@@ -317,32 +332,58 @@ function renderSystemUIForm(s) {
 }
 
 function renderDomainBindingForm(s) {
-  return `<section class="settings-panel"><header><h2>多域名绑定</h2></header>
-    <p class="settings-panel-help">把优选域名等额外域名绑到这里，所有路径后缀站点就能通过这些域名访问，不用逐站重复添加。例如绑了 example.com 后，example.com/msky 和原本的后台面板域名/msky 进的是同一个站。也可以绑多个域名，共用同一套后缀。</p>
-    <p class="settings-panel-help">使用说明：<br>
-    - 绑定的域名只能按「域名/后缀」访问，如 example.com/msky，不能整站给某一个 Emby 站<br>
-    - 域名要先解析或反代到本面板端口，且不能和后台面板域名、Emby 站点域名重复<br>
-    - 保存后立即生效，留空就是关闭</p>
+  return `<section class="settings-panel settings-panel-narrow"><header><h2>多域名绑定</h2></header>
+    <p class="settings-panel-help">绑定的域名与后台面板域名共用同一套路径后缀：绑 example.com 后，example.com/msky 与面板域名/msky 是同一个站。可绑多个，留空关闭，保存后立即生效。</p>
+    <div class="settings-alert" role="alert">只能按「域名/后缀」访问，不能整站给某个 Emby 站；域名须先解析或反代到本面板端口，且不能与面板域名、站点域名重复。</div>
     <div class="settings-grid settings-system-fields">
-    ${settingsText('setting-path-ingress-hosts', '绑定的入口域名', s.path_ingress_hosts || '', '例如 emby.example.com', '多个域名用逗号分隔。')}
-    ${settingsCheck('setting-path-ingress-panel', '同时开放后台面板', !!s.path_ingress_panel, '打开后优选域名根路径可进入后台面板登录页；带后缀仍进对应的 Emby 站。关闭则优选域名下完全看不到面板。')}
-    ${settingsCheck('setting-path-ingress-cert', '申请证书时包含绑定域名', !!s.path_ingress_cert, '打开后 TLS 设置申请/续期证书时会把上面绑定的域名一起申请。绑定域名的 DNS 不在同一个 Cloudflare 账号时不要打开，否则申请会失败。')}
+    ${settingsText('setting-path-ingress-hosts', '绑定的入口域名', s.path_ingress_hosts || '', '例如 emby.example.com', '多个域名用逗号分隔，最多 16 个。')}
+    ${settingsCheck('setting-path-ingress-panel', '同时开放后台面板', !!s.path_ingress_panel, '打开后绑定域名根路径可进面板登录页；带后缀仍进对应 Emby 站。')}
+    ${settingsCheck('setting-path-ingress-cert', '申请证书时包含绑定域名', !!s.path_ingress_cert, '申请/续期证书时一并包含上面绑定的域名。')}
     </div>
+    <div class="settings-alert" role="alert">绑定域名的 DNS 不在同一个 Cloudflare 账号时，不要打开「申请证书时包含绑定域名」，否则证书申请会失败。</div>
+    <div id="domain-binding-preview" class="domain-binding-preview" aria-live="polite"></div>
   </section>${settingsSaveBar()}`;
 }
 
+// Live per-domain validation + how each bound domain will resolve.
+function domainBindingPreviewHTML(raw, panelOpen) {
+  const items = parseDomainList(raw);
+  if (!items.length) return '<p class="settings-preview-empty">未绑定域名：路径后缀站点只能通过后台面板域名访问。</p>';
+  const rows = items.map(item => item.error && !item.duplicate
+    ? `<li class="is-invalid"><span class="mono">${esc(item.value)}</span><span>${esc(item.error)}</span></li>`
+    : `<li><span class="mono">https://${esc(item.host)}/&lt;后缀&gt;</span><span>${item.duplicate ? '重复，保存时自动去重' : '进对应 Emby 站'}${panelOpen ? '；根路径进后台面板' : '；根路径不开放面板'}</span></li>`).join('');
+  const valid = items.filter(item => !item.error || item.duplicate).length;
+  return `<p class="settings-preview-count">共 ${items.length} 个域名，${valid} 个可用${items.length > 16 ? '；超过上限 16 个' : ''}</p><ul class="settings-preview-list">${rows}</ul>`;
+}
+
+function bindDomainBinding(page) {
+  const input = page.querySelector('#setting-path-ingress-hosts');
+  const preview = page.querySelector('#domain-binding-preview');
+  if (!input || !preview) return;
+  const panelToggle = page.querySelector('#setting-path-ingress-panel');
+  const refresh = () => {
+    preview.innerHTML = domainBindingPreviewHTML(input.value, !!(panelToggle && panelToggle.checked));
+    const items = parseDomainList(input.value);
+    const invalid = items.find(item => item.error && !item.duplicate);
+    setFieldError(input, invalid ? `「${invalid.value}」${invalid.error}` : items.length > 16 ? '最多绑定 16 个域名' : '');
+  };
+  input.addEventListener('input', refresh);
+  if (panelToggle) panelToggle.addEventListener('change', refresh);
+  refresh();
+}
+
 function renderLogSettingsForm(s) {
-  return `<section class="settings-panel"><header><h2>日志设置</h2></header>
+  return `<section class="settings-panel settings-panel-narrow"><header><h2>日志设置</h2></header>
     ${settingsCheck('setting-log-enabled', '开启日志记录与查询', s.log_enabled)}
     ${settingsCheck('setting-report-hide-crawlers', 'Telegram 日报隐藏浏览器与疑似爬虫', s.report_hide_crawlers !== false, '仅影响客户端排名。请求总数、流量和原始日志保持不变。')}
     <span class="settings-label">日志写入模式</span><div class="settings-choice" id="log-level-choice"><button data-setting-choice="info" class="${s.log_level === 'info' ? 'active' : ''}">INFO（常规记录）</button><button data-setting-choice="error" class="${s.log_level === 'error' ? 'active' : ''}">ERROR（仅异常错误）</button></div>
   </section>
-  <section class="settings-panel"><header><h2>日志保留</h2></header>
+  <section class="settings-panel settings-panel-narrow"><header><h2>日志保留</h2></header>
     <div class="settings-grid">
       ${settingsNumber('setting-log-retention', '保存周期', s.log_retention_days, 1, 365, '天', '超过设定天数的历史记录将被自动清理。')}
     </div>
   </section>
-  <section class="settings-panel"><header><h2>记录请求类别</h2></header>
+  <section class="settings-panel settings-panel-narrow"><header><h2>记录请求类别</h2></header>
     <div class="settings-check-grid">
       ${settingsCheck('setting-write-playback', '播放与串流信息', s.log_write_playback !== false)}
       ${settingsCheck('setting-write-video', '主视频流与分片', s.log_write_video !== false)}
@@ -420,6 +461,29 @@ function checkedSetting(id, fallback) {
 async function saveGlobalSettings() {
   const button = document.getElementById('settings-save');
   if (button.disabled || !validateFields(document.getElementById('page-global-settings'))) return;
+  if (globalSettingsSection === 'domains') {
+    const input = document.getElementById('setting-path-ingress-hosts');
+    const items = parseDomainList(input ? input.value : '');
+    const invalid = items.find(item => item.error && !item.duplicate);
+    if (invalid) return rejectField(input, `「${invalid.value}」${invalid.error}`);
+    if (items.length > 16) return rejectField(input, '最多绑定 16 个域名');
+  }
+  if (globalSettingsSection === 'access') {
+    const allowlist = document.getElementById('setting-ip-allowlist');
+    const items = parseIPList(allowlist ? allowlist.value : '');
+    const invalid = items.find(item => item.error);
+    if (invalid) return rejectField(allowlist, `第 ${invalid.line} 行「${invalid.value}」${invalid.error}`);
+    if (items.length > 256) return rejectField(allowlist, '白名单最多 256 条');
+    const geoExtra = document.getElementById('setting-geo-extra');
+    const badCode = parseGeoCodes(geoExtra ? geoExtra.value : '').find(item => item.error);
+    if (badCode) return rejectField(geoExtra, `「${badCode.value}」${badCode.error}`);
+    const geoMode = document.getElementById('setting-geo-mode')?.value || 'off';
+    const geoTotal = new Set([
+      ...[...document.querySelectorAll('[data-geo-country]:checked')].map(input => input.dataset.geoCountry),
+      ...parseGeoCodes(geoExtra ? geoExtra.value : '').map(item => item.code),
+    ]).size;
+    if (geoMode !== 'off' && geoTotal === 0) return Toast.error('开启地区限制时至少选择一个地区');
+  }
   const s = { ...globalSettingsCache };
   if (globalSettingsSection === 'system-ui') {
     s.traffic_billing_mode = activeSettingChoice('traffic-billing-mode-choice', s.traffic_billing_mode || 'bidirectional');
@@ -502,6 +566,7 @@ async function saveGlobalSettings() {
 
 const GEO_COMMON_COUNTRIES = [['CN', '大陆'], ['TW', '台湾'], ['HK', '香港'], ['MO', '澳门'], ['JP', '日本'], ['KR', '韩国'], ['SG', '新加坡'], ['US', '美国']];
 let accessBlockEntries = [];
+let accessBlockSearch = '';
 
 function parseAccessBlocklist(raw) {
   try {
@@ -521,7 +586,14 @@ function accessBlockExpiryLabel(entry) {
 
 function renderAccessBlockRows() {
   if (!accessBlockEntries.length) return '<p class="access-empty">黑名单为空，也可以在请求日志里点「拉黑」添加。</p>';
-  return accessBlockEntries.map((entry, index) => `<div class="access-block-row">
+  const keyword = accessBlockSearch.trim().toLowerCase();
+  const visible = accessBlockEntries
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => !keyword
+      || String(entry.ip_or_cidr).toLowerCase().includes(keyword)
+      || String(entry.note || '').toLowerCase().includes(keyword));
+  if (!visible.length) return `<p class="access-empty">没有匹配「${esc(accessBlockSearch.trim())}」的黑名单条目。</p>`;
+  return visible.map(({ entry, index }) => `<div class="access-block-row">
     <span class="access-block-main"><span class="mono access-block-ip" title="${esc(entry.ip_or_cidr)}">${esc(entry.ip_or_cidr)}</span>${entry.note ? `<span class="access-block-note" title="${esc(entry.note)}">${esc(entry.note)}</span>` : ''}</span>
     <span class="access-block-expiry">${esc(accessBlockExpiryLabel(entry))}</span>
     <button type="button" class="access-unblock-btn" data-access-unblock="${index}">解除</button>
@@ -572,10 +644,16 @@ function renderAccessControlForm(s) {
     ? `开启 · ${s.auto_ban_panel_threshold || 5} 次/${s.auto_ban_panel_window_minutes || 10} 分钟封 ${s.auto_ban_panel_minutes || 60} 分钟`
     : '关闭';
   return accessSection('allow', 'IP 白名单', `${allowCount} 条`, `
-    <p class="settings-panel-help">白名单里的 IP 永远放行，不受黑名单和地区限制影响。首次登录时已自动加入服务器公网 IP 与首次登录 IP（优先 IPv4，IPv6 以 /64 网段加入），可手动删除。开启地区限制前，先把你自己常用的 IP 加进来。每行一个 IP 或网段，如 203.0.113.10 或 203.0.113.0/24。</p>
-    <label class="settings-field"><span>白名单</span><div><textarea class="form-input" id="setting-ip-allowlist" rows="3" spellcheck="false" placeholder="每行一个 IP 或网段">${esc(s.ip_allowlist || '')}</textarea></div></label>`, true)
+    <p class="settings-panel-help">白名单 IP 永远放行，不受黑名单与地区限制影响。每行一个 IP 或网段，如 203.0.113.10、203.0.113.0/24；首次登录已自动加入服务器与首次登录 IP，可删除。</p>
+    <div class="settings-alert" role="alert">开启地区限制前，先把自己常用的 IP 加进白名单，避免把自己挡在外面。</div>
+    <label class="settings-field"><span>白名单</span><div><textarea class="form-input" id="setting-ip-allowlist" rows="3" spellcheck="false" placeholder="每行一个 IP 或网段">${esc(s.ip_allowlist || '')}</textarea></div></label>
+    <p class="settings-count-line" id="allowlist-count" aria-live="polite"></p>`, true)
   + accessSection('block', 'IP 黑名单', `${accessBlockEntries.length} 条`, `
-    <p class="settings-panel-help">黑名单里的 IP 访问 Emby 站点和后台面板都会被拒绝。到期自动解除，解除后记得点保存。</p>
+    <p class="settings-panel-help">黑名单 IP 访问 Emby 站点与后台面板都会被拒绝；到期自动解除，改动后记得点保存。</p>
+    <div class="access-block-toolbar">
+      <input type="search" class="form-input access-block-search" id="access-block-search" placeholder="搜索黑名单（IP / 网段 / 备注）" value="${esc(accessBlockSearch)}" spellcheck="false" aria-label="搜索黑名单">
+      <span class="settings-count-line" id="access-block-count"></span>
+    </div>
     <div id="access-block-rows" class="access-block-list">${renderAccessBlockRows()}</div>
     <button type="button" class="access-add-toggle" id="access-block-add-toggle" aria-expanded="false">＋ 手动添加</button>
     <div id="access-block-add-form" hidden>
@@ -590,9 +668,9 @@ function renderAccessControlForm(s) {
       <div class="settings-save-bar"><button class="telegram-btn" type="button" id="access-block-add">加入黑名单</button></div>
     </div>`, true)
   + accessSection('auto', '自动拉黑', autoSummary, `
-    <p class="settings-panel-help">同一 IP 在规定时间内多次登录后台面板失败，会自动加入黑名单。白名单 IP 不受影响，登录成功后失败次数清零。已配置 Telegram Bot 时，自动拉黑会发通知。</p>
+    <p class="settings-panel-help">同一 IP 多次登录后台失败将自动拉黑；白名单不受影响，登录成功后计数清零。已配置 Telegram 时会发通知。</p>
     <div class="settings-grid access-auto-grid">
-    ${settingsCheck('setting-auto-ban-enabled', '自动拉黑后台登录失败', autoBanOn, '默认开启。自己输错密码多次也会被拉黑，先把常用 IP 加进白名单更稳妥。')}
+    ${settingsCheck('setting-auto-ban-enabled', '自动拉黑后台登录失败', autoBanOn, '默认开启；自己输错多次也会被拉黑，常用 IP 先加白名单。')}
     <label class="settings-field"><span>失败次数</span><div><select class="form-select" id="setting-auto-ban-threshold">
       ${[3, 5, 10].map(n => `<option value="${n}" ${(s.auto_ban_panel_threshold || 5) === n ? 'selected' : ''}>${n} 次</option>`).join('')}
     </select></div></label>
@@ -604,7 +682,8 @@ function renderAccessControlForm(s) {
     </select></div></label>
     </div>`, false)
   + accessSection('geo', '地区限制', geoSummary, `
-    <p class="settings-panel-help">按 Cloudflare 判断的访客地区限制 Emby 站点，后台面板不受影响。没走 Cloudflare 的直连访问判断不了地区，会直接放行。</p>
+    <p class="settings-panel-help">按 Cloudflare 判断的访客地区限制 Emby 站点，后台面板不受影响。</p>
+    <div class="settings-alert" role="alert">没走 Cloudflare 的直连访问判断不了地区，会直接放行。</div>
     <label class="settings-field access-geo-mode"><span>限制方式</span><div><select class="form-select" id="setting-geo-mode">
       <option value="off" ${mode === 'off' ? 'selected' : ''}>关闭</option>
       <option value="allow" ${mode === 'allow' ? 'selected' : ''}>仅允许所选地区</option>
@@ -613,7 +692,8 @@ function renderAccessControlForm(s) {
     <div class="access-geo-chips">
       ${GEO_COMMON_COUNTRIES.map(([code, label]) => `<label class="access-geo-chip"><input type="checkbox" data-geo-country="${code}" ${selected.has(code) ? 'checked' : ''}><span>${label} ${code}</span></label>`).join('')}
     </div>
-    <div class="access-geo-extra">${settingsText('setting-geo-extra', '其他地区代码', extra, '如 GB, DE', '两位字母代码，逗号分隔。')}</div>`, false)
+    <div class="access-geo-extra">${settingsText('setting-geo-extra', '其他地区代码', extra, '如 GB, DE', '两位字母代码，逗号分隔。')}</div>
+    <p class="settings-count-line" id="geo-count" aria-live="polite"></p>`, false)
   + settingsSaveBar();
 }
 
@@ -631,7 +711,50 @@ function bindAccessControl(page) {
   const refreshBlockSummary = () => {
     const summary = page.querySelector('[data-access-summary="block"]');
     if (summary) summary.textContent = `${accessBlockEntries.length} 条`;
+    const count = page.querySelector('#access-block-count');
+    if (count) {
+      const keyword = accessBlockSearch.trim();
+      count.textContent = keyword
+        ? `匹配 ${rows.querySelectorAll('.access-block-row').length} / 共 ${accessBlockEntries.length} 条`
+        : `共 ${accessBlockEntries.length} 条`;
+    }
   };
+  const blockSearch = page.querySelector('#access-block-search');
+  if (blockSearch) blockSearch.oninput = () => {
+    accessBlockSearch = blockSearch.value;
+    rows.innerHTML = renderAccessBlockRows();
+    refreshBlockSummary();
+  };
+  refreshBlockSummary();
+  // Live format checks with counts; save re-validates before submit.
+  const allowlist = page.querySelector('#setting-ip-allowlist');
+  const allowCount = page.querySelector('#allowlist-count');
+  const refreshAllowlist = () => {
+    if (!allowlist) return;
+    const items = parseIPList(allowlist.value);
+    const invalid = items.filter(item => item.error);
+    if (allowCount) allowCount.textContent = `共 ${items.length} 条${invalid.length ? `，${invalid.length} 条格式有误（第 ${invalid.map(item => item.line).join('、')} 行）` : ''}${items.length > 256 ? '，超过上限 256 条' : ''}`;
+    setFieldError(allowlist, invalid.length
+      ? `第 ${invalid[0].line} 行「${invalid[0].value}」${invalid[0].error}`
+      : items.length > 256 ? '白名单最多 256 条' : '');
+  };
+  if (allowlist) { allowlist.addEventListener('input', refreshAllowlist); refreshAllowlist(); }
+  const geoExtra = page.querySelector('#setting-geo-extra');
+  const geoCount = page.querySelector('#geo-count');
+  const refreshGeo = () => {
+    const checked = page.querySelectorAll('[data-geo-country]:checked').length;
+    const extraItems = parseGeoCodes(geoExtra ? geoExtra.value : '');
+    const invalid = extraItems.filter(item => item.error);
+    const total = new Set([
+      ...[...page.querySelectorAll('[data-geo-country]:checked')].map(input => input.dataset.geoCountry),
+      ...extraItems.filter(item => !item.error).map(item => item.code),
+    ]).size;
+    if (geoCount) geoCount.textContent = `已选 ${total} 个地区（常用 ${checked} 个${extraItems.length ? `，其他 ${extraItems.length} 个` : ''}）${invalid.length ? `，${invalid.length} 个代码格式有误` : ''}`;
+    if (geoExtra) setFieldError(geoExtra, invalid.length ? `「${invalid[0].value}」${invalid[0].error}` : '');
+  };
+  page.querySelectorAll('[data-geo-country]').forEach(input => input.addEventListener('change', refreshGeo));
+  if (geoExtra) geoExtra.addEventListener('input', refreshGeo);
+  refreshGeo();
   rows.onclick = event => {
     const button = event.target.closest('[data-access-unblock]');
     if (!button) return;
@@ -652,6 +775,8 @@ function bindAccessControl(page) {
   if (add) add.onclick = () => {
     const ip = page.querySelector('#access-block-ip').value.trim();
     if (!ip) return Toast.error('请填写要拉黑的 IP 或网段');
+    const ipError = validateIPOrCIDR(ip);
+    if (ipError) return Toast.error(`「${ip}」${ipError}`);
     const duration = Number(page.querySelector('#access-block-duration').value) || 0;
     accessBlockEntries = accessBlockEntries.filter(entry => entry.ip_or_cidr !== ip);
     accessBlockEntries.push({
@@ -669,13 +794,29 @@ function bindAccessControl(page) {
   };
 }
 
+const UPDATE_LAST_CHECKED_KEY = 'meridian.updateLastChecked';
+
+function updateLastCheckedLabel() {
+  try {
+    const raw = Number(localStorage.getItem(UPDATE_LAST_CHECKED_KEY));
+    if (raw > 0) return typeof meridianFormatDateTime === 'function'
+      ? meridianFormatDateTime(raw) : new Date(raw).toISOString().slice(0, 19).replace('T', ' ');
+  } catch (_) { /* storage optional */ }
+  return '从未检查';
+}
+
 function renderUpdateSettings() {
-  return `<section class="settings-panel" id="system-update-panel">
+  const current = (document.getElementById('sidebar-version') || {}).textContent || '未知';
+  return `<section class="settings-panel settings-panel-narrow" id="system-update-panel">
     <header><h2>版本更新</h2></header>
-    <p class="settings-panel-help">更新前自动备份，启动失败时回滚。</p>
+    <p class="settings-panel-help">更新前自动备份，启动失败时自动回滚。</p>
+    <div class="update-meta">
+      <span>当前版本 <strong class="mono" id="update-current-version">${esc(current.trim())}</strong></span>
+      <span>上次检查 <strong id="update-last-checked">${esc(updateLastCheckedLabel())}</strong></span>
+    </div>
     <div id="update-summary" class="form-help" role="status"></div>
     <div class="settings-save-bar"><button type="button" class="telegram-btn" id="update-check">检查更新</button><button type="button" class="telegram-btn primary" id="update-install" hidden>更新并重启</button></div>
-    <details id="update-notes" hidden><summary>版本说明</summary><pre class="update-release-notes"></pre><a target="_blank" rel="noopener noreferrer">在 GitHub 查看发布内容</a></details>
+    <details id="update-notes"><summary>更新日志</summary><pre class="update-release-notes">点击「检查更新」后显示最新版本的更新日志。</pre><a target="_blank" rel="noopener noreferrer" hidden>在 GitHub 查看发布内容</a></details>
   </section>`;
 }
 
@@ -688,13 +829,14 @@ function bindUpdateSettings(page) {
   const poll = async () => {
     if (polling) return;
     polling = true; check.disabled = true; install.disabled = true;
+    setDisabledReason(check, '更新进行中'); setDisabledReason(install, '更新进行中');
     const deadline = Date.now() + 32 * 60 * 1000;
     while (panel.isConnected && Router.current === 'global-settings' && globalSettingsSection === 'updates' && Date.now() < deadline) {
       try {
         const status = await API.systemUpdateStatus();
         summary.textContent = status.message;
         if (status.state !== 'running') {
-          polling = false; check.disabled = false;
+          polling = false; check.disabled = false; setDisabledReason(check, '');
           if (status.state === 'completed') { Toast.success('更新完成'); window.location.reload(); }
           else if (status.state === 'failed') { Toast.error(status.message); install.hidden = true; }
           return;
@@ -708,17 +850,25 @@ function bindUpdateSettings(page) {
   check.onclick = async () => {
     if (check.disabled) return;
     check.disabled = true; check.textContent = '检查中…'; install.hidden = true;
+    setDisabledReason(check, '正在检查更新…');
     try {
       release = await API.checkSystemUpdate();
       if (!panel.isConnected) return;
+      try { localStorage.setItem(UPDATE_LAST_CHECKED_KEY, String(Date.now())); } catch (_) { /* optional */ }
+      const lastChecked = panel.querySelector('#update-last-checked');
+      if (lastChecked) lastChecked.textContent = updateLastCheckedLabel();
+      const currentVersion = panel.querySelector('#update-current-version');
+      if (currentVersion && release.current_version) currentVersion.textContent = release.current_version;
       summary.textContent = `当前 ${release.current_version} · 最新 ${release.latest_version}。${release.update_available ? '有新版本可用。' : '当前无需更新。'}${release.update_supported ? '' : release.unsupported_reason || ''}`;
       install.hidden = !(release.update_available && release.update_supported);
       install.disabled = false;
-      notes.hidden = !release.notes;
-      notes.querySelector('pre').textContent = release.notes || '';
-      notes.querySelector('a').href = release.release_url;
+      setDisabledReason(install, '');
+      notes.querySelector('pre').textContent = release.notes || '该版本没有附带更新日志。';
+      const notesLink = notes.querySelector('a');
+      notesLink.hidden = !release.release_url;
+      if (release.release_url) notesLink.href = release.release_url;
     } catch (error) { summary.textContent = '检查失败：' + error.message; }
-    finally { if (check.isConnected) { check.disabled = false; check.textContent = '检查更新'; } }
+    finally { if (check.isConnected) { check.disabled = false; check.textContent = '检查更新'; setDisabledReason(check, ''); } }
   };
   install.onclick = async () => {
     if (!release || install.disabled || !window.confirm(`更新到 ${release.latest_version}？面板与站点会短暂重启，现有配置会保留。`)) return;
@@ -740,10 +890,12 @@ let egressActiveTab = 'routes';
 let egressNodeSearch = '';
 let egressNodeLatency = {}; // node id -> {ok, latency_ms, error}
 let egressNodeSortByLatency = false;
+let egressAssignSearch = '';
 
 function renderEgressShell() {
   return `<section class="settings-panel"><header><h2>出口线路</h2></header>
-    <p class="settings-panel-help">每个站点可选反代线路或代理节点出口，默认本机直连；出口不通直接报错，不回落直连。</p>
+    <p class="settings-panel-help">每个站点可选反代线路或代理节点出口，默认本机直连。</p>
+    <div class="settings-alert" role="alert">出口不通时直接报错，不会回落本机直连，避免暴露服务器 IP。</div>
     <div id="egress-body">${loadingSkeletonHTML('正在读取出口线路…')}</div>
   </section>`;
 }
@@ -762,8 +914,8 @@ async function loadEgress(page = document.getElementById('page-global-settings')
 function egressRouteRows(routes) {
   if (!routes.length) return '<p class="access-empty">还没有反代线路，在下面添加一条。</p>';
   return routes.map(route => `<div class="access-block-row egress-row">
-    <span class="access-block-main"><span class="access-block-ip">${esc(route.name)}${route.enabled ? '' : '（已停用）'}</span>
-    <span class="access-block-note mono" title="${esc(route.url_template)}">${esc(route.url_template)} · ${route.site_count} 个站点在用</span></span>
+    <span class="access-block-main"><span class="access-block-ip">${esc(route.name)}${route.enabled ? '' : '（已停用）'}${route.site_count ? `<span class="egress-inuse-badge">被 ${route.site_count} 个站点使用</span>` : ''}</span>
+    <span class="access-block-note mono" title="${esc(route.url_template)}">${esc(route.url_template)}</span></span>
     <span class="egress-actions">
       <button type="button" class="access-unblock-btn" data-egress-route-test="${route.id}">测速</button>
       <button type="button" class="access-unblock-btn" data-egress-route-edit="${route.id}">编辑</button>
@@ -779,13 +931,15 @@ function egressNodeRows(nodes, kernel) {
     : '<p class="access-empty">还没有代理节点，粘贴节点链接或填机场订阅地址导入。</p>';
   return nodes.map(node => {
     const meta = [];
-    if (node.site_count) meta.push(`${node.site_count} 个站点在用`);
     if (node.needs_kernel && !kernel.installed) meta.push('需要先安装 xray 内核');
     if ((node.traffic_in || 0) > 0 || (node.traffic_out || 0) > 0) meta.push(`↓${formatBytes(node.traffic_in || 0)} ↑${formatBytes(node.traffic_out || 0)}`);
-    if (egressNodeLatency[node.id]) meta.push(egressTestLabel(egressNodeLatency[node.id]));
+    const latency = egressNodeLatency[node.id];
+    const latencyLabel = !latency ? '未测速'
+      : latency.ok ? `${latency.latency_ms} ms` : '不通';
     return `<div class="access-block-row egress-row egress-node-row">
-    <span class="access-block-main"><span class="access-block-ip">${esc(node.name)}${node.enabled ? '' : '（已停用）'} <span class="egress-node-protocol">${esc(node.protocol)}</span></span>${meta.length ? `
+    <span class="access-block-main"><span class="access-block-ip">${esc(node.name)}${node.enabled ? '' : '（已停用）'} <span class="egress-node-protocol">${esc(node.protocol)}</span>${node.site_count ? `<span class="egress-inuse-badge">被 ${node.site_count} 个站点使用</span>` : ''}</span>${meta.length ? `
     <span class="access-block-note">${esc(meta.join(' · '))}</span>` : ''}</span>
+    <span class="egress-node-latency${latency ? (latency.ok ? ' is-ok' : ' is-bad') : ''}" title="延迟（点测速更新）">${esc(latencyLabel)}</span>
     <span class="egress-actions egress-node-actions">
       <button type="button" class="access-unblock-btn" data-egress-node-test="${node.id}">测速</button>
       <button type="button" class="access-unblock-btn" data-egress-node-toggle="${node.id}" data-enabled="${node.enabled ? '1' : '0'}">${node.enabled ? '停用' : '启用'}</button>
@@ -794,6 +948,18 @@ function egressNodeRows(nodes, kernel) {
     <span class="egress-test-result" data-egress-node-result="${node.id}"></span>
   </div>`;
   }).join('');
+}
+
+function egressFilteredAssignments(data) {
+  const keyword = egressAssignSearch.trim().toLowerCase();
+  if (!keyword) return data.assignments;
+  const egressLabel = site => {
+    if (site.egress_type === 'route') return (data.routes.find(r => r.id === site.egress_id) || {}).name || '';
+    if (site.egress_type === 'node') return (data.nodes.find(n => n.id === site.egress_id) || {}).name || '';
+    return '本机直连';
+  };
+  return data.assignments.filter(site => [site.site_name, site.path_prefix, site.public_host, egressLabel(site)]
+    .some(value => String(value || '').toLowerCase().includes(keyword)));
 }
 
 function egressAssignmentRows(data) {
@@ -805,7 +971,9 @@ function egressAssignmentRows(data) {
       + data.nodes.map(node => option(`node:${node.id}`, `节点 · ${node.name}${node.enabled ? '' : '（已停用）'}`)).join('');
   };
   if (!data.assignments.length) return '<p class="access-empty">还没有站点。</p>';
-  return data.assignments.map(site => `<div class="access-block-row egress-row">
+  const visible = egressFilteredAssignments(data);
+  if (!visible.length) return `<p class="access-empty">没有匹配「${esc(egressAssignSearch.trim())}」的站点。</p>`;
+  return visible.map(site => `<div class="access-block-row egress-row">
     <span class="access-block-main"><span class="access-block-ip">${esc(site.site_name)}${site.enabled ? '' : '（站点已停用）'}</span>
     <span class="access-block-note">${esc(site.path_prefix || site.public_host || '')}</span></span>
     <select class="form-select egress-assign-select" data-egress-assign="${site.site_id}" data-egress-current="${site.egress_type}:${site.egress_id}" data-egress-site-name="${esc(site.site_name)}" aria-label="${esc(site.site_name)} 的出口线路">${options(site)}</select>
@@ -844,7 +1012,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   let content = '';
   if (egressActiveTab === 'nodes') {
     content = `<div class="egress-block">
-    <p class="settings-panel-help">支持链接与 Surge / Loon / Quantumult X 格式，一行一个；也可拉取机场订阅。凭据只存本机数据库。</p>
+    <p class="settings-panel-help">支持链接与 Surge / Loon / Quantumult X 格式，一行一个；也可拉取机场订阅。凭据只存本机。</p>
     <div class="egress-node-toolbar">
       <input type="search" class="form-input egress-node-search" id="egress-node-search" placeholder="搜索节点（名称 / 协议 / 服务器）" value="${esc(egressNodeSearch)}" spellcheck="false">
       <button type="button" class="telegram-btn" id="egress-node-test-all">一键测速</button>
@@ -862,17 +1030,22 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
         ${[0, 6, 12, 24, 72].map(hours => `<option value="${hours}" ${(data.subscription && data.subscription.interval_hours) === hours ? 'selected' : ''}>${hours === 0 ? '关闭' : '每 ' + hours + ' 小时'}</option>`).join('')}
       </select></div></label>
     </div>
-    <p class="settings-panel-help">${data.subscription && data.subscription.last_updated_at ? '上次更新：' + esc(data.subscription.last_updated_at) : '还没有更新记录'}${data.subscription && data.subscription.last_error ? ' · 上次失败：' + esc(data.subscription.last_error) : ''}。定期更新会原地刷新订阅节点，站点分配保持不变。</p>
+    <p class="settings-panel-help">${data.subscription && data.subscription.last_updated_at ? '上次更新：' + esc(data.subscription.last_updated_at) : '还没有更新记录'}${data.subscription && data.subscription.last_error ? ' · 上次失败：' + esc(data.subscription.last_error) : ''}。定期更新原地刷新节点，站点分配不变。</p>
     <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-subscription-settings-btn">保存定期更新设置</button></div>
   </div>`;
   } else if (egressActiveTab === 'assign') {
     content = `<div class="egress-block">
     <p class="settings-panel-help">每个站点选自己的出口，改完立即生效（站点会自动重启）。</p>
-    <div class="access-block-list egress-list egress-assign-list">${egressAssignmentRows(data)}</div>
+    <div class="egress-node-toolbar">
+      <input type="search" class="form-input egress-node-search" id="egress-assign-search" placeholder="搜索站点或当前出口" value="${esc(egressAssignSearch)}" spellcheck="false" aria-label="搜索站点出口分配">
+      <span class="settings-count-line" id="egress-assign-count">${egressAssignSearch.trim() ? `匹配 ${egressFilteredAssignments(data).length} / 共 ${data.assignments.length} 个站点` : `共 ${data.assignments.length} 个站点`}</span>
+    </div>
+    <div class="access-block-list egress-list egress-assign-list" id="egress-assign-list">${egressAssignmentRows(data)}</div>
   </div>`;
   } else {
     content = `<div class="egress-block">
-    <p class="settings-panel-help">把站点请求转发给反代服务（如 Cloudflare Worker）。地址可用 {suffix} 代表站点后缀，如 https://proxy.example.com/{suffix}；域名站点没有后缀，要用固定路径线路，如 https://proxy.example.com/sntp。前缀型线路（地址后面拼完整上游地址那种）用 {upstream}，如 https://proxy.example.com/{upstream}，会自动拼成 https://proxy.example.com/https://上游地址/请求路径。</p>
+    <p class="settings-panel-help">把站点请求转发给反代服务（如 Cloudflare Worker）。{suffix} 代表站点后缀；域名站点无后缀，用固定路径。前缀型线路用 {upstream}，自动拼完整上游地址。</p>
+    <div class="settings-alert" role="alert">例：https://proxy.example.com/{suffix}、https://proxy.example.com/{upstream}。填错占位符会导致站点打不开。</div>
     <div class="access-block-list egress-list">${egressRouteRows(data.routes)}</div>
     <div class="access-add-grid egress-route-form">
       ${settingsText('egress-route-name', '线路名称', '', '如：CF Worker', '')}
@@ -904,10 +1077,10 @@ function bindEgress(page) {
   };
   page.querySelectorAll('[data-egress-tab]').forEach(button => {
     button.onclick = () => {
-      egressActiveTab = button.dataset.egressTab;
-      egressEditingRouteID = 0;
       button.blur();
-      paintEgress(page);
+      if (button.dataset.egressTab === egressActiveTab) return;
+      egressEditingRouteID = 0;
+      Router.navigate(settingsHashFor('egress', button.dataset.egressTab));
     };
   });
   const nodeSearch = page.querySelector('#egress-node-search');
@@ -1075,6 +1248,21 @@ function bindEgress(page) {
       subscriptionButton.textContent = '拉取订阅并导入';
     }
   };
+  const assignSearch = page.querySelector('#egress-assign-search');
+  if (assignSearch) assignSearch.oninput = () => {
+    egressAssignSearch = assignSearch.value;
+    const list = page.querySelector('#egress-assign-list');
+    if (list && egressOverviewCache) {
+      list.innerHTML = egressAssignmentRows(egressOverviewCache);
+      bindEgressAssign(page);
+    }
+    const count = page.querySelector('#egress-assign-count');
+    if (count && egressOverviewCache) {
+      count.textContent = egressAssignSearch.trim()
+        ? `匹配 ${egressFilteredAssignments(egressOverviewCache).length} / 共 ${egressOverviewCache.assignments.length} 个站点`
+        : `共 ${egressOverviewCache.assignments.length} 个站点`;
+    }
+  };
   bindEgressNodeButtons(page, refresh);
   bindEgressAssign(page);
 }
@@ -1087,7 +1275,14 @@ function bindEgressNodeButtons(page, refresh) {
       if (result) result.textContent = '测速中…';
       try {
         const probe = await API.testEgressNode(button.dataset.egressNodeTest);
+        egressNodeLatency[button.dataset.egressNodeTest] = probe;
         if (result) result.textContent = egressTestLabel(probe);
+        const row = button.closest('.egress-node-row');
+        const latencyCell = row && row.querySelector('.egress-node-latency');
+        if (latencyCell) {
+          latencyCell.textContent = probe.ok ? `${probe.latency_ms} ms` : '不通';
+          latencyCell.className = 'egress-node-latency ' + (probe.ok ? 'is-ok' : 'is-bad');
+        }
       } catch (error) {
         if (result) result.textContent = '不通：' + error.message;
       } finally { button.disabled = false; }
@@ -1127,6 +1322,7 @@ function bindEgressAssign(page) {
       }
       const [type, id] = select.value.split(':');
       select.disabled = true;
+      setDisabledReason(select, '正在切换出口，站点重启中…');
       try {
         egressOverviewCache = await API.assignSiteEgress(select.dataset.egressAssign, {
           egress_type: type, egress_id: Number(id) || 0,

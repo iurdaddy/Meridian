@@ -151,3 +151,33 @@ func TestRequestLogBrowserFilterKeepsNamedPlayers(t *testing.T) {
 		t.Fatalf("player rows: %+v %v", rows, err)
 	}
 }
+
+func TestRequestLogHiddenCount(t *testing.T) {
+	app := newTestApp(t)
+	site := crawlerTestSite(t, app, "hidden-count")
+	at := time.Now().UnixMilli()
+	crawlerTestRow(t, app, site, at, 200, "192.0.2.1", "SenPlayer/6.2.3", "/Items")
+	crawlerTestRow(t, app, site, at, 200, "192.0.2.2", "Mozilla/5.0 Chrome/100.0", "/")
+	crawlerTestRow(t, app, site, at, 200, "192.0.2.3", "ApcosysBot/1.0", "/")
+	crawlerTestRow(t, app, site, at, 404, "192.0.2.4", "Mozilla/5.0 Chrome/100.0", "/missing")
+
+	logs, hidden, err := app.db.ListRequestLogsWithHidden(RequestLogFilter{Crawlers: "hide_browser"})
+	if err != nil || len(logs) != 1 || hidden != 3 {
+		t.Fatalf("hide_browser: logs=%d hidden=%d err=%v", len(logs), hidden, err)
+	}
+	// Base filters narrow both sides of the subtraction.
+	logs, hidden, err = app.db.ListRequestLogsWithHidden(RequestLogFilter{Crawlers: "hide_browser", StatusGroup: "4xx"})
+	if err != nil || len(logs) != 0 || hidden != 1 {
+		t.Fatalf("hide_browser 4xx: logs=%d hidden=%d err=%v", len(logs), hidden, err)
+	}
+	// No hide filter: nothing hidden, no extra counting.
+	logs, hidden, err = app.db.ListRequestLogsWithHidden(RequestLogFilter{Crawlers: "all"})
+	if err != nil || len(logs) != 4 || hidden != 0 {
+		t.Fatalf("all: logs=%d hidden=%d err=%v", len(logs), hidden, err)
+	}
+	// Exclude counts as a hide filter too.
+	logs, hidden, err = app.db.ListRequestLogsWithHidden(RequestLogFilter{Crawlers: "all", Exclude: "192.0.2.1"})
+	if err != nil || len(logs) != 3 || hidden != 1 {
+		t.Fatalf("exclude: logs=%d hidden=%d err=%v", len(logs), hidden, err)
+	}
+}
