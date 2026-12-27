@@ -66,6 +66,12 @@ test('egress settings page exposes routes, nodes and assignments', () => {
   for (const method of ['getEgress', 'createEgressRoute', 'testEgressRoute', 'importEgressNodes', 'importEgressSubscription', 'testEgressNode', 'installEgressKernel', 'assignSiteEgress']) {
     assert.match(api, new RegExp(`${method}\\(`), `${method} API must exist`);
   }
+  // Node rows stay compact: name + protocol only, no server host:port shown
+  // (search still matches server), zero traffic omitted.
+  assert.match(js, /egress-node-protocol/);
+  assert.doesNotMatch(js, /\$\{esc\(node\.protocol\)\} · \$\{esc\(node\.server\)\}:\$\{node\.port\}/);
+  assert.match(js, /node\.traffic_in \|\| 0\) > 0/);
+  assert.match(js, /\[node\.name, node\.protocol, node\.server\]/);
 });
 
 test('nav tab hover highlight does not stick on touch devices', () => {

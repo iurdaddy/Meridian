@@ -5518,6 +5518,10 @@ body.is-site-dragging {
 .egress-node-list, .egress-assign-list { max-height: 512px; overflow-y: auto; overscroll-behavior: contain; }
 .egress-row { grid-template-columns: minmax(0, 1fr) auto; }
 .egress-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.egress-node-row { min-height: 38px; padding: 4px 0; gap: 8px; }
+.egress-node-protocol { color: var(--white-38); font-size: 11px; }
+.egress-node-actions { gap: 4px; flex-wrap: nowrap; }
+.egress-node-actions .access-unblock-btn { min-height: 28px; padding: 3px 10px; font-size: 12px; }
 .egress-test-result { grid-column: 1 / -1; color: var(--white-60); font-size: 12px; min-height: 0; }
 .egress-test-result:empty { display: none; }
 .egress-route-form, .egress-sub-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }

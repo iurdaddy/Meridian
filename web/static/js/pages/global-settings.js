@@ -705,17 +705,23 @@ function egressNodeRows(nodes, kernel) {
   if (!nodes.length) return egressNodeSearch
     ? '<p class="access-empty">没有匹配的节点，换个关键词试试。</p>'
     : '<p class="access-empty">还没有代理节点，粘贴节点链接或填机场订阅地址导入。</p>';
-  return nodes.map(node => `<div class="access-block-row egress-row">
-    <span class="access-block-main"><span class="access-block-ip">${esc(node.name)}${node.enabled ? '' : '（已停用）'}</span>
-    <span class="access-block-note">${esc(node.protocol)} · ${esc(node.server)}:${node.port} · ${node.source === 'subscription' ? '订阅导入' : '手动导入'} · ${node.site_count} 个站点在用${node.needs_kernel && !kernel.installed ? ' · 需要先安装 xray 内核' : ''}</span>
-    <span class="access-block-note">流量 ↓${formatBytes(node.traffic_in || 0)} ↑${formatBytes(node.traffic_out || 0)}${egressNodeLatency[node.id] ? ' · ' + esc(egressTestLabel(egressNodeLatency[node.id])) : ''}</span></span>
-    <span class="egress-actions">
+  return nodes.map(node => {
+    const meta = [];
+    if (node.site_count) meta.push(`${node.site_count} 个站点在用`);
+    if (node.needs_kernel && !kernel.installed) meta.push('需要先安装 xray 内核');
+    if ((node.traffic_in || 0) > 0 || (node.traffic_out || 0) > 0) meta.push(`↓${formatBytes(node.traffic_in || 0)} ↑${formatBytes(node.traffic_out || 0)}`);
+    if (egressNodeLatency[node.id]) meta.push(egressTestLabel(egressNodeLatency[node.id]));
+    return `<div class="access-block-row egress-row egress-node-row">
+    <span class="access-block-main"><span class="access-block-ip">${esc(node.name)}${node.enabled ? '' : '（已停用）'} <span class="egress-node-protocol">${esc(node.protocol)}</span></span>${meta.length ? `
+    <span class="access-block-note">${esc(meta.join(' · '))}</span>` : ''}</span>
+    <span class="egress-actions egress-node-actions">
       <button type="button" class="access-unblock-btn" data-egress-node-test="${node.id}">测速</button>
       <button type="button" class="access-unblock-btn" data-egress-node-toggle="${node.id}" data-enabled="${node.enabled ? '1' : '0'}">${node.enabled ? '停用' : '启用'}</button>
       <button type="button" class="access-unblock-btn" data-egress-node-delete="${node.id}">删除</button>
     </span>
     <span class="egress-test-result" data-egress-node-result="${node.id}"></span>
-  </div>`).join('');
+  </div>`;
+  }).join('');
 }
 
 function egressAssignmentRows(data) {
