@@ -876,7 +876,7 @@ function bindEgress(page) {
     try {
       const result = await API.importEgressNodes(text);
       egressOverviewCache = result;
-      Toast.success(`导入 ${result.imported} 个节点${result.skipped ? `，跳过重复 ${result.skipped} 个` : ''}${result.failed ? `，${result.failed} 个解析失败` : ''}`);
+      Toast.success(`导入 ${result.imported} 个节点${result.skipped ? `，跳过重复 ${result.skipped} 个` : ''}${result.failed ? `，${result.failed} 个解析失败` : ''}${result.ignored ? `，跳过非节点 ${result.ignored} 个` : ''}`);
       paintEgress(page);
     } catch (error) {
       Toast.error(error.message);
@@ -892,7 +892,7 @@ function bindEgress(page) {
     try {
       const result = await API.importEgressSubscription(url);
       egressOverviewCache = result;
-      Toast.success(`订阅导入 ${result.imported} 个节点${result.skipped ? `，跳过重复 ${result.skipped} 个` : ''}${result.failed ? `，${result.failed} 个解析失败` : ''}`);
+      Toast.success(`订阅导入 ${result.imported} 个节点${result.skipped ? `，跳过重复 ${result.skipped} 个` : ''}${result.failed ? `，${result.failed} 个解析失败` : ''}${result.ignored ? `，跳过非节点 ${result.ignored} 个` : ''}`);
       paintEgress(page);
     } catch (error) {
       Toast.error(error.message);

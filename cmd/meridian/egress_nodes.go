@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 type egressNodeConfig struct {
@@ -403,11 +405,18 @@ func parseHysteria2Link(link string) (*egressNodeConfig, error) {
 // parseEgressNodeList parses pasted text: one link per line, or a whole
 // base64 blob (subscription style).
 func parseEgressNodeList(text string) ([]*egressNodeConfig, []string, error) {
+	configs, failures, _, err := parseEgressNodeListDetailed(text)
+	return configs, failures, err
+}
+
+// parseEgressNodeListDetailed additionally reports how many non-node
+// entries (DIRECT/REJECT/groups/...) were skipped during Clash import.
+func parseEgressNodeListDetailed(text string) ([]*egressNodeConfig, []string, int, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return nil, nil, fmt.Errorf("没有可导入的内容")
+		return nil, nil, 0, fmt.Errorf("没有可导入的内容")
 	}
-	if strings.Contains(text, "proxies:") {
+	if strings.Contains(text, "proxies:") || strings.Contains(text, "proxy-providers:") {
 		return parseClashProxies(text)
 	}
 	lines := splitNodeLines(text)
@@ -428,11 +437,11 @@ func parseEgressNodeList(text string) ([]*egressNodeConfig, []string, error) {
 	}
 	if len(configs) == 0 {
 		if len(failures) > 0 {
-			return nil, failures, fmt.Errorf("没有解析成功的节点：%s", failures[0])
+			return nil, failures, 0, fmt.Errorf("没有解析成功的节点：%s", failures[0])
 		}
-		return nil, failures, fmt.Errorf("没有解析成功的节点")
+		return nil, failures, 0, fmt.Errorf("没有解析成功的节点")
 	}
-	return configs, failures, nil
+	return configs, failures, 0, nil
 }
 
 func splitNodeLines(text string) []string {
@@ -445,11 +454,141 @@ func splitNodeLines(text string) []string {
 	return lines
 }
 
-// parseClashProxies is a tolerant line parser for the proxies: section of a
+
+// parseClashProxies parses a Clash/mihomo YAML subscription with a real
+// YAML parser, so block and flow style, quoted values, anchors/merge keys
+// and nested ws-opts/grpc-opts/reality-opts all work, and a proxy-groups
+// section (which also contains a proxies: key listing node names) before
+// the top-level proxies: section no longer shadows the real nodes.
+// Non-node entries (DIRECT/REJECT/groups/...) are skipped and counted
+// instead of failing the whole import. If the document is not valid YAML,
+// a tolerant line parser is tried as a fallback.
+func parseClashProxies(text string) ([]*egressNodeConfig, []string, int, error) {
+	var doc map[string]interface{}
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil || doc == nil {
+		return parseClashProxiesTolerant(text)
+	}
+	var entries []interface{}
+	if list, ok := doc["proxies"].([]interface{}); ok {
+		entries = append(entries, list...)
+	}
+	// proxy-providers with an inline payload carry their own proxies list.
+	if providers, ok := doc["proxy-providers"].(map[string]interface{}); ok {
+		for _, raw := range providers {
+			provider, ok := raw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			payload, ok := provider["payload"].(map[string]interface{})
+			if !ok {
+				continue
+			}
+			if list, ok := payload["proxies"].([]interface{}); ok {
+				entries = append(entries, list...)
+			}
+		}
+	}
+	if len(entries) == 0 {
+		return parseClashProxiesTolerant(text)
+	}
+	var configs []*egressNodeConfig
+	var failures []string
+	ignored := 0
+	for _, entry := range entries {
+		node, ok := entry.(map[string]interface{})
+		if !ok {
+			ignored++
+			continue
+		}
+		block := map[string]string{}
+		flattenClashValue(block, "", node)
+		if isClashNonNode(block["type"]) {
+			ignored++
+			continue
+		}
+		config, err := clashBlockToConfig(block)
+		if err != nil {
+			failures = append(failures, err.Error())
+			continue
+		}
+		configs = append(configs, config)
+	}
+	if len(configs) == 0 {
+		if len(failures) > 0 {
+			return nil, failures, ignored, fmt.Errorf("订阅里没有可用的节点：%s", failures[0])
+		}
+		return nil, failures, ignored, fmt.Errorf("订阅里没有可用的节点")
+	}
+	return configs, failures, ignored, nil
+}
+
+func isClashNonNode(typ string) bool {
+	switch strings.ToLower(strings.TrimSpace(typ)) {
+	case "", "direct", "reject", "reject-drop", "pass", "compatible", "dns", "select", "url-test", "fallback", "load-balance", "relay":
+		return true
+	}
+	return false
+}
+
+// flattenClashValue flattens nested YAML maps into dot keys
+// (ws-opts.headers.Host) and joins scalar lists with commas (alpn).
+func flattenClashValue(out map[string]string, prefix string, value interface{}) {
+	switch v := value.(type) {
+	case map[string]interface{}:
+		for key, child := range v {
+			name := key
+			if prefix != "" {
+				name = prefix + "." + key
+			}
+			flattenClashValue(out, name, child)
+		}
+	case []interface{}:
+		parts := make([]string, 0, len(v))
+		for _, child := range v {
+			switch child.(type) {
+			case map[string]interface{}, []interface{}:
+				// Nested structures inside lists carry no node fields.
+			default:
+				parts = append(parts, clashScalar(child))
+			}
+		}
+		if prefix != "" && len(parts) > 0 {
+			out[prefix] = strings.Join(parts, ",")
+		}
+	default:
+		if prefix != "" {
+			out[prefix] = clashScalar(value)
+		}
+	}
+}
+
+func clashScalar(value interface{}) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case bool:
+		if v {
+			return "true"
+		}
+		return "false"
+	case int:
+		return strconv.Itoa(v)
+	case int64:
+		return strconv.FormatInt(v, 10)
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	default:
+		return fmt.Sprintf("%v", v)
+	}
+}
+
+// parseClashProxiesTolerant is a tolerant line parser for the proxies: section of a
 // Clash/mihomo YAML subscription. It handles the common scalar fields and
 // one level of ws-opts/grpc-opts/reality-opts nesting; anything it cannot
 // map is reported as a failed entry rather than silently mangled.
-func parseClashProxies(text string) ([]*egressNodeConfig, []string, error) {
+func parseClashProxiesTolerant(text string) ([]*egressNodeConfig, []string, int, error) {
 	var blocks []map[string]string
 	var current map[string]string
 	type clashSection struct {
@@ -467,7 +606,7 @@ func parseClashProxies(text string) ([]*egressNodeConfig, []string, error) {
 		}
 		indent := len(line) - len(strings.TrimLeft(line, " "))
 		if !inProxies {
-			if strings.HasPrefix(trimmed, "proxies:") {
+			if indent == 0 && strings.HasPrefix(trimmed, "proxies:") {
 				inProxies = true
 				proxiesIndent = indent
 			}
@@ -516,7 +655,7 @@ func parseClashProxies(text string) ([]*egressNodeConfig, []string, error) {
 		current[prefix+key] = value
 	}
 	if len(blocks) == 0 {
-		return nil, nil, fmt.Errorf("订阅里没有找到 proxies 节点")
+		return nil, nil, 0, fmt.Errorf("订阅里没有找到 proxies 节点")
 	}
 	var configs []*egressNodeConfig
 	var failures []string
@@ -529,28 +668,80 @@ func parseClashProxies(text string) ([]*egressNodeConfig, []string, error) {
 		configs = append(configs, config)
 	}
 	if len(configs) == 0 {
-		return nil, failures, fmt.Errorf("订阅里没有可用的节点：%s", failures[0])
+		return nil, failures, 0, fmt.Errorf("订阅里没有可用的节点：%s", failures[0])
 	}
-	return configs, failures, nil
+	return configs, failures, 0, nil
 }
 
 func parseClashFlowMap(value string) map[string]string {
 	out := map[string]string{}
-	value = strings.Trim(strings.TrimSpace(value), "{}")
-	for _, part := range strings.Split(value, ",") {
+	value = strings.TrimSpace(value)
+	value = strings.TrimPrefix(value, "{")
+	value = strings.TrimSuffix(value, "}")
+	for _, part := range splitClashFlowParts(value) {
 		key, val, ok := strings.Cut(part, ":")
 		if !ok {
 			continue
 		}
-		out[strings.TrimSpace(key)] = strings.Trim(strings.TrimSpace(val), `"'`)
+		key = strings.Trim(strings.TrimSpace(key), `"'`)
+		val = strings.TrimSpace(val)
+		if strings.HasPrefix(val, "{") {
+			for subKey, subVal := range parseClashFlowMap(val) {
+				out[key+"."+subKey] = subVal
+			}
+			continue
+		}
+		out[key] = strings.Trim(val, `"'`)
 	}
 	return out
 }
 
+// splitClashFlowParts splits a YAML flow mapping body on top-level commas,
+// respecting nested braces/brackets and quotes.
+func splitClashFlowParts(value string) []string {
+	var parts []string
+	depth := 0
+	var quote rune
+	start := 0
+	for i, r := range value {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			}
+		case r == '"' || r == '\'':
+			quote = r
+		case r == '{' || r == '[':
+			depth++
+		case r == '}' || r == ']':
+			depth--
+		case r == ',' && depth == 0:
+			parts = append(parts, value[start:i])
+			start = i + 1
+		}
+	}
+	parts = append(parts, value[start:])
+	return parts
+}
+
+func firstClashValue(block map[string]string, keys ...string) string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(block[key]); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 func clashBlockToConfig(block map[string]string) (*egressNodeConfig, error) {
-	typ := strings.ToLower(block["type"])
-	server := block["server"]
-	port, _ := strconv.Atoi(block["port"])
+	typ := strings.ToLower(strings.TrimSpace(block["type"]))
+	server := strings.TrimSpace(block["server"])
+	portText := strings.TrimSpace(block["port"])
+	if portText == "" {
+		// hysteria2 port hopping: ports: 20000-40000 dials the first port.
+		portText = strings.Split(strings.TrimSpace(block["ports"]), "-")[0]
+	}
+	port, _ := strconv.Atoi(portText)
 	if server == "" || port < 1 || port > 65535 {
 		return nil, fmt.Errorf("Clash 节点缺少 server/port")
 	}
@@ -560,7 +751,9 @@ func clashBlockToConfig(block map[string]string) (*egressNodeConfig, error) {
 		UUID: block["uuid"], Network: normalizeEgressNetwork(block["network"]),
 		SNI: block["sni"], AllowInsecure: truthyParam(block["skip-cert-verify"]),
 		Fingerprint: block["client-fingerprint"], Flow: block["flow"],
-		Host: block["ws-opts.headers.Host"], Path: block["ws-opts.path"],
+		Host: firstClashValue(block, "ws-opts.headers.Host", "ws-opts.headers.host", "httpupgrade-opts.headers.Host", "httpupgrade-opts.headers.host", "xhttp-opts.headers.Host", "xhttp-opts.headers.host", "h2-opts.host"),
+		Path: firstClashValue(block, "ws-opts.path", "httpupgrade-opts.path", "xhttp-opts.path", "h2-opts.path"),
+		ALPN: block["alpn"],
 		ServiceName: block["grpc-opts.grpc-service-name"],
 		PublicKey:   block["reality-opts.public-key"], ShortID: block["reality-opts.short-id"],
 		Obfs: strings.ToLower(block["obfs"]), ObfsPassword: block["obfs-password"],
@@ -570,6 +763,18 @@ func clashBlockToConfig(block map[string]string) (*egressNodeConfig, error) {
 	}
 	if config.Path == "" {
 		config.Path = block["ws-path"]
+	}
+	if config.Host == "" {
+		config.Host = block["ws-headers.Host"]
+	}
+	if config.Fingerprint == "" {
+		config.Fingerprint = block["fingerprint"]
+	}
+	if config.Network == "tcp" && block["httpupgrade-opts.path"] != "" {
+		config.Network = "httpupgrade"
+	}
+	if config.Network == "tcp" && block["xhttp-opts.path"] != "" {
+		config.Network = "xhttp"
 	}
 	switch typ {
 	case "socks5", "socks":
@@ -583,9 +788,18 @@ func clashBlockToConfig(block map[string]string) (*egressNodeConfig, error) {
 		config.Protocol = "ss"
 		config.Method = strings.ToLower(block["cipher"])
 		config.Plugin = block["plugin"]
+		if mode := block["plugin-opts.mode"]; mode != "" && config.Plugin != "" {
+			config.Plugin += ";mode=" + mode
+			if host := block["plugin-opts.host"]; host != "" {
+				config.Plugin += ";host=" + host
+			}
+			if path := block["plugin-opts.path"]; path != "" {
+				config.Plugin += ";path=" + path
+			}
+		}
 	case "vmess":
 		config.Protocol = "vmess"
-		config.AlterID, _ = strconv.Atoi(block["alterId"])
+		config.AlterID, _ = strconv.Atoi(firstClashValue(block, "alterId", "alter-id"))
 		config.Method = strings.ToLower(block["cipher"])
 		if truthyParam(block["tls"]) {
 			config.Security = "tls"
@@ -661,7 +875,7 @@ func (a *App) handleEgressNodeImport(w http.ResponseWriter, r *http.Request) {
 		a.jsonErr(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	configs, failures, err := parseEgressNodeList(req.Text)
+	configs, failures, ignored, err := parseEgressNodeListDetailed(req.Text)
 	if err != nil {
 		a.jsonErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -679,6 +893,7 @@ func (a *App) handleEgressNodeImport(w http.ResponseWriter, r *http.Request) {
 	overview["imported"] = imported
 	overview["skipped"] = skipped
 	overview["failed"] = len(failures)
+	overview["ignored"] = ignored
 	a.jsonOK(w, overview)
 }
 
@@ -732,7 +947,7 @@ func (a *App) handleEgressNodeSubscription(w http.ResponseWriter, r *http.Reques
 		a.jsonErr(w, http.StatusBadGateway, "订阅内容过大或读取失败")
 		return
 	}
-	configs, failures, err := parseEgressNodeList(string(body))
+	configs, failures, ignored, err := parseEgressNodeListDetailed(string(body))
 	if err != nil {
 		a.jsonErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -750,5 +965,6 @@ func (a *App) handleEgressNodeSubscription(w http.ResponseWriter, r *http.Reques
 	overview["imported"] = imported
 	overview["skipped"] = skipped
 	overview["failed"] = len(failures)
+	overview["ignored"] = ignored
 	a.jsonOK(w, overview)
 }

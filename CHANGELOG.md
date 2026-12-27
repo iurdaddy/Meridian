@@ -1,5 +1,9 @@
 # 更新记录
 
+## v1.14.2-custom.66
+
+- 修复 Clash 订阅导入报「Clash 节点缺少 server/port」的问题：订阅解析改用真正的 YAML 解析器，proxy-groups 在 proxies 之前、flow 样式条目、带引号的值、锚点/合并键、ws-opts/grpc-opts/reality-opts 嵌套、proxy-providers 内嵌 payload 都能正确解析；DIRECT/REJECT 等非节点条目自动跳过并计数，不再让整个订阅导入失败，能解析的节点全部导入。
+
 ## v1.14.2-custom.65
 
 - 设置导航与站点编辑标签的悬停高亮只在真实指针设备上生效，修复触屏点击后相邻标签残留灰色高亮、误导当前页面的问题；点击后主动失焦。
