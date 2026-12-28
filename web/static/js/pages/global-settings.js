@@ -1122,8 +1122,9 @@ async function loadEgress(page = document.getElementById('page-global-settings')
 
 function egressRouteRows(routes) {
   if (!routes.length) return '<p class="access-empty">还没有反代线路，在下面添加一条。</p>';
-  return routes.map(route => `<div class="access-block-row egress-row">
-    <span class="access-block-main"><span class="access-block-ip">${esc(route.name)}<span class="egress-status-badge${route.enabled ? '' : ' is-off'}">${route.enabled ? '启用中' : '已停用'}</span><span class="egress-inuse-badge">${route.site_count ? `被 ${route.site_count} 个站点引用` : '未被引用'}</span></span>
+  return routes.map(route => `<div class="access-block-row egress-row egress-route-row">
+    <span class="access-block-main"><span class="access-block-ip egress-node-name-line"><span class="egress-node-name" title="${esc(route.name)}">${esc(route.name)}</span></span>
+    <span class="egress-row-meta"><span class="egress-status-badge${route.enabled ? '' : ' is-off'}">${route.enabled ? '启用中' : '已停用'}</span><span class="egress-inuse-badge">${route.site_count ? `被 ${route.site_count} 个站点引用` : '未被引用'}</span></span>
     <span class="access-block-note mono" title="${esc(route.url_template)}">${esc(route.url_template)}</span></span>
     <span class="egress-actions">
       <button type="button" class="access-unblock-btn" data-egress-route-test="${route.id}">测速</button>
@@ -1140,15 +1141,14 @@ function egressNodeRows(nodes, kernel) {
     : '<p class="access-empty">还没有代理节点，粘贴节点链接或填机场订阅地址导入。</p>';
   return nodes.map(node => {
     const meta = [];
-    if (node.needs_kernel && !kernel.installed) meta.push('需要先安装 xray 内核');
+    if (node.needs_kernel && !kernel.installed) meta.push('需要 xray 内核');
     if ((node.traffic_in || 0) > 0 || (node.traffic_out || 0) > 0) meta.push(`↓${formatBytes(node.traffic_in || 0)} ↑${formatBytes(node.traffic_out || 0)}`);
     const latency = egressNodeLatency[node.id];
     const latencyLabel = !latency ? '未测速'
       : latency.ok ? `${latency.latency_ms} ms` : '不通';
     return `<div class="access-block-row egress-row egress-node-row">
-    <span class="access-block-main"><span class="access-block-ip egress-node-name-line"><span class="egress-node-name" title="${esc(node.name)}">${esc(node.name)}</span>${node.site_count ? `<span class="egress-inuse-badge">使用中·${node.site_count}个站点</span>` : ''}<span class="egress-node-protocol">${esc(node.protocol)}</span></span>${meta.length ? `
-    <span class="access-block-note">${esc(meta.join(' · '))}</span>` : ''}</span>
-    <span class="egress-node-latency${latency ? (latency.ok ? ' is-ok' : ' is-bad') : ''}" title="延迟（点测速更新）">${esc(latencyLabel)}</span>
+    <span class="access-block-main"><span class="access-block-ip egress-node-name-line"><span class="egress-node-name" title="${esc(node.name)}">${esc(node.name)}</span><span class="egress-node-protocol">${esc(node.protocol)}</span></span>
+    <span class="egress-row-meta">${node.site_count ? `<span class="egress-inuse-badge">使用中·${node.site_count}个站点</span>` : ''}${meta.length ? `<span class="access-block-note">${esc(meta.join(' · '))}</span>` : ''}<span class="egress-node-latency${latency ? (latency.ok ? ' is-ok' : ' is-bad') : ''}" title="延迟（点测速更新）">${esc(latencyLabel)}</span></span></span>
     <span class="egress-actions egress-node-actions">
       <button type="button" class="access-unblock-btn" data-egress-node-test="${node.id}">测速</button>
       <button type="button" class="access-unblock-btn danger" data-egress-node-delete="${node.id}">删除</button>
@@ -1181,7 +1181,7 @@ function egressAssignmentRows(data) {
   if (!data.assignments.length) return '<p class="access-empty">还没有站点。</p>';
   const visible = egressFilteredAssignments(data);
   if (!visible.length) return `<p class="access-empty">没有匹配「${esc(egressAssignSearch.trim())}」的站点。</p>`;
-  return visible.map(site => `<div class="access-block-row egress-row">
+  return visible.map(site => `<div class="access-block-row egress-row egress-assign-row">
     <span class="access-block-main"><span class="access-block-ip">${esc(site.site_name)}${site.enabled ? '' : '（站点已停用）'}</span>
     <span class="access-block-note">${esc(site.path_prefix || site.public_host || '')}</span></span>
     <select class="form-select egress-assign-select" data-egress-assign="${site.site_id}" data-egress-current="${site.egress_type}:${site.egress_id}" data-egress-site-name="${esc(site.site_name)}" aria-label="${esc(site.site_name)} 的出口线路">${options(site)}</select>

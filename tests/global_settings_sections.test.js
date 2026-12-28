@@ -78,13 +78,16 @@ test('egress settings page exposes routes, nodes and assignments', () => {
   // show 使用中·N个站点, unassigned nodes show no badge.
   assert.doesNotMatch(js, /node\.enabled \? '启用中'/);
   assert.match(js, /node\.site_count \? `<span class="egress-inuse-badge">使用中·\$\{node\.site_count\}个站点<\/span>` : ''/);
-  // Badge must not be ellipsized away with the name: name is its own
-  // truncating span, badge is flex:none beside it.
+  // Two-line row (.79): line 1 name+protocol, line 2 badge/traffic/
+  // latency in .egress-row-meta, so the badge can neither be
+  // ellipsized away nor overlap protocol/latency on narrow screens.
   assert.match(js, /egress-node-name-line"><span class="egress-node-name"/);
+  assert.match(js, /egress-row-meta">\$\{node\.site_count/);
+  assert.match(js, /egress-node-protocol">\$\{esc\(node\.protocol\)\}<\/span><\/span>\s*<span class="egress-row-meta">/);
   const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
   assert.match(css, /\.egress-node-name-line \{ display: flex;/);
   assert.match(css, /\.egress-node-name \{[^}]*text-overflow: ellipsis;/);
-  assert.match(css, /\.egress-node-name-line \.egress-inuse-badge \{ flex: none;/);
+  assert.match(css, /\.egress-row-meta \{/);
 });
 
 test('nav tab hover highlight does not stick on touch devices', () => {

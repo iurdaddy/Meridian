@@ -515,7 +515,7 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.doesNotMatch(body.innerHTML, /example\.com/);
   assert.match(body.innerHTML, /data-ban-ip/);
   const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
-  const mobile = css.slice(css.lastIndexOf('@media (max-width: 768px)'));
+  const mobile = css.slice(css.indexOf('@media (max-width: 768px)', css.indexOf('Mobile request-log cards')));
   // Regression: the card list must not inherit the wide table's
   // minimum width or a stale horizontal scroll offset, which pushed
   // the left time/node column off-screen with empty space right.

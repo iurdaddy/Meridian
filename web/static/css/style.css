@@ -5949,3 +5949,75 @@ body.is-site-dragging {
 .diag-checklist li::before { content: "✓"; position: absolute; left: 0; color: var(--green); font-weight: 700; }
 .diag-checklist li strong { color: var(--white-87); font-weight: 600; }
 @media (max-width: 640px) { .diag-checklist { grid-template-columns: 1fr; } }
+
+/* --- Mobile audit (.79): node/route rows two-line layout so badges
+   never overlap protocol/latency; touch targets; toolbar wrapping --- */
+.egress-node-row, .egress-route-row { grid-template-columns: minmax(0, 1fr) auto; }
+.egress-row-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  min-width: 0; font-size: 11.5px; color: var(--white-38);
+}
+.egress-row-meta .egress-inuse-badge,
+.egress-row-meta .egress-status-badge { margin-left: 0; flex: none; }
+.egress-row-meta .access-block-note { white-space: normal; }
+.egress-node-latency { text-align: left; }
+@media (max-width: 768px) {
+  /* Header icon buttons: bigger tap targets */
+  .sidebar-toggle, .github-project-link { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
+  .secret-toggle { min-height: 40px; }
+  .modal-close { width: 40px; height: 40px; }
+  /* Inputs below 16px make iOS Safari zoom on focus */
+  .sites-search input, .domain-tag-entry, .egress-node-search,
+  .access-block-search, .dashboard-table-search { font-size: 16px; }
+  .domain-tag-input { width: 100%; }
+  .domain-tag-remove { padding: 6px 8px; }
+  input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
+  /* Settings sub-nav: fade edges hint horizontal scrolling */
+  .settings-section-nav {
+    mask-image: linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+    scroll-padding-inline: 16px;
+  }
+  /* Dashboard: compact rows, bigger sort/name tap areas, stat labels */
+  .dashboard-site-status td { padding-top: 10px; padding-bottom: 10px; }
+  .dashboard-site-status th { padding-top: 8px; padding-bottom: 8px; }
+  .dashboard-sort-btn, .dashboard-site-name-link { padding: 8px 2px; margin: -8px 0; }
+  .stat-card { padding: 16px; }
+  .stat-title { font-size: 11.5px; line-height: 1.4; text-align: left; }
+  .stat-title-wrap { text-align: left; }
+  /* Sites: drag handle + access icons easier to tap */
+  .site-drag-handle { width: 28px; height: 40px; }
+  .site-access-value .icon-button { width: 36px; height: 36px; }
+  /* Log cards: ban button + UA alignment */
+  .request-log-card-ipline .request-log-ban-btn { min-height: 34px; padding: 5px 13px; }
+  .request-log-card-ua, .request-log-card-backend { text-align: left; overflow-wrap: anywhere; }
+  /* Inner scroll lists: leave room to scroll the page past them */
+  .egress-node-list, .egress-assign-list, .access-block-list { max-height: min(512px, 62dvh); }
+  /* Back-to-top must not cover the open sidebar */
+  body:has(.sidebar-expanded) .back-to-top { opacity: 0; pointer-events: none; }
+}
+@media (max-width: 640px) {
+  /* Egress toolbar: search on its own row, actions share the next */
+  .egress-node-toolbar { flex-wrap: wrap; }
+  .egress-node-toolbar .egress-node-search { flex: 1 1 100%; }
+  .egress-node-toolbar .telegram-btn { flex: 1 1 0; min-height: 40px; }
+  .egress-node-actions .access-unblock-btn,
+  .egress-route-row .access-unblock-btn { min-height: 36px; padding: 6px 12px; font-size: 12.5px; }
+  .egress-actions { flex-wrap: nowrap; }
+  /* Assignment rows: site name line, full-width select below */
+  .egress-assign-row { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 0; }
+  .egress-assign-select { max-width: none; width: 100%; }
+  /* Blacklist toolbar count wraps under search instead of squeezing */
+  .access-block-toolbar { flex-wrap: wrap; }
+  .access-block-search { flex: 1 1 100%; }
+}
+@media (max-width: 640px) {
+  /* Route rows have 3 actions; stack them under the name/badges so
+     badges sit on one line instead of squeezing into a narrow column */
+  .egress-route-row { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 0; }
+  .egress-route-row .egress-actions { justify-content: flex-end; }
+}
+@media (max-width: 768px) {
+  .stat-title-wrap { justify-self: start; width: 100%; }
+  .stat-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
