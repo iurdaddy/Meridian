@@ -13,14 +13,14 @@ test('assign redesign: site cards with health badge, no native select', () => {
   assert.doesNotMatch(js, /egress-assign-select/);
 });
 
-test('assign redesign: bottom-sheet picker grouped, searchable, latency sorted', () => {
+test('assign redesign: picker grouped, searchable, latency sorted', () => {
   assert.match(js, /egress-picker-sheet/);
   assert.match(js, /本机直连/);
   assert.match(js, /egressPickerItems/);
   assert.match(js, /egressLatencyRank/);
   assert.match(js, /egress-picker-check/);
   assert.match(js, /lockBodyScroll/);
-  assert.match(css, /align-items: flex-end/);
+  assert.match(css, /\.egress-picker-overlay \{[^}]*align-items: center;/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
 
@@ -42,10 +42,7 @@ test('assign v2: no path line, tappable badge, picker chips', () => {
   assert.doesNotMatch(css, /backdrop-filter/);
 });
 
-test('assign v3: 75dvh sheet, drag handle, manual one-click test only', () => {
-  assert.match(css, /\.egress-picker-sheet \{[^}]*height: 75dvh; max-height: 75dvh;/);
-  assert.match(js, /egress-picker-handle/);
-  assert.match(css, /egress-picker-handle/);
+test('assign v3: manual one-click test only', () => {
   assert.match(js, /egress-picker-test-all/);
   assert.match(js, />一键测速<\/button>/);
   assert.doesNotMatch(js, /打开自动测速/);
@@ -53,8 +50,7 @@ test('assign v3: 75dvh sheet, drag handle, manual one-click test only', () => {
   assert.doesNotMatch(css, /backdrop-filter/);
 });
 
-test('assign v4: floating sheet margins, prefix route probe via current site', () => {
-  assert.match(css, /\.egress-picker-overlay \{[^}]*padding: 0 12px calc\(12px/);
+test('assign v4: prefix route probe via current site', () => {
   assert.match(css, /\.egress-picker-sheet \{[^}]*border-radius: 20px;/);
   assert.match(js, /egressTestOne\(target\.type, target\.id, site\.site_id\)/);
   assert.doesNotMatch(css, /backdrop-filter/);
@@ -137,5 +133,14 @@ test('assign scheme B + picker merged .95: double-column cards, summary cards, g
   const groups = js.slice(js.indexOf("title: '反代线路', items: routes"));
   assert.ok(groups.indexOf("title: '代理节点'") < groups.indexOf("title: '本机'"));
   assert.match(css, /\.egress-picker-summary \{ display: grid; grid-template-columns: 1fr 1fr;/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});
+
+test('assign .96: card switch footer, picker centered with 8px side margins', () => {
+  assert.match(js, /egress-site-card-foot"><span>切换出口<\/span><span aria-hidden="true">›<\/span>/);
+  assert.match(css, /\.egress-site-card-foot \{[^}]*justify-content: space-between;[^}]*color: var\(--blue\);/);
+  assert.match(css, /\.egress-picker-overlay \{[^}]*align-items: center;[^}]*padding: 16px 8px;/);
+  assert.match(css, /\.egress-picker-sheet \{[^}]*height: auto; max-height: 85dvh;[^}]*border-radius: 20px;/);
+  assert.doesNotMatch(js, /egress-picker-handle/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });

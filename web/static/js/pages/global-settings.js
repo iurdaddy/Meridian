@@ -1214,7 +1214,6 @@ function openEgressRouteEditor(page, route) {
   overlay.className = 'egress-picker-overlay egress-route-editor-overlay';
   const typeCard = (type, title, desc) => `<button type="button" class="egress-route-type-card${egressRouteType === type ? ' is-active' : ''}" data-egress-route-type="${type}"><strong>${title}</strong><small>${desc}</small></button>`;
   overlay.innerHTML = `<div class="egress-picker-sheet egress-route-editor-sheet" role="dialog" aria-modal="true" aria-label="${route ? '编辑线路' : '新增线路'}">
-    <div class="egress-picker-handle" aria-hidden="true"></div>
     <div class="egress-picker-head"><div class="egress-picker-title">${route ? '编辑线路' : '新增线路'}</div>
     <button type="button" class="egress-picker-close" aria-label="关闭">✕</button></div>
     <div class="egress-route-editor-body">
@@ -1412,6 +1411,7 @@ function egressAssignmentRows(data) {
     <div class="egress-site-exit-label">出口</div>
     <div class="egress-site-exit-name" title="${esc(egressExitName(data, site))}">${esc(egressExitName(data, site))}</div>
     ${status.html}
+    <div class="egress-site-card-foot"><span>切换出口</span><span aria-hidden="true">›</span></div>
   </div>`;
   }).join('');
 }
@@ -1488,7 +1488,6 @@ function openEgressPicker(page, siteID) {
   const overlay = document.createElement('div');
   overlay.className = 'egress-picker-overlay';
   overlay.innerHTML = `<div class="egress-picker-sheet" role="dialog" aria-modal="true" aria-label="为${esc(site.site_name)}选择出口">
-    <div class="egress-picker-handle" aria-hidden="true"></div>
     <div class="egress-picker-head"><div><div class="egress-picker-title">为${esc(site.site_name)}选择出口</div>
     <div class="egress-picker-sub">当前：${esc(egressExitName(data, site))} · 切换立即生效</div></div>
     <button type="button" class="egress-picker-close" aria-label="关闭">✕</button></div>
@@ -1678,7 +1677,6 @@ function openEgressSubscriptionEditor(page, sub) {
   const intervalOptions = [0, 6, 12, 24, 72].map(hours =>
     `<option value="${hours}" ${(sub ? sub.interval_hours : 24) === hours ? 'selected' : ''}>${hours === 0 ? '关闭（手动更新）' : '每 ' + hours + ' 小时'}</option>`).join('');
   overlay.innerHTML = `<div class="egress-picker-sheet egress-route-editor-sheet" role="dialog" aria-modal="true" aria-label="${sub ? '编辑订阅' : '添加订阅'}">
-    <div class="egress-picker-handle" aria-hidden="true"></div>
     <div class="egress-picker-head"><div class="egress-picker-title">${sub ? '编辑订阅' : '添加订阅'}</div>
     <button type="button" class="egress-picker-close" aria-label="关闭">✕</button></div>
     <div class="egress-route-editor-body">
@@ -1742,7 +1740,6 @@ function openEgressNodeImport(page) {
   const overlay = document.createElement('div');
   overlay.className = 'egress-picker-overlay egress-route-editor-overlay';
   overlay.innerHTML = `<div class="egress-picker-sheet egress-route-editor-sheet" role="dialog" aria-modal="true" aria-label="粘贴导入节点">
-    <div class="egress-picker-handle" aria-hidden="true"></div>
     <div class="egress-picker-head"><div class="egress-picker-title">粘贴导入节点</div>
     <button type="button" class="egress-picker-close" aria-label="关闭">✕</button></div>
     <div class="egress-route-editor-body">
