@@ -1122,7 +1122,9 @@ let egressEditingRouteID = 0;
 let egressActiveTab = 'routes';
 let egressNodeSearch = '';
 let egressNodeLatency = {}; // node id -> {ok, latency_ms, error}
-let egressRouteLatency = {}; // route id -> {ok, latency_ms, error}
+let egressRouteLatency = {}; // route id -> host probe （线路本身）
+let egressChainLatency = {}; // type:id:siteId -> full-chain probe to Emby upstream
+let egressRouteType = 'fixed'; // new-route form type: fixed | prefix (| suffix when editing legacy)
 let egressPickerSiteID = 0;
 let egressNodeSortByLatency = false;
 let egressAssignSearch = '';
@@ -1146,18 +1148,36 @@ async function loadEgress(page = document.getElementById('page-global-settings')
   paintEgress(page);
 }
 
+function egressRouteKindOf(route) {
+  if (route.kind) return route.kind;
+  if ((route.url_template || '').includes('{upstream}')) return 'prefix';
+  if ((route.url_template || '').includes('{suffix}')) return 'suffix';
+  return 'fixed';
+}
+function egressRouteKindLabel(route) {
+  const kind = egressRouteKindOf(route);
+  return kind === 'prefix' ? '前缀型' : kind === 'suffix' ? '旧版后缀型' : '固定地址';
+}
+function egressRouteDisplayAddress(route) {
+  const template = route.url_template || '';
+  return egressRouteKindOf(route) === 'prefix' ? template.replace(/\/?\{upstream\}$/, '') : template;
+}
+function egressRouteHostLabel(result) {
+  if (!result) return '';
+  return result.ok ? `线路通 · ${result.latency_ms} ms` : `线路不通${result.error ? '：' + result.error : ''}`;
+}
 function egressRouteRows(routes) {
   if (!routes.length) return '<p class="access-empty">还没有反代线路，在下面添加一条。</p>';
   return routes.map(route => `<div class="access-block-row egress-row egress-route-row">
     <span class="access-block-main"><span class="access-block-ip egress-node-name-line"><span class="egress-node-name" title="${esc(route.name)}">${esc(route.name)}</span></span>
-    <span class="egress-row-meta"><span class="egress-status-badge${route.enabled ? '' : ' is-off'}">${route.enabled ? '启用中' : '已停用'}</span><span class="egress-inuse-badge">${route.site_count ? `被 ${route.site_count} 个站点引用` : '未被引用'}</span></span>
-    <span class="access-block-note mono" title="${esc(route.url_template)}">${esc(route.url_template)}</span></span>
+    <span class="egress-row-meta"><span class="egress-status-badge${route.enabled ? '' : ' is-off'}">${route.enabled ? '启用中' : '已停用'}</span><span class="egress-inuse-badge">${esc(egressRouteKindLabel(route))}</span><span class="egress-inuse-badge">${route.site_count ? `被 ${route.site_count} 个站点引用` : '未被引用'}</span></span>
+    <span class="access-block-note mono" title="${esc(egressRouteDisplayAddress(route))}">${esc(egressRouteDisplayAddress(route))}</span></span>
     <span class="egress-actions">
-      <button type="button" class="access-unblock-btn" data-egress-route-test="${route.id}">测速</button>
+      <button type="button" class="access-unblock-btn" data-egress-route-test="${route.id}" title="只测线路本身通不通">测速</button>
       <button type="button" class="access-unblock-btn" data-egress-route-edit="${route.id}">编辑</button>
       <button type="button" class="access-unblock-btn danger" data-egress-route-delete="${route.id}">删除</button>
     </span>
-    <span class="egress-test-result" data-egress-route-result="${route.id}">${route.url_template.includes('{upstream}') && !route.site_count ? '需分配站点后测速' : ''}</span>
+    <span class="egress-test-result" data-egress-route-result="${route.id}">${esc(egressRouteHostLabel(egressRouteLatency[route.id]))}</span>
   </div>`).join('');
 }
 
@@ -1196,10 +1216,9 @@ function egressFilteredAssignments(data) {
     .some(value => String(value || '').toLowerCase().includes(keyword)));
 }
 
-function egressLatencyOf(type, id) {
-  if (type === 'node') return egressNodeLatency[id];
-  if (type === 'route') return egressRouteLatency[id];
-  return null;
+function egressChainKey(type, id, siteID) { return `${type}:${id}:${siteID}`; }
+function egressLatencyOf(type, id, siteID) {
+  return egressChainLatency[egressChainKey(type, id, siteID)];
 }
 function egressLatencyRank(result) {
   if (!result) return Number.MAX_SAFE_INTEGER - 1;
@@ -1216,21 +1235,24 @@ function egressLatencyClass(result) {
   if (result.latency_ms <= 400) return ' is-mid';
   return ' is-slow';
 }
+// Full-chain probe （站点出口分配 badge/picker): through the egress to the
+// site's Emby upstream. Kept separate from route-host / node probes.
 async function egressTestOne(type, id, siteID) {
+  const key = egressChainKey(type, id, siteID);
   try {
-    const probe = type === 'route' ? await API.testEgressRoute(id, siteID) : await API.testEgressNode(id);
-    if (type === 'route') egressRouteLatency[id] = probe; else egressNodeLatency[id] = probe;
+    const probe = type === 'route' ? await API.testEgressRoute(id, siteID) : await API.testEgressNode(id, siteID);
+    egressChainLatency[key] = probe;
     return probe;
   } catch (error) {
     const probe = { ok: false, error: error.message };
-    if (type === 'route') egressRouteLatency[id] = probe; else egressNodeLatency[id] = probe;
+    egressChainLatency[key] = probe;
     return probe;
   }
 }
 function egressSiteBadge(site) {
   if (!site.enabled) return '<span class="egress-health-badge is-off">站点已停用</span>';
   if (site.egress_type === 'direct') return '<span class="egress-health-badge is-ok">正常 · 直连</span>';
-  const result = egressLatencyOf(site.egress_type, site.egress_id);
+  const result = egressLatencyOf(site.egress_type, site.egress_id, site.site_id);
   const label = !result ? '点我测速' : (!result.ok ? '出口不通' : `正常 · ${result.latency_ms}ms`);
   const cls = !result ? ' is-untested' : (result.ok ? ' is-ok' : ' is-bad');
   return `<button type="button" class="egress-health-badge egress-health-badge-btn${cls}" data-egress-badge-test="${site.site_id}" title="点一下测当前出口">${label}</button>`;
@@ -1266,10 +1288,10 @@ function egressPickerItems(data, site) {
   const current = `${site.egress_type}:${site.egress_id}`;
   const item = (value, label, meta, result) => ({ value, label, meta, result, current: value === current, kind: value.split(':')[0] });
   const routes = data.routes.map(route => item(`route:${route.id}`, route.name,
-    route.enabled ? '反代线路' : '反代线路 · 已停用', egressRouteLatency[route.id]))
+    egressRouteKindLabel(route) + (route.enabled ? '' : ' · 已停用'), egressLatencyOf('route', route.id, site.site_id)))
     .sort((a, b) => egressLatencyRank(a.result) - egressLatencyRank(b.result));
   const nodes = data.nodes.map(node => item(`node:${node.id}`, node.name,
-    node.protocol || '代理节点', egressNodeLatency[node.id]))
+    node.protocol || '代理节点', egressLatencyOf('node', node.id, site.site_id)))
     .sort((a, b) => egressLatencyRank(a.result) - egressLatencyRank(b.result));
   return [
     { title: '本机直连', items: [item('direct:0', '本机直连', '不走代理', null)] },
@@ -1305,7 +1327,7 @@ function openEgressPicker(page, siteID) {
   overlay.innerHTML = `<div class="egress-picker-sheet" role="dialog" aria-modal="true" aria-label="为${esc(site.site_name)}选择出口">
     <div class="egress-picker-handle" aria-hidden="true"></div>
     <div class="egress-picker-head"><div><div class="egress-picker-title">选择出口</div>
-    <div class="egress-picker-sub">${esc(site.site_name)} · 切换立即生效</div></div>
+    <div class="egress-picker-sub">${esc(site.site_name)} · 切换立即生效 · 测速为完整链路延迟</div></div>
     <button type="button" class="egress-picker-close" aria-label="关闭">✕</button></div>
     <div class="egress-picker-tools">
       <input type="search" class="form-input egress-picker-search" placeholder="搜索线路或节点" spellcheck="false">
@@ -1482,16 +1504,25 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   </div>`;
   } else {
     content = `<div class="egress-block">
-    <p class="settings-panel-help">把站点请求转发给反代服务（如 Cloudflare Worker）。{suffix} 代表站点后缀；域名站点无后缀，用固定路径。前缀型线路用 {upstream}，自动拼完整上游地址。</p>
-    <div class="settings-alert" role="alert">例：https://proxy.example.com/{suffix}、https://proxy.example.com/{upstream}。填错占位符会导致站点打不开。</div>
+    <p class="settings-panel-help">把站点请求转发给反代服务（如 Cloudflare Worker）。这里的测速只测线路本身通不通；到 Emby 上游的完整链路延迟在「站点出口分配」里测。</p>
     <div class="access-block-list egress-list">${egressRouteRows(data.routes)}</div>
     <details class="egress-add-details" id="egress-route-add-details" ${data.routes.length ? '' : 'open'}>
       <summary id="egress-route-add-summary">＋ 新增反代线路</summary>
+      <div class="egress-route-type" role="radiogroup" aria-label="线路类型">
+        <button type="button" class="egress-route-type-card${egressRouteType === 'fixed' ? ' is-active' : ''}" data-egress-route-type="fixed">
+          <strong>固定地址</strong><small>粘贴完整地址，一个地址对应一个站点，如 https://proxy.example.com/sntp</small>
+        </button>
+        <button type="button" class="egress-route-type-card${egressRouteType === 'prefix' ? ' is-active' : ''}" data-egress-route-type="prefix">
+          <strong>前缀型</strong><small>粘贴前缀地址，后面自动拼上游地址，一条能给所有站点用</small>
+        </button>
+        ${egressRouteType === 'suffix' ? '<button type="button" class="egress-route-type-card is-active" data-egress-route-type="suffix"><strong>旧版后缀型</strong><small>已有线路，继续可用；新建线路请选上面两种</small></button>' : ''}
+      </div>
       <div class="access-add-grid egress-route-form">
         ${settingsText('egress-route-name', '线路名称', '', '如：CF Worker', '')}
-        ${settingsText('egress-route-template', '线路地址', '', 'https://proxy.example.com/{suffix}', '')}
+        ${settingsText('egress-route-template', '线路地址', '', egressRouteType === 'prefix' ? 'https://auto.example.com' : 'https://proxy.example.com/sntp', egressRouteType === 'prefix' ? '粘贴前缀即可；粘贴带上游的完整地址会自动识别。' : '粘贴平时能打开的完整地址即可。')}
         ${settingsCheck('egress-route-enabled', '启用这条线路', true, '')}
       </div>
+      <p class="settings-panel-help" id="egress-route-detect" hidden></p>
       <div class="settings-save-bar">
         <button type="button" class="telegram-btn" id="egress-route-cancel" hidden>取消编辑</button>
         <button type="button" class="telegram-btn primary" id="egress-route-save">添加线路</button>
@@ -1514,6 +1545,7 @@ function bindEgress(page) {
   const refresh = async message => {
     if (message) Toast.success(message);
     egressEditingRouteID = 0;
+    egressRouteType = 'fixed';
     await loadEgress(page);
   };
   page.querySelectorAll('[data-egress-tab]').forEach(button => {
@@ -1521,6 +1553,7 @@ function bindEgress(page) {
       button.blur();
       if (button.dataset.egressTab === egressActiveTab) return;
       egressEditingRouteID = 0;
+      egressRouteType = 'fixed';
       Router.navigate(settingsHashFor('egress', button.dataset.egressTab));
     };
   });
@@ -1562,11 +1595,50 @@ function bindEgress(page) {
       kernelInstall.textContent = '安装 xray 内核';
     }
   };
+  page.querySelectorAll('[data-egress-route-type]').forEach(card => {
+    card.onclick = () => {
+      if (egressRouteType === card.dataset.egressRouteType) return;
+      const name = page.querySelector('#egress-route-name')?.value || '';
+      const address = page.querySelector('#egress-route-template')?.value || '';
+      const enabled = page.querySelector('#egress-route-enabled')?.checked;
+      egressRouteType = card.dataset.egressRouteType;
+      paintEgress(page);
+      const details = page.querySelector('#egress-route-add-details');
+      if (details) details.open = true;
+      if (egressEditingRouteID) {
+        const summary = page.querySelector('#egress-route-add-summary');
+        const route = (egressOverviewCache.routes || []).find(item => item.id === egressEditingRouteID);
+        if (summary && route) summary.textContent = `编辑反代线路「${route.name}」`;
+        page.querySelector('#egress-route-save').textContent = '保存线路';
+        page.querySelector('#egress-route-cancel').hidden = false;
+      }
+      page.querySelector('#egress-route-name').value = name;
+      page.querySelector('#egress-route-template').value = address;
+      if (enabled !== undefined) page.querySelector('#egress-route-enabled').checked = enabled;
+    };
+  });
+  const routeTemplateInput = page.querySelector('#egress-route-template');
+  if (routeTemplateInput) routeTemplateInput.oninput = () => {
+    // Auto-detect a pasted full prefix address (embedded upstream URL).
+    const value = routeTemplateInput.value.trim();
+    const detect = page.querySelector('#egress-route-detect');
+    const embedded = /:\/\/.+\/https?:\/\//.test(value);
+    if (embedded && egressRouteType !== 'prefix') {
+      egressRouteType = 'prefix';
+      page.querySelectorAll('[data-egress-route-type]').forEach(card =>
+        card.classList.toggle('is-active', card.dataset.egressRouteType === 'prefix'));
+    }
+    if (detect) {
+      detect.hidden = !embedded;
+      detect.textContent = embedded ? '✓ 已识别为前缀型：保存时只取前面那截前缀，后面自动拼上游地址。' : '';
+    }
+  };
   const routeSave = page.querySelector('#egress-route-save');
   if (routeSave) routeSave.onclick = async () => {
     const payload = {
       name: page.querySelector('#egress-route-name').value.trim(),
       url_template: page.querySelector('#egress-route-template').value.trim(),
+      route_type: egressRouteType,
       enabled: page.querySelector('#egress-route-enabled').checked,
     };
     if (!payload.name || !payload.url_template) return Toast.error('请填写线路名称和地址');
@@ -1581,18 +1653,20 @@ function bindEgress(page) {
     }
   };
   const routeCancel = page.querySelector('#egress-route-cancel');
-  if (routeCancel) routeCancel.onclick = () => { egressEditingRouteID = 0; paintEgress(page); };
+  if (routeCancel) routeCancel.onclick = () => { egressEditingRouteID = 0; egressRouteType = 'fixed'; paintEgress(page); };
   page.querySelectorAll('[data-egress-route-edit]').forEach(button => {
     button.onclick = () => {
       const route = (egressOverviewCache.routes || []).find(item => item.id === Number(button.dataset.egressRouteEdit));
       if (!route) return;
       egressEditingRouteID = route.id;
+      egressRouteType = egressRouteKindOf(route);
+      paintEgress(page);
       const details = page.querySelector('#egress-route-add-details');
       if (details) details.open = true;
       const summary = page.querySelector('#egress-route-add-summary');
       if (summary) summary.textContent = `编辑反代线路「${route.name}」`;
       page.querySelector('#egress-route-name').value = route.name;
-      page.querySelector('#egress-route-template').value = route.url_template;
+      page.querySelector('#egress-route-template').value = egressRouteDisplayAddress(route);
       page.querySelector('#egress-route-enabled').checked = !!route.enabled;
       page.querySelector('#egress-route-save').textContent = '保存线路';
       page.querySelector('#egress-route-cancel').hidden = false;
@@ -1618,15 +1692,10 @@ function bindEgress(page) {
       try {
         const probe = await API.testEgressRoute(button.dataset.egressRouteTest);
         egressRouteLatency[button.dataset.egressRouteTest] = probe;
-        if (result) result.textContent = egressTestLabel(probe);
+        if (result) result.textContent = egressRouteHostLabel(probe);
       } catch (error) {
-        if (error.message.includes('需分配站点后测速')) {
-          delete egressRouteLatency[button.dataset.egressRouteTest];
-          if (result) result.textContent = '需分配站点后测速';
-        } else {
-          egressRouteLatency[button.dataset.egressRouteTest] = { ok: false, error: error.message };
-          if (result) result.textContent = '不通：' + error.message;
-        }
+        egressRouteLatency[button.dataset.egressRouteTest] = { ok: false, error: error.message };
+        if (result) result.textContent = '线路不通：' + error.message;
       } finally { button.disabled = false; }
     };
   });

@@ -449,3 +449,45 @@ func TestXrayOutboundGeneration(t *testing.T) {
 		t.Fatalf("hy2 config missing hysteria settings: %s", hy2)
 	}
 }
+
+func TestNormalizeEgressRouteInput(t *testing.T) {
+	cases := []struct {
+		routeType, raw string
+		allowLegacy    bool
+		want           string
+	}{
+		{"fixed", "https://proxy.example.com/sntp", false, "https://proxy.example.com/sntp"},
+		{"prefix", "https://auto.example.com", false, "https://auto.example.com/{upstream}"},
+		{"prefix", "https://auto.example.com/", false, "https://auto.example.com/{upstream}"},
+		// Pasted full prefix address auto-detects and cuts the upstream.
+		{"prefix", "https://auto.example.com/https://upstream.example.com", false, "https://auto.example.com/{upstream}"},
+		{"", "https://auto.example.com/https://upstream.example.com", false, "https://auto.example.com/{upstream}"},
+		{"", "https://proxy.example.com/sntp", false, "https://proxy.example.com/sntp"},
+		{"suffix", "https://proxy.example.com/{suffix}", true, "https://proxy.example.com/{suffix}"},
+	}
+	for _, tc := range cases {
+		got, err := normalizeEgressRouteInput(tc.routeType, tc.raw, tc.allowLegacy)
+		if err != nil || got != tc.want {
+			t.Fatalf("normalize(%q,%q) = %q, %v; want %q", tc.routeType, tc.raw, got, err, tc.want)
+		}
+	}
+	for _, bad := range []struct{ routeType, raw string }{
+		{"suffix", "https://proxy.example.com/{suffix}"}, // no new legacy routes
+		{"fixed", "https://proxy.example.com/{suffix}"},
+		{"prefix", "https://proxy.example.com/{suffix}"},
+		{"bogus", "https://proxy.example.com/sntp"},
+	} {
+		if _, err := normalizeEgressRouteInput(bad.routeType, bad.raw, false); err == nil {
+			t.Fatalf("normalize(%q,%q) accepted", bad.routeType, bad.raw)
+		}
+	}
+	if egressRouteKind("https://proxy.example.com/sntp") != egressRouteKindFixed ||
+		egressRouteKind("https://auto.example.com/{upstream}") != egressRouteKindPrefix ||
+		egressRouteKind("https://proxy.example.com/{suffix}") != egressRouteKindSuffix {
+		t.Fatal("route kind derivation wrong")
+	}
+	origin, err := egressRouteHostOrigin("https://auto.example.com/{upstream}")
+	if err != nil || origin != "https://auto.example.com/" {
+		t.Fatalf("host origin = %q, %v", origin, err)
+	}
+}

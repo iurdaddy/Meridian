@@ -57,6 +57,21 @@ test('assign v4: floating sheet margins, prefix route probe via current site', (
   assert.match(css, /\.egress-picker-overlay \{[^}]*padding: 0 12px calc\(12px/);
   assert.match(css, /\.egress-picker-sheet \{[^}]*border-radius: 20px;/);
   assert.match(js, /egressTestOne\(target\.type, target\.id, site\.site_id\)/);
-  assert.match(js, /需分配站点后测速/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});
+
+test('route simplification .91: two types, auto-detect, host vs chain probes', () => {
+  assert.match(js, /data-egress-route-type="fixed"/);
+  assert.match(js, /data-egress-route-type="prefix"/);
+  assert.match(js, /固定地址/);
+  assert.match(js, /前缀型/);
+  assert.match(js, /旧版后缀型/);
+  assert.match(js, /已识别为前缀型/);
+  assert.match(js, /route_type: egressRouteType/);
+  assert.match(js, /线路通 ·/);
+  assert.match(js, /egressChainLatency/);
+  assert.doesNotMatch(js, /需分配站点后测速/);
+  assert.doesNotMatch(js, /\{suffix\} 代表/);
+  assert.match(css, /egress-route-type-card/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });

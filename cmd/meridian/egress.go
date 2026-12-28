@@ -50,10 +50,30 @@ type egressRoute struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	URLTemplate string `json:"url_template"`
+	Kind        string `json:"kind"`
 	Enabled     bool   `json:"enabled"`
 	SiteCount   int    `json:"site_count"`
 	CreatedAt   string `json:"created_at"`
 	UpdatedAt   string `json:"updated_at"`
+}
+
+// Route kinds shown to users. New routes are only fixed or prefix; suffix
+// is the legacy shared-template form kept working for existing routes.
+const (
+	egressRouteKindFixed  = "fixed"
+	egressRouteKindPrefix = "prefix"
+	egressRouteKindSuffix = "suffix"
+)
+
+func egressRouteKind(template string) string {
+	switch {
+	case strings.Contains(template, "{upstream}"):
+		return egressRouteKindPrefix
+	case strings.Contains(template, "{suffix}"):
+		return egressRouteKindSuffix
+	default:
+		return egressRouteKindFixed
+	}
 }
 
 type egressNode struct {
@@ -117,26 +137,26 @@ func validateEgressRouteTemplate(raw string) (string, error) {
 	if schemeEnd := strings.Index(value, "://"); schemeEnd >= 0 {
 		authority := value[schemeEnd+3:]
 		if strings.Contains(strings.SplitN(authority, "/", 2)[0], "{") {
-			return "", fmt.Errorf("占位符只能放在路径里，不能放在域名里")
+			return "", fmt.Errorf("线路地址格式不对，请粘贴完整的 http/https 地址")
 		}
 	}
 	if strings.Count(value, "{suffix}") > 1 {
-		return "", fmt.Errorf("线路地址里 {suffix} 只能出现一次")
+		return "", fmt.Errorf("线路地址格式不对，请粘贴完整的 http/https 地址")
 	}
 	if strings.Count(value, "{upstream}") > 1 {
-		return "", fmt.Errorf("线路地址里 {upstream} 只能出现一次")
+		return "", fmt.Errorf("线路地址格式不对，请粘贴完整的 http/https 地址")
 	}
 	if strings.Contains(value, "{suffix}") && strings.Contains(value, "{upstream}") {
-		return "", fmt.Errorf("线路地址里 {suffix} 和 {upstream} 不能同时使用")
+		return "", fmt.Errorf("线路地址格式不对，请粘贴完整的 http/https 地址")
 	}
 	rest := strings.ReplaceAll(strings.ReplaceAll(value, "{suffix}", ""), "{upstream}", "")
 	if strings.ContainsAny(rest, "{}") {
-		return "", fmt.Errorf("线路地址只支持 {suffix} 和 {upstream} 占位符")
+		return "", fmt.Errorf("线路地址格式不对，请粘贴完整的 http/https 地址，不要填写占位符")
 	}
 	probe := strings.ReplaceAll(strings.ReplaceAll(value, "{suffix}", "suffix"), "{upstream}", "https://upstream.example.com")
 	parsed, err := url.Parse(probe)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return "", fmt.Errorf("线路地址必须是 http/https 完整地址，如 https://proxy.example.com/{suffix}")
+		return "", fmt.Errorf("线路地址必须是 http/https 完整地址，如 https://proxy.example.com/sntp")
 	}
 	if parsed.User != nil {
 		return "", fmt.Errorf("线路地址不能包含用户名密码")
@@ -147,6 +167,73 @@ func validateEgressRouteTemplate(raw string) (string, error) {
 	return strings.TrimSuffix(value, "/"), nil
 }
 
+
+// normalizeEgressRouteInput turns what the user pasted into the stored
+// template. Fixed routes store the full address as-is. Prefix routes store
+// prefix + "/{upstream}": the user may paste just the prefix
+// (https://auto.example.com) or a full working address with an embedded
+// upstream (https://auto.example.com/https://upstream.example.com), which
+// is auto-detected and cut back to the prefix. Legacy suffix templates are
+// only accepted when allowLegacy (editing an existing suffix route).
+func normalizeEgressRouteInput(routeType, raw string, allowLegacy bool) (string, error) {
+	value := strings.TrimSpace(raw)
+	routeType = strings.ToLower(strings.TrimSpace(routeType))
+	if routeType == "" {
+		switch {
+		case strings.Contains(value, "{upstream}") || embeddedUpstreamIndex(value) >= 0:
+			routeType = egressRouteKindPrefix
+		case strings.Contains(value, "{suffix}"):
+			routeType = egressRouteKindSuffix
+		default:
+			routeType = egressRouteKindFixed
+		}
+	}
+	switch routeType {
+	case egressRouteKindFixed:
+		if strings.ContainsAny(value, "{}") {
+			return "", fmt.Errorf("固定地址直接粘贴完整地址，不要填写占位符")
+		}
+		return validateEgressRouteTemplate(value)
+	case egressRouteKindPrefix:
+		if strings.Contains(value, "{suffix}") {
+			return "", fmt.Errorf("前缀型线路直接粘贴前缀地址，不要填写占位符")
+		}
+		if strings.Contains(value, "{upstream}") {
+			return validateEgressRouteTemplate(value)
+		}
+		if idx := embeddedUpstreamIndex(value); idx >= 0 {
+			value = strings.TrimSuffix(value[:idx], "/")
+		}
+		if strings.ContainsAny(value, "{}") {
+			return "", fmt.Errorf("前缀型线路直接粘贴前缀地址，不要填写占位符")
+		}
+		return validateEgressRouteTemplate(strings.TrimSuffix(value, "/") + "/{upstream}")
+	case egressRouteKindSuffix:
+		if !allowLegacy {
+			return "", fmt.Errorf("旧版后缀线路不能新建，请选择固定地址或前缀型")
+		}
+		return validateEgressRouteTemplate(value)
+	default:
+		return "", fmt.Errorf("线路类型只能是固定地址或前缀型")
+	}
+}
+
+// embeddedUpstreamIndex finds a second http(s):// inside the path of a
+// pasted prefix-route address, or -1.
+func embeddedUpstreamIndex(value string) int {
+	schemeEnd := strings.Index(value, "://")
+	if schemeEnd < 0 {
+		return -1
+	}
+	rest := value[schemeEnd+3:]
+	for _, marker := range []string{"/https://", "/http://"} {
+		if idx := strings.Index(rest, marker); idx >= 0 {
+			return schemeEnd + 3 + idx
+		}
+	}
+	return -1
+}
+
 // resolveEgressRouteBase expands {suffix} / {upstream} for one site and
 // returns the base URL requests are forwarded to. suffix is the site path
 // prefix ("/fy") or "" for host/port sites; targetURL is the site upstream
@@ -154,14 +241,14 @@ func validateEgressRouteTemplate(raw string) (string, error) {
 func resolveEgressRouteBase(template, suffix, targetURL string) (*url.URL, error) {
 	name := strings.Trim(suffix, "/")
 	if name == "" && strings.Contains(template, "{suffix}") {
-		return nil, fmt.Errorf("域名站点不能使用带{suffix}的线路，请用固定路径线路")
+		return nil, fmt.Errorf("域名站点不能使用旧版后缀线路，请用固定地址线路")
 	}
 	expanded := strings.ReplaceAll(template, "{suffix}", name)
 	prefixLine := strings.Contains(template, "{upstream}")
 	if prefixLine {
 		target, err := url.Parse(strings.TrimSpace(targetURL))
 		if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
-			return nil, fmt.Errorf("{upstream} 线路需要站点有有效的上游地址")
+			return nil, fmt.Errorf("前缀型线路需要站点有有效的上游地址")
 		}
 		origin := target.Scheme + "://" + target.Host
 		expanded = strings.ReplaceAll(expanded, "{upstream}", origin)
@@ -215,6 +302,7 @@ func (d *DB) listEgressRoutes() ([]egressRoute, error) {
 			return nil, err
 		}
 		route.Enabled = enabled == 1
+		route.Kind = egressRouteKind(route.URLTemplate)
 		routes = append(routes, route)
 	}
 	return routes, rows.Err()
@@ -231,6 +319,7 @@ func (d *DB) getEgressRoute(id int64) (*egressRoute, error) {
 		return nil, err
 	}
 	route.Enabled = enabled == 1
+	route.Kind = egressRouteKind(route.URLTemplate)
 	return &route, nil
 }
 
@@ -297,7 +386,7 @@ func (d *DB) validateEgressAssignment(egressType string, egressID int64, pathPre
 			return fmt.Errorf("所选反代线路「%s」已停用", route.Name)
 		}
 		if strings.Trim(pathPrefix, "/") == "" && strings.Contains(route.URLTemplate, "{suffix}") {
-			return fmt.Errorf("域名站点不能使用带{suffix}的线路，请用固定路径线路")
+			return fmt.Errorf("域名站点不能使用旧版后缀线路，请用固定地址线路")
 		}
 		return nil
 	case egressTypeNode:
@@ -561,6 +650,7 @@ func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id i
 	var req struct {
 		Name        string `json:"name"`
 		URLTemplate string `json:"url_template"`
+		RouteType   string `json:"route_type"`
 		Enabled     *bool  `json:"enabled"`
 	}
 	if err := decodeJSONBody(w, r, &req); err != nil {
@@ -572,7 +662,13 @@ func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id i
 		a.jsonErr(w, http.StatusBadRequest, "线路名称不能为空（最多 64 个字）")
 		return
 	}
-	template, err := validateEgressRouteTemplate(req.URLTemplate)
+	allowLegacy := false
+	if id != 0 {
+		if existing, err := a.db.getEgressRoute(id); err == nil && egressRouteKind(existing.URLTemplate) == egressRouteKindSuffix {
+			allowLegacy = true
+		}
+	}
+	template, err := normalizeEgressRouteInput(req.RouteType, req.URLTemplate, allowLegacy)
 	if err != nil {
 		a.jsonErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -599,7 +695,7 @@ func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id i
 		if strings.Contains(template, "{suffix}") {
 			var bad int
 			if err := a.db.db.QueryRow("SELECT COUNT(*) FROM sites WHERE egress_type='route' AND egress_id=? AND TRIM(path_prefix,'/')=''", id).Scan(&bad); err == nil && bad > 0 {
-				a.jsonErr(w, http.StatusBadRequest, "这条线路正被域名站点使用，域名站点不能使用带{suffix}的线路，请用固定路径线路")
+				a.jsonErr(w, http.StatusBadRequest, "这条线路正被域名站点使用，域名站点不能使用旧版后缀线路，请用固定地址线路")
 				return
 			}
 		}
@@ -640,14 +736,17 @@ func (a *App) handleEgressRouteDelete(w http.ResponseWriter, r *http.Request, id
 	a.jsonOK(w, map[string]bool{"deleted": true})
 }
 
-// handleEgressRouteTest probes the route the way a site would use it: the
-// template expanded with the first assigned site's suffix (or the suffix in
-// the request), plus the Emby public-info path. Any HTTP answer proves the
-// line is up; the status code is reported as-is.
+// handleEgressRouteTest has two modes. Host mode (反代线路 page, no site)
+// probes only the route service itself: any HTTP answer from the route host
+// proves the line is up, no upstream expansion and no site assignment
+// needed, so prefix routes are testable directly. Chain mode （站点出口分配
+// badge/picker, site_id given) probes the full path through the egress to
+// the site's Emby public-info API and reports the real latency.
 func (a *App) handleEgressRouteTest(w http.ResponseWriter, r *http.Request, id int64) {
 	var req struct {
 		Suffix string `json:"suffix"`
 		SiteID int64  `json:"site_id"`
+		Mode   string `json:"mode"`
 	}
 	_ = decodeJSONBody(w, r, &req)
 	route, err := a.db.getEgressRoute(id)
@@ -655,12 +754,32 @@ func (a *App) handleEgressRouteTest(w http.ResponseWriter, r *http.Request, id i
 		a.jsonErr(w, http.StatusNotFound, "线路不存在")
 		return
 	}
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode == "" {
+		if req.SiteID > 0 {
+			mode = "chain"
+		} else {
+			mode = "host"
+		}
+	}
+	if mode == "host" {
+		origin, err := egressRouteHostOrigin(route.URLTemplate)
+		if err != nil {
+			a.jsonErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		result := probeEgressURLAnyStatus(r.Context(), origin, nil)
+		result["mode"] = "host"
+		result["url"] = origin
+		a.jsonOK(w, result)
+		return
+	}
 	suffix := strings.TrimSpace(req.Suffix)
 	targetURL := ""
 	sites, _ := a.db.ListSites()
 	for _, site := range sites {
-		// Picker probes pass the current site so {upstream} prefix
-		// routes expand with that site's upstream even before assignment.
+		// Picker probes pass the current site so prefix routes expand
+		// with that site's upstream even before assignment.
 		if req.SiteID > 0 && site.ID == req.SiteID {
 			if suffix == "" {
 				suffix = site.PathPrefix
@@ -677,7 +796,7 @@ func (a *App) handleEgressRouteTest(w http.ResponseWriter, r *http.Request, id i
 		}
 	}
 	if strings.Contains(route.URLTemplate, "{upstream}") && targetURL == "" {
-		a.jsonErr(w, http.StatusBadRequest, "需分配站点后测速")
+		a.jsonErr(w, http.StatusBadRequest, "完整链路测速请在站点出口分配里测")
 		return
 	}
 	base, err := resolveEgressRouteBase(route.URLTemplate, suffix, targetURL)
@@ -687,11 +806,33 @@ func (a *App) handleEgressRouteTest(w http.ResponseWriter, r *http.Request, id i
 	}
 	probe := egressRouteRequestURL(base, "/emby/System/Info/Public")
 	result := probeEgressURL(r.Context(), probe.String(), nil)
+	result["mode"] = "chain"
 	result["url"] = probe.String()
 	a.jsonOK(w, result)
 }
 
+// egressRouteHostOrigin is the scheme://host of a route template, used by
+// host-mode probes (the route service itself, placeholders stripped).
+func egressRouteHostOrigin(template string) (string, error) {
+	probe := strings.ReplaceAll(strings.ReplaceAll(template, "{suffix}", "suffix"), "{upstream}", "https://upstream.example.com")
+	parsed, err := url.Parse(probe)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", fmt.Errorf("线路地址格式不对")
+	}
+	return parsed.Scheme + "://" + parsed.Host + "/", nil
+}
+
 func probeEgressURL(ctx context.Context, rawURL string, dial func(ctx context.Context, network, address string) (net.Conn, error)) map[string]interface{} {
+	return probeEgressURLMode(ctx, rawURL, dial, false)
+}
+
+// probeEgressURLAnyStatus treats any HTTP answer as reachable (host-mode
+// route probes: a 404 from the route host still proves the line is up).
+func probeEgressURLAnyStatus(ctx context.Context, rawURL string, dial func(ctx context.Context, network, address string) (net.Conn, error)) map[string]interface{} {
+	return probeEgressURLMode(ctx, rawURL, dial, true)
+}
+
+func probeEgressURLMode(ctx context.Context, rawURL string, dial func(ctx context.Context, network, address string) (net.Conn, error), anyStatus bool) map[string]interface{} {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = secureTLSConfig("")
 	if dial != nil {
@@ -714,7 +855,7 @@ func probeEgressURL(ctx context.Context, rawURL string, dial func(ctx context.Co
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	return map[string]interface{}{
-		"ok":         resp.StatusCode < 500,
+		"ok":         anyStatus || resp.StatusCode < 500,
 		"latency_ms": latency,
 		"status":     resp.StatusCode,
 	}
@@ -817,7 +958,16 @@ func (a *App) handleEgressSubscriptionNodesDelete(w http.ResponseWriter, r *http
 	a.jsonOK(w, map[string]interface{}{"deleted": deleted, "skipped_in_use": skipped})
 }
 
+// handleEgressNodeTest mirrors the route test modes: without a site it
+// probes through the node to a neutral endpoint (the node itself); with
+// site_id （站点出口分配 badge/picker) it probes the full chain through the
+// node to that site's Emby public-info API.
 func (a *App) handleEgressNodeTest(w http.ResponseWriter, r *http.Request, id int64) {
+	var req struct {
+		SiteID int64  `json:"site_id"`
+		Mode   string `json:"mode"`
+	}
+	_ = decodeJSONBody(w, r, &req)
 	node, err := a.db.getEgressNode(id, true)
 	if err != nil {
 		a.jsonErr(w, http.StatusNotFound, "节点不存在")
@@ -828,7 +978,30 @@ func (a *App) handleEgressNodeTest(w http.ResponseWriter, r *http.Request, id in
 		a.jsonOK(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
 	}
+	if req.SiteID > 0 {
+		site, err := a.db.GetSite(req.SiteID)
+		if err != nil {
+			a.jsonErr(w, http.StatusNotFound, "站点不存在")
+			return
+		}
+		target, err := normalizeTargetURL(site.TargetURL)
+		if err != nil {
+			a.jsonErr(w, http.StatusBadRequest, "站点上游地址无效")
+			return
+		}
+		suffix := "emby/System/Info/Public"
+		if strings.HasSuffix(strings.TrimSuffix(target.Path, "/"), "/emby") {
+			suffix = "System/Info/Public"
+		}
+		probeURLs := buildProbeURLs(target, []string{suffix})
+		result := probeEgressURL(r.Context(), probeURLs[0], dial)
+		result["mode"] = "chain"
+		result["url"] = probeURLs[0]
+		a.jsonOK(w, result)
+		return
+	}
 	result := probeEgressURL(r.Context(), "https://cp.cloudflare.com/generate_204", dial)
+	result["mode"] = "host"
 	a.jsonOK(w, result)
 }
 

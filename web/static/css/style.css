@@ -6106,3 +6106,12 @@ body.is-site-dragging {
 .egress-picker-item-side { flex-direction: column; align-items: flex-end; gap: 2px; }
 .egress-picker-latency.is-mid { color: #f5c542; }
 .egress-picker-latency.is-slow { color: #ff9f43; }
+
+/* 反代线路简化 (.91): two route types only, plain-language cards. */
+.egress-route-type { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+.egress-route-type-card { background: var(--surface); color: var(--white); border: 1px solid var(--glass-border); border-radius: 12px; padding: 12px; text-align: left; display: flex; flex-direction: column; gap: 4px; min-height: 64px; touch-action: manipulation; }
+.egress-route-type-card strong { font-size: 15px; }
+.egress-route-type-card small { font-size: 12px; line-height: 1.5; color: var(--white-38); overflow-wrap: anywhere; }
+.egress-route-type-card.is-active { background: var(--blue-dim); border-color: rgba(106,166,255,.45); }
+.egress-route-type-card.is-active strong { color: var(--blue); }
+@media (max-width: 640px) { .egress-route-type { grid-template-columns: 1fr; } }
