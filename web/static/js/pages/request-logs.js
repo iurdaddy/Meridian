@@ -835,9 +835,10 @@ function requestLogWatchCardBreakpoint() {
 // Geo display: the backend region string is
 // "Country · Region · City" in Chinese (ip-api.com lang=zh-CN,
 // falling back to api.ip.sb English). Cards and the desktop table
-// show the city when it is Chinese; when the city has no Chinese
-// name (English), show "Country · Region" instead. The full string
-// is in the detail modal.
+// always show "Country · Region · City"; when the city has no
+// Chinese name (English), the city is omitted and only
+// "Country · Region" is shown. The full string is in the detail
+// modal.
 function requestLogCityLabel(region, recordedAtMS) {
   const raw = String(region || '').trim();
   if (!raw) return '未知';
@@ -851,8 +852,10 @@ function requestLogCityLabel(region, recordedAtMS) {
   const parts = raw.split('·').map(part => part.trim()).filter(Boolean);
   if (!parts.length) return '未知';
   const last = parts[parts.length - 1];
-  if (/[\u4e00-\u9fff]/.test(last) || parts.length < 3) return last;
-  return `${parts[0]} · ${parts[1]}`;
+  const shown = parts.length >= 3 && !/[\u4e00-\u9fff]/.test(last)
+    ? parts.slice(0, -1)
+    : parts;
+  return shown.filter((part, i) => i === 0 || part !== shown[i - 1]).join(' · ');
 }
 
 function requestLogRegionDetail(entry) {

@@ -493,27 +493,26 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.match(body.innerHTML, /播放状态同步/);
   assert.match(body.innerHTML, /203\.0\.113\.9/);
   assert.match(body.innerHTML, /data-ban-ip="203\.0\.113\.9"/);
-  assert.match(body.innerHTML, /广州/);
-  assert.doesNotMatch(body.innerHTML, /中国|广东省/);
-  // Geo label: Chinese city shown directly; English city falls back
-  // to country · region. No hardcoded translation table.
+  assert.match(body.innerHTML, /中国 · 广东省 · 广州/);
+  // Geo label: always country · region · city; English city omitted,
+  // leaving country · region. No hardcoded translation table.
   assert.doesNotMatch(body.innerHTML, /request-log-card-path/);
-  assert.equal(sandbox.requestLogCityLabel('中国 · 广东省 · 广州'), '广州');
-  assert.equal(sandbox.requestLogCityLabel('台湾 · 新北市 · 新北'), '新北');
-  assert.equal(sandbox.requestLogCityLabel('美国 · 佛罗里达州 · 海厄利亚'), '海厄利亚');
+  assert.equal(sandbox.requestLogCityLabel('中国 · 广东省 · 广州'), '中国 · 广东省 · 广州');
+  assert.equal(sandbox.requestLogCityLabel('台湾 · 新北市 · 新北'), '台湾 · 新北市 · 新北');
+  assert.equal(sandbox.requestLogCityLabel('美国 · 佛罗里达州 · 海厄利亚'), '美国 · 佛罗里达州 · 海厄利亚');
   assert.equal(sandbox.requestLogCityLabel('United States · Florida · Hialeah'), 'United States · Florida');
   assert.equal(sandbox.requestLogCityLabel('美国 · 伊利诺伊州 · Elk Grove Village'), '美国 · 伊利诺伊州');
-  assert.equal(sandbox.requestLogCityLabel('台湾 · 新北市'), '新北市');
+  assert.equal(sandbox.requestLogCityLabel('台湾 · 新北市'), '台湾 · 新北市');
   assert.equal(sandbox.requestLogCityLabel('台湾'), '台湾');
   assert.equal(sandbox.requestLogCityLabel(''), '未知');
   assert.equal(sandbox.requestLogCityLabel('查询中'), '归属地查询中…');
   // IPv6: IP + ban button on one line, city on the following line.
   sandbox.requestLogApplyDisplaySettings({});
   sandbox.renderRequestLogRows([{ ...entry, client_ip: '2001:db8:1:516::26b:6e', client_region: '美国 · 密歇根州 · 东兰辛' }]);
-  assert.match(body.innerHTML, /request-log-card-ipline is-ipv6"><span class="request-log-ip mono is-ipv6"[^>]*>2001:db8:1:516::26b:6e<\/span><button[^>]*data-ban-ip="2001:db8:1:516::26b:6e"[^>]*>拉黑<\/button><\/div><div class="request-log-card-line request-log-card-regionline"><span class="request-log-card-region">东兰辛<\/span>/);
+  assert.match(body.innerHTML, /request-log-card-ipline is-ipv6"><span class="request-log-ip mono is-ipv6"[^>]*>2001:db8:1:516::26b:6e<\/span><button[^>]*data-ban-ip="2001:db8:1:516::26b:6e"[^>]*>拉黑<\/button><\/div><div class="request-log-card-line request-log-card-regionline"><span class="request-log-card-region">美国 · 密歇根州 · 东兰辛<\/span>/);
   // IPv4: IP + ban button on one line, city below in Chinese.
   sandbox.renderRequestLogRows([entry]);
-  assert.match(body.innerHTML, /request-log-card-ipline"><span class="request-log-ip mono">203\.0\.113\.9<\/span><button[^>]*data-ban-ip="203\.0\.113\.9"[^>]*>拉黑<\/button><\/div><div class="request-log-card-line request-log-card-regionline"><span class="request-log-card-region">广州<\/span>/);
+  assert.match(body.innerHTML, /request-log-card-ipline"><span class="request-log-ip mono">203\.0\.113\.9<\/span><button[^>]*data-ban-ip="203\.0\.113\.9"[^>]*>拉黑<\/button><\/div><div class="request-log-card-line request-log-card-regionline"><span class="request-log-card-region">中国 · 广东省 · 广州<\/span>/);
   assert.doesNotMatch(body.innerHTML, /request-log-card-right/);
   const leftAt = body.innerHTML.indexOf('request-log-card-left');
   const midAt = body.innerHTML.indexOf('request-log-card-mid');
