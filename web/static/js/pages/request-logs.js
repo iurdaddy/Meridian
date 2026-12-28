@@ -842,11 +842,10 @@ function requestLogCityLabel(region, recordedAtMS) {
   const raw = String(region || '').trim();
   if (!raw) return '未知';
   if (raw === '查询中') {
-    // Region lookup runs async server-side; a log still pending after
-    // two minutes means the lookup timed out, say so instead of
-    // showing 查询中 forever.
-    const age = recordedAtMS ? Date.now() - Number(recordedAtMS) : 0;
-    return age > 120000 ? '归属地未知（查询超时）' : '归属地查询中…';
+    // Lookups queue server-side in batches; an old log seen for the
+    // first time is still just pending, not timed out. Refreshing
+    // the log page shows the resolved region.
+    return '归属地查询中…';
   }
   if (raw === '未知' || raw === '内网/保留地址') return raw;
   const parts = raw.split('·').map(part => part.trim()).filter(Boolean);

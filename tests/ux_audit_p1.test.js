@@ -79,12 +79,12 @@ test('loading skeleton is shared and diag disables controls while running', () =
   assert.match(diag, /btn\.disabled = false;\s*\n\s*select\.disabled = false;/);
 });
 
-test('geo pending label falls back after timeout', () => {
+test('geo pending label stays pending while queued (old logs are not timed out)', () => {
   const sandbox = loadHelpers('web/static/js/pages/request-logs.js');
   const fresh = vm.runInContext("requestLogCityLabel('查询中', Date.now())", sandbox);
   assert.equal(fresh, '归属地查询中…');
   const stale = vm.runInContext("requestLogCityLabel('查询中', Date.now() - 300000)", sandbox);
-  assert.equal(stale, '归属地未知（查询超时）');
+  assert.equal(stale, '归属地查询中…');
 });
 
 test('request logs paginate and show a truncated path column', () => {

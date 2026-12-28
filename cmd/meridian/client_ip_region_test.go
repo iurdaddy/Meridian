@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -115,7 +116,6 @@ func TestClientIPRegionResolverFallsBackOn429AndCoolsDown(t *testing.T) {
 		client:    primary.Client(),
 		cache:     make(map[string]clientIPRegionCacheEntry),
 		inflight:  make(map[string]struct{}),
-		workers:   make(chan struct{}, 8),
 	}
 	resolver.lookup("8.8.8.8")
 	waitRegion(t, resolver, "8.8.8.8", "Taiwan · New Taipei City · Xindian District")
@@ -151,4 +151,80 @@ func TestClientIPRegionResolverAcceptsIPSBResponse(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("IP.SB-style region lookup did not complete")
+}
+
+func TestClientIPRegionResolverBatchesQueueWithoutDrops(t *testing.T) {
+	var batchRequests atomic.Int32
+	var maxBatch atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var ips []string
+		if err := json.NewDecoder(r.Body).Decode(&ips); err != nil {
+			t.Errorf("decode batch: %v", err)
+		}
+		batchRequests.Add(1)
+		for {
+			old := maxBatch.Load()
+			if int32(len(ips)) <= old || maxBatch.CompareAndSwap(old, int32(len(ips))) {
+				break
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Rl", "14")
+		w.Header().Set("X-Ttl", "60")
+		entries := make([]map[string]string, 0, len(ips))
+		for _, ip := range ips {
+			entries = append(entries, map[string]string{
+				"status": "success", "country": "美国", "regionName": "伊利诺伊州",
+				"city": "芝加哥", "query": ip,
+			})
+		}
+		_ = json.NewEncoder(w).Encode(entries)
+	}))
+	defer server.Close()
+	resolver := &clientIPRegionResolver{
+		endpoints:     []string{server.URL + "/{ip}", server.URL + "/{ip}"},
+		batchEndpoint: server.URL + "/batch",
+		client:        server.Client(),
+		cache:         make(map[string]clientIPRegionCacheEntry),
+		inflight:      make(map[string]struct{}),
+	}
+	// 150 unique public IPs, each looked up twice (dedupe).
+	for i := 0; i < 150; i++ {
+		ip := fmt.Sprintf("45.0.%d.%d", i/250, i%250+1)
+		resolver.lookup(ip)
+		resolver.lookup(ip)
+	}
+	for i := 0; i < 150; i++ {
+		ip := fmt.Sprintf("45.0.%d.%d", i/250, i%250+1)
+		waitRegion(t, resolver, ip, "美国 · 伊利诺伊州 · 芝加哥")
+	}
+	if batchRequests.Load() != 2 {
+		t.Fatalf("batch requests=%d, want 2 (100+50)", batchRequests.Load())
+	}
+	if maxBatch.Load() > 100 {
+		t.Fatalf("max batch=%d, want <=100", maxBatch.Load())
+	}
+}
+
+func TestClientIPRegionResolverBatchFailureFallsBack(t *testing.T) {
+	batch := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Rl", "0")
+		w.Header().Set("X-Ttl", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer batch.Close()
+	fallback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"country":"Taiwan","region":"New Taipei City","city":"Xindian District"}`)
+	}))
+	defer fallback.Close()
+	resolver := &clientIPRegionResolver{
+		endpoints:     []string{batch.URL + "/{ip}", fallback.URL + "/{ip}"},
+		batchEndpoint: batch.URL + "/batch",
+		client:        batch.Client(),
+		cache:         make(map[string]clientIPRegionCacheEntry),
+		inflight:      make(map[string]struct{}),
+	}
+	resolver.lookup("8.8.8.8")
+	waitRegion(t, resolver, "8.8.8.8", "Taiwan · New Taipei City · Xindian District")
 }
