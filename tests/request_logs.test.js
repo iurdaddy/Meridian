@@ -495,13 +495,14 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.match(body.innerHTML, /data-ban-ip="203\.0\.113\.9"/);
   assert.match(body.innerHTML, /广州/);
   assert.doesNotMatch(body.innerHTML, /中国|广东省/);
-  // City-only label: backend returns Chinese (ip-api lang=zh-CN,
-  // ip.sb English fallback); frontend shows the last part directly,
-  // no hardcoded translation table.
+  // Geo label: Chinese city shown directly; English city falls back
+  // to country · region. No hardcoded translation table.
+  assert.doesNotMatch(body.innerHTML, /request-log-card-path/);
   assert.equal(sandbox.requestLogCityLabel('中国 · 广东省 · 广州'), '广州');
   assert.equal(sandbox.requestLogCityLabel('台湾 · 新北市 · 新北'), '新北');
   assert.equal(sandbox.requestLogCityLabel('美国 · 佛罗里达州 · 海厄利亚'), '海厄利亚');
-  assert.equal(sandbox.requestLogCityLabel('United States · Florida · Hialeah'), 'Hialeah');
+  assert.equal(sandbox.requestLogCityLabel('United States · Florida · Hialeah'), 'United States · Florida');
+  assert.equal(sandbox.requestLogCityLabel('美国 · 伊利诺伊州 · Elk Grove Village'), '美国 · 伊利诺伊州');
   assert.equal(sandbox.requestLogCityLabel('台湾 · 新北市'), '新北市');
   assert.equal(sandbox.requestLogCityLabel('台湾'), '台湾');
   assert.equal(sandbox.requestLogCityLabel(''), '未知');

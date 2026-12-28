@@ -832,10 +832,12 @@ function requestLogWatchCardBreakpoint() {
 }
 
 
-// Geo display: city only. The backend region string is
+// Geo display: the backend region string is
 // "Country · Region · City" in Chinese (ip-api.com lang=zh-CN,
-// falling back to api.ip.sb English); cards and the desktop table
-// show just the last part (city, or region/country when no city).
+// falling back to api.ip.sb English). Cards and the desktop table
+// show the city when it is Chinese; when the city has no Chinese
+// name (English), show "Country · Region" instead. The full string
+// is in the detail modal.
 function requestLogCityLabel(region, recordedAtMS) {
   const raw = String(region || '').trim();
   if (!raw) return '未知';
@@ -848,7 +850,10 @@ function requestLogCityLabel(region, recordedAtMS) {
   }
   if (raw === '未知' || raw === '内网/保留地址') return raw;
   const parts = raw.split('·').map(part => part.trim()).filter(Boolean);
-  return parts.length ? parts[parts.length - 1] : '未知';
+  if (!parts.length) return '未知';
+  const last = parts[parts.length - 1];
+  if (/[\u4e00-\u9fff]/.test(last) || parts.length < 3) return last;
+  return `${parts[0]} · ${parts[1]}`;
 }
 
 function requestLogRegionDetail(entry) {
@@ -875,7 +880,6 @@ function requestLogCardHTML(entry) {
   if (show.category) left.push(`<span class="request-log-category">${esc(requestLogCategoryLabel(entry.resource_category))}</span>`);
 
   const lines = [];
-  lines.push(`<div class="request-log-card-line request-log-card-path"><span class="request-log-card-label">路径</span><span class="request-log-path mono" title="${esc(requestTitle)}">${esc(requestTitle)}</span></div>`);
   // IP gets its own line pinned to the middle column's left edge, so
   // it sits at the exact same position in every card.
   if (show.client_ip) {
