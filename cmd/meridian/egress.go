@@ -700,6 +700,25 @@ func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id i
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
+	// Duplicate guard: same address or same name as another route is
+	// almost always a mistaken re-add / rename; say so instead of
+	// silently creating a twin.
+	var dupID int64
+	var dupName string
+	err = a.db.db.QueryRow(
+		"SELECT id, name FROM egress_routes WHERE url_template=? AND id<>? ORDER BY id LIMIT 1",
+		template, id).Scan(&dupID, &dupName)
+	if err == nil {
+		a.jsonErr(w, http.StatusConflict, fmt.Sprintf("已有相同地址的线路「%s」，不用重复添加", dupName))
+		return
+	}
+	err = a.db.db.QueryRow(
+		"SELECT id, name FROM egress_routes WHERE name=? AND id<>? ORDER BY id LIMIT 1",
+		req.Name, id).Scan(&dupID, &dupName)
+	if err == nil {
+		a.jsonErr(w, http.StatusConflict, fmt.Sprintf("已有同名线路「%s」，请换个名称", dupName))
+		return
+	}
 	a.siteLifecycleMu.Lock()
 	defer a.siteLifecycleMu.Unlock()
 	if id == 0 {

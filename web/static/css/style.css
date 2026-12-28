@@ -6256,3 +6256,7 @@ button.egress-picker-summary-card { cursor: pointer; touch-action: manipulation;
 .egress-picker-group-head .egress-picker-group-title { margin: 0; }
 .egress-picker-group-test { flex: none; background: none; border: 0; color: var(--blue); font-size: 12.5px; padding: 4px 2px; min-height: 28px; touch-action: manipulation; cursor: pointer; white-space: nowrap; }
 .egress-picker-group-test:disabled { color: var(--white-38); cursor: default; }
+
+/* Route editor inline error (.106): duplicate name/address prompts
+   stay visible inside the sheet, not only as a toast. */
+.egress-route-editor-error { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: rgba(255,92,92,.12); border: 1px solid rgba(255,92,92,.4); color: #ff8a8a; font-size: 13px; line-height: 1.5; }

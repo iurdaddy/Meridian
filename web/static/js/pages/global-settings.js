@@ -1264,6 +1264,7 @@ function openEgressRouteEditor(page, route) {
       <p class="settings-panel-help" id="egress-route-detect" hidden></p>
       ${settingsCheck('egress-route-enabled', '启用这条线路', route ? !!route.enabled : true, '')}
     </div>
+    <p class="egress-route-editor-error" id="egress-route-error" hidden></p>
     <button type="button" class="telegram-btn primary egress-route-editor-submit" id="egress-route-save">${route ? '保存线路' : '添加线路'}</button>
   </div>`;
   const previousFocus = document.activeElement;
@@ -1312,6 +1313,12 @@ function openEgressRouteEditor(page, route) {
     }
   };
   const saveButton = overlay.querySelector('#egress-route-save');
+  const editingRouteID = route ? route.id : 0;
+  const errorBox = overlay.querySelector('#egress-route-error');
+  const showError = message => {
+    if (errorBox) { errorBox.textContent = message; errorBox.hidden = !message; }
+    if (message) Toast.error(message);
+  };
   saveButton.onclick = async () => {
     const payload = {
       name: overlay.querySelector('#egress-route-name').value.trim(),
@@ -1319,17 +1326,26 @@ function openEgressRouteEditor(page, route) {
       route_type: egressRouteType,
       enabled: overlay.querySelector('#egress-route-enabled').checked,
     };
-    if (!payload.name || !payload.url_template) return Toast.error('请填写线路名称和地址');
+    if (!payload.name || !payload.url_template) return showError('请填写线路名称和地址');
+    // Instant duplicate prompt from the cached list; the server
+    // checks again and is authoritative.
+    const cached = (egressOverviewCache && egressOverviewCache.routes) || [];
+    const sameName = cached.find(item => item.id !== editingRouteID && item.name === payload.name);
+    if (sameName) return showError(`已有同名线路「${sameName.name}」，请换个名称`);
+    showError('');
     saveButton.disabled = true;
+    const originalText = saveButton.textContent;
+    saveButton.textContent = '保存中…';
     try {
-      if (egressEditingRouteID) await API.updateEgressRoute(egressEditingRouteID, payload);
+      if (editingRouteID) await API.updateEgressRoute(editingRouteID, payload);
       else await API.createEgressRoute(payload);
       close();
       Toast.success('反代线路已保存');
       await loadEgress(page);
     } catch (error) {
-      Toast.error(error.message);
+      showError(error.message);
       saveButton.disabled = false;
+      saveButton.textContent = originalText;
     }
   };
 }

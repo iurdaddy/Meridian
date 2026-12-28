@@ -186,3 +186,45 @@ func TestEgressBase64Socks5AndWSALPN(t *testing.T) {
 		t.Fatalf("repaired config missing username: %s", full.configJSON)
 	}
 }
+
+// .106: duplicate route address/name is refused with a prompt, and a
+// plain rename persists.
+func TestEgressRouteDuplicateGuardAndRename(t *testing.T) {
+	app := newTestApp(t)
+	create := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/egress/routes", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		app.handleEgress(rec, req)
+		return rec
+	}
+	rec := create(`{"name":"line-a","url_template":"https://auto.example.com","route_type":"prefix","enabled":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	var created egressRoute
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	// Same address again -> conflict prompt naming the existing route.
+	rec = create(`{"name":"line-b","url_template":"https://auto.example.com","route_type":"prefix","enabled":true}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "已有相同地址的线路") {
+		t.Fatalf("duplicate address: %d %s", rec.Code, rec.Body.String())
+	}
+	// Same name, different address -> conflict prompt.
+	rec = create(`{"name":"line-a","url_template":"https://other.example.com","route_type":"prefix","enabled":true}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "已有同名线路") {
+		t.Fatalf("duplicate name: %d %s", rec.Code, rec.Body.String())
+	}
+	// Rename persists.
+	req := httptest.NewRequest(http.MethodPut, "/api/egress/routes/"+strconv.FormatInt(created.ID, 10),
+		strings.NewReader(`{"name":"renamed","url_template":"https://auto.example.com","route_type":"prefix","enabled":true}`))
+	rec = httptest.NewRecorder()
+	app.handleEgress(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rename: %d %s", rec.Code, rec.Body.String())
+	}
+	route, err := app.db.getEgressRoute(created.ID)
+	if err != nil || route.Name != "renamed" {
+		t.Fatalf("renamed route = %+v err=%v", route, err)
+	}
+}
