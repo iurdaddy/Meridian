@@ -419,8 +419,8 @@ test('ban dialog pauses refresh and preserves scroll position on close', () => {
   // Refresh re-render anchors on the first visible row instead of height math only.
   assert.match(source, /anchorLogId/);
   // Ban dialog is deliberately plain: no blur, no animation (iOS tap freeze).
-  const dialogBlock = css.match(/\.request-log-ban-dialog \{[^}]*backdrop-filter: none[^}]*\}/)[0];
-  assert.match(dialogBlock, /backdrop-filter: none/);
+  const dialogBlock = css.slice(css.indexOf('.request-log-ban-overlay {\n  pointer-events'));
+  assert.doesNotMatch(css, /backdrop-filter/);
   assert.match(dialogBlock, /animation: none/);
   assert.match(dialogBlock, /rgba\(24, 28, 36, 0\.92\)/);
   // Light scroll lock only; body position:fixed lock must not be used here.

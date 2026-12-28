@@ -30,11 +30,9 @@
   --surface-active: rgba(255, 255, 255, 0.1);
   --glass: #111419;
   --glass-border: #242830;
-  /* Frosted-glass modal surface (iOS-style): translucent panel + backdrop blur */
-  --glass-surface: rgba(36, 40, 50, 0.20);
-  --glass-surface-fallback: rgba(20, 24, 31, 0.97);
+  /* Modal/popover surface: near-opaque, no blur compositing (iOS freeze) */
+  --glass-surface: rgba(24, 28, 36, 0.97);
   --glass-edge: rgba(255, 255, 255, 0.16);
-  --glass-blur: blur(24px) saturate(180%) brightness(1.15);
   --panel-border: var(--glass-border);
   --white: #f2f4f8;
   --white-87: #d4d9e2;
@@ -102,15 +100,11 @@ html.modal-open {
   scroll-behavior: auto;
 }
 body.modal-open {
-  position: fixed;
-  left: 0;
-  right: 0;
-  width: 100%;
   overflow: hidden;
   overscroll-behavior: none;
 }
-/* Ban/unban dialog uses a light lock only: pinning body position:fixed
-   under a fixed dialog intermittently breaks tap hit-testing on iOS. */
+/* Light lock only for every dialog: pinning body position:fixed under a
+   fixed dialog intermittently breaks tap hit-testing on iOS. */
 html.ban-dialog-open, body.ban-dialog-open {
   overflow: hidden;
   overscroll-behavior: none;
@@ -1062,8 +1056,7 @@ input:-webkit-autofill {
   margin-left: var(--sidebar-w);
   padding: 16px 40px;
   border-bottom: 1px solid #1b2027;
-  background: rgba(10, 12, 15, 0.9);
-  backdrop-filter: blur(18px);
+  background: rgba(10, 12, 15, 0.97);
   transition: margin-left 0.2s var(--ease);
 }
 .app-header-leading,
@@ -2070,6 +2063,7 @@ body.is-site-dragging {
 
 /* Modal and site editor */
 .modal-overlay {
+  pointer-events: auto;
   position: fixed;
   inset: 0;
   z-index: 1000;
@@ -2096,10 +2090,10 @@ body.is-site-dragging {
   border: 1px solid var(--glass-edge);
   border-radius: max(var(--ui-radius), 12px);
   background: var(--glass-surface);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
   box-shadow: 0 28px 100px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  animation: fadeUp 0.2s var(--ease);
+  animation: none;
+  transition: none;
+  pointer-events: auto;
 }
 .modal-header {
   display: flex;
@@ -2159,9 +2153,7 @@ body.is-site-dragging {
   padding: 0 8px;
   border: 1px solid var(--glass-edge);
   border-radius: 14px;
-  background: rgba(17, 19, 25, 0.85);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
+  background: rgba(17, 19, 25, 0.97);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.10);
 }
 .site-modal-tab {
@@ -4707,8 +4699,6 @@ body.is-site-dragging {
   border: 1px solid var(--glass-edge);
   border-radius: 12px;
   background: var(--glass-surface);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
   box-shadow: 0 16px 40px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 .sites-tool-menu-popover .btn-ghost {
@@ -5326,6 +5316,7 @@ body.is-site-dragging {
   }
 }
 .request-log-ban-overlay {
+  pointer-events: auto;
   position: fixed; inset: 0; z-index: 1200; display: flex;
   align-items: center; justify-content: center; padding: 20px;
   background: rgba(0,0,0,0.35);
@@ -5333,24 +5324,18 @@ body.is-site-dragging {
   /* See .modal-overlay: that value breaks button taps on iOS. */
 }
 .request-log-ban-dialog {
-  /* Deliberately plain: no backdrop-filter, no animation, no contain.
-     Frosted-glass compositing over the log list intermittently froze
-     taps on iOS; a near-opaque fill keeps the look without the blur. */
+  /* Deliberately plain: no blur compositing, no animation, no contain.
+     Blur over the log list intermittently froze taps on iOS. */
   width: min(420px, 100%); max-height: calc(100dvh - 40px);
   overflow-y: auto; overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch; touch-action: manipulation;
   padding: 20px; border-radius: 16px;
   background: rgba(24, 28, 36, 0.92); color: var(--white-87);
   border: 1px solid var(--glass-edge);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   animation: none;
   transition: none;
   pointer-events: auto;
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .modal, .sites-tool-menu-popover { background: var(--glass-surface-fallback); }
 }
 .request-log-ban-dialog h3 { margin: 0 0 8px; font-size: 16px; overflow-wrap: anywhere; }
 .request-log-ban-dialog p { margin: 0 0 14px; font-size: 13px; color: var(--white-60); }
@@ -5520,27 +5505,23 @@ body.is-site-dragging {
   place-items: center;
   border: 1px solid var(--glass-edge);
   border-radius: 50%;
-  background: rgba(36, 40, 50, 0.55);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
+  background: rgba(36, 40, 50, 0.94);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   color: var(--white);
   cursor: pointer;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translateY(10px);
-  transition: opacity 0.2s var(--ease), transform 0.2s var(--ease), visibility 0.2s;
+  transition: opacity 0.2s var(--ease), visibility 0.2s;
   touch-action: manipulation;
 }
 .back-to-top.visible {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transform: translateY(0);
 }
 .back-to-top:hover {
-  background: rgba(52, 58, 72, 0.68);
+  background: rgba(52, 58, 72, 0.97);
 }
 .back-to-top:focus-visible {
   outline: 2px solid var(--blue);
@@ -6034,9 +6015,9 @@ body.is-site-dragging {
 }
 
 /* In-panel confirmation dialog (replaces native confirm). Lightweight
-   like the log ban dialog: near-opaque fill, no backdrop-filter, no
-   animation, so iOS taps never freeze. */
+   like the log ban dialog: near-opaque fill, no blur, no animation. */
 .confirm-dialog-overlay {
+  pointer-events: auto;
   position: fixed; inset: 0; z-index: 1300; display: flex;
   align-items: center; justify-content: center; padding: 20px;
   background: rgba(0, 0, 0, 0.45);
@@ -6050,11 +6031,10 @@ body.is-site-dragging {
   padding: 22px; border-radius: 18px;
   background: rgba(24, 28, 36, 0.94); color: var(--white-87);
   border: 1px solid var(--glass-edge);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   animation: none;
   transition: none;
+  pointer-events: auto;
 }
 .confirm-dialog h3 { margin: 0 0 10px; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
 .confirm-dialog p { margin: 0 0 10px; font-size: 14px; line-height: 1.6; color: var(--white-60); overflow-wrap: anywhere; }

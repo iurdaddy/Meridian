@@ -18,7 +18,7 @@ const Toast = {
 
 // In-panel confirmation dialog replacing native confirm(): same glass
 // look as the rest of the panel, but deliberately lightweight like the
-// log ban dialog (near-opaque fill, no backdrop-filter, no animation)
+// log ban dialog (near-opaque fill, no blur, no animation)
 // so iOS compositing never freezes taps. Returns Promise<boolean>.
 let confirmDialogOpen = false;
 window.confirmDialog = function(options) {

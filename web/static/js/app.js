@@ -25,17 +25,15 @@
   let modalPreviousFocus = null;
   let activeModalClass = '';
   let bodyScrollLockCount = 0;
-  let bodyScrollLockY = 0;
   let modalScrollLockHeld = false;
 
-  // iOS Safari scrolls the html element, so overflow:hidden on body alone
-  // does not stop the page behind a dialog from moving. Pinning body with
-  // position:fixed (offset by the saved scroll position) is the reliable
-  // lock; refcounting keeps nested dialogs from unlocking each other.
+  // Light scroll lock only (overflow hidden on html+body). Pinning body
+  // with position:fixed under a fixed dialog intermittently broke tap
+  // hit-testing / froze the page on iPhone, so never do that. Refcounting
+  // keeps nested dialogs from unlocking each other; scroll position is
+  // naturally preserved because the body is never taken out of flow.
   window.lockBodyScroll = function() {
     if (bodyScrollLockCount === 0) {
-      bodyScrollLockY = window.scrollY || document.documentElement.scrollTop || 0;
-      document.body.style.top = `-${bodyScrollLockY}px`;
       document.documentElement.classList.add('modal-open');
       document.body.classList.add('modal-open');
     }
@@ -49,10 +47,6 @@
     document.documentElement.classList.remove('modal-open');
     document.body.classList.remove('modal-open');
     document.body.style.top = '';
-    // html has scroll-behavior:smooth; restoring must be instant or the
-    // page visibly animates from the top and can be interrupted mid-way,
-    // leaving the user at the top of the list.
-    window.scrollTo({ top: bodyScrollLockY, left: 0, behavior: 'instant' });
   };
   let authMode = 'checking';
   let authSubmissionInFlight = false;
