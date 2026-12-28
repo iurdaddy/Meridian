@@ -1342,6 +1342,7 @@ function openEgressRouteEditor(page, route) {
     const sameName = cached.find(item => item.id !== editingRouteID && item.name === payload.name);
     if (sameName) return showError(`已有同名线路「${sameName.name}」，请换个名称`);
     showError('');
+    Toast.info('正在保存线路…');
     savingRoute = true;
     saveButton.disabled = true;
     const originalText = saveButton.textContent;
@@ -1360,6 +1361,9 @@ function openEgressRouteEditor(page, route) {
     }
   };
   saveButton.onclick = doSaveRoute;
+  overlay.addEventListener('click', event => {
+    if (event.target.closest('#egress-route-save')) doSaveRoute();
+  });
   // iOS: after the keyboard dismisses the sheet shifts, and the tap's
   // click can land on the overlay instead of the button. pointerup on
   // the button itself still fires, so save from there too.
