@@ -5545,7 +5545,7 @@ body.is-site-dragging {
 .egress-subtabs { display: flex; gap: 6px; }
 .egress-header { margin-bottom: 12px; }
 .egress-header-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.egress-header-pill { padding: 5px 12px; border-radius: 999px; background: var(--surface); color: var(--white-60); font-size: 13px; white-space: nowrap; }
+.egress-header-pill { box-sizing: border-box; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 5px 12px; border-radius: 999px; background: var(--surface); color: var(--white-60); font-size: 13px; white-space: nowrap; }
 .egress-header-pill.is-ready { background: #0f1a14; color: #3ddc97; }
 .egress-header-pill.is-missing { background: #2a1414; color: #ff8a8a; }
 .egress-help-btn { flex: none; width: 26px; height: 26px; padding: 0; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--surface); color: var(--white-60); font-size: 13px; line-height: 1; cursor: pointer; }

@@ -37,3 +37,13 @@ test('detailed notes live behind the ? help dialog, per-tab hints stay', () => {
   assert.match(js, /节点需内核才能使用/);
   assert.match(js, /切换立即生效，正在播放的连接会中断/);
 });
+
+test('kernel pill shows short version only, full version in help, no overflow', () => {
+  assert.match(js, /kernelShortVersion/);
+  assert.match(js, /内核已就绪\$\{kernelShortVersion \? ' · ' \+ esc\(kernelShortVersion\)/);
+  assert.doesNotMatch(js, /内核已就绪\$\{kernel\.version/);
+  assert.match(js, /内核完整版本：' \+ egressOverviewCache\.kernel\.version/);
+  assert.match(css, /\.egress-header-row \{[^}]*flex-wrap: wrap/);
+  assert.match(css, /\.egress-header-pill \{[^}]*max-width: 100%/);
+  assert.match(css, /\.egress-header-pill \{[^}]*text-overflow: ellipsis/);
+});

@@ -1814,8 +1814,12 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   const data = egressOverviewCache;
   const kernel = data.kernel || {};
   const tab = (id, label) => `<button type="button" class="egress-subtab${egressActiveTab === id ? ' active' : ''}" data-egress-tab="${id}">${label}</button>`;
+  const kernelShortVersion = (() => {
+    const match = String(kernel.version || '').match(/\d+\.\d+\.\d+/);
+    return match ? match[0] : '';
+  })();
   const kernelPill = kernel.installed
-    ? `<span class="egress-header-pill is-ready">内核已就绪${kernel.version ? ' ' + esc(kernel.version) : ''}</span>`
+    ? `<span class="egress-header-pill is-ready">内核已就绪${kernelShortVersion ? ' · ' + esc(kernelShortVersion) : ''}</span>`
     : '<span class="egress-header-pill is-missing">内核未安装</span>';
   const header = `<div class="egress-header">
     <div class="egress-header-row">
@@ -1893,7 +1897,7 @@ function bindEgress(page) {
   const egressHelp = page.querySelector('#egress-help');
   if (egressHelp) egressHelp.onclick = () => confirmDialog({
     title: '出口线路说明',
-    body: '每个站点可选反代线路或代理节点出口，默认本机直连。出口不通时直接报错，不会回落本机直连，避免暴露服务器 IP。\n\n反代线路页的测速只测线路本身；完整链路延迟在「站点出口分配」里测，改完立即生效（站点会自动重启，正在播放的连接会中断）。\n\n代理节点需要 xray 内核，未安装时页面顶部会出现红色安装提示。每个订阅一个分组，点标题展开折叠；凭据只存本机，订阅链接打码显示。',
+    body: '每个站点可选反代线路或代理节点出口，默认本机直连。出口不通时直接报错，不会回落本机直连，避免暴露服务器 IP。\n\n反代线路页的测速只测线路本身；完整链路延迟在「站点出口分配」里测，改完立即生效（站点会自动重启，正在播放的连接会中断）。\n\n代理节点需要 xray 内核，未安装时页面顶部会出现红色安装提示。每个订阅一个分组，点标题展开折叠；凭据只存本机，订阅链接打码显示。' + ((egressOverviewCache && egressOverviewCache.kernel && egressOverviewCache.kernel.version) ? '\n\n内核完整版本：' + egressOverviewCache.kernel.version : ''),
     confirmText: '知道了', cancelText: '关闭', centered: true,
   });
   const nodeSearch = page.querySelector('#egress-node-search');
