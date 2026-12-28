@@ -2016,6 +2016,56 @@ function egressTestLabel(result) {
   return `不通${result.error ? '：' + result.error : ''}`;
 }
 
+// Route card actions use one delegated listener instead of per-button
+// binding after every repaint: a repaint that throws midway, or a
+// button replaced between paint and bind, must not leave 编辑/新增
+// silently dead on the phone.
+let egressRouteActionsBound = false;
+function bindEgressRouteActions() {
+  if (egressRouteActionsBound) return;
+  egressRouteActionsBound = true;
+  document.addEventListener('click', async event => {
+    const page = document.getElementById('page-global-settings');
+    if (!page || !page.contains(event.target)) return;
+    const add = event.target.closest('#egress-route-add');
+    if (add) { openEgressRouteEditor(page, null); return; }
+    const edit = event.target.closest('[data-egress-route-edit]');
+    if (edit) {
+      const route = ((egressOverviewCache && egressOverviewCache.routes) || [])
+        .find(item => item.id === Number(edit.dataset.egressRouteEdit));
+      if (route) openEgressRouteEditor(page, route);
+      else Toast.error('线路数据还没加载好，稍后再试');
+      return;
+    }
+    const del = event.target.closest('[data-egress-route-delete]');
+    if (del) {
+      const route = ((egressOverviewCache && egressOverviewCache.routes) || [])
+        .find(item => item.id === Number(del.dataset.egressRouteDelete));
+      const routeImpact = route && route.site_count
+        ? `\n\n注意：还有 ${route.site_count} 个站点在使用这条线路，删除会被拒绝，请先把它们改成直连或其他出口。`
+        : '\n\n当前没有站点在使用这条线路。';
+      if (!await confirmDialog({ title: '删除反代线路', body: `删除反代线路「${route ? route.name : ''}」？此操作不可撤销。${routeImpact}`, confirmText: '删除', danger: true })) return;
+      try { await API.deleteEgressRoute(del.dataset.egressRouteDelete); Toast.success('线路已删除'); await loadEgress(page); }
+      catch (error) { Toast.error(error.message); }
+      return;
+    }
+    const test = event.target.closest('[data-egress-route-test]');
+    if (test && !test.disabled) {
+      const result = page.querySelector(`[data-egress-route-result="${test.dataset.egressRouteTest}"]`);
+      test.disabled = true;
+      if (result) result.textContent = '测速中…';
+      try {
+        const probe = await API.testEgressRoute(test.dataset.egressRouteTest);
+        egressRouteLatency[test.dataset.egressRouteTest] = probe;
+        if (result) { result.innerHTML = esc(egressRouteHostLabel(probe)) + (egressTestedAtLabel(probe) ? `<span class="egress-tested-at">${esc(egressTestedAtLabel(probe))}</span>` : ''); result.classList.toggle('is-ok', !!probe.ok); result.classList.toggle('is-bad', !probe.ok); }
+      } catch (error) {
+        egressRouteLatency[test.dataset.egressRouteTest] = { ok: false, error: error.message };
+        if (result) { result.textContent = '线路不通：' + error.message; result.classList.remove('is-ok'); result.classList.add('is-bad'); }
+      } finally { test.disabled = false; }
+    }
+  });
+}
+
 function bindEgress(page) {
   const refresh = async message => {
     if (message) Toast.success(message);
@@ -2077,40 +2127,7 @@ function bindEgress(page) {
       kernelInstall.textContent = '安装内核';
     }
   };
-  const routeAdd = page.querySelector('#egress-route-add');
-  if (routeAdd) routeAdd.onclick = () => openEgressRouteEditor(page, null);
-  page.querySelectorAll('[data-egress-route-edit]').forEach(button => {
-    button.onclick = () => {
-      const route = (egressOverviewCache.routes || []).find(item => item.id === Number(button.dataset.egressRouteEdit));
-      if (route) openEgressRouteEditor(page, route);
-    };
-  });
-  page.querySelectorAll('[data-egress-route-delete]').forEach(button => {
-    button.onclick = async () => {
-      const route = (egressOverviewCache.routes || []).find(item => item.id === Number(button.dataset.egressRouteDelete));
-      const routeImpact = route && route.site_count
-        ? `\n\n注意：还有 ${route.site_count} 个站点在使用这条线路，删除会被拒绝，请先把它们改成直连或其他出口。`
-        : '\n\n当前没有站点在使用这条线路。';
-      if (!await confirmDialog({ title: '删除反代线路', body: `删除反代线路「${route ? route.name : ''}」？此操作不可撤销。${routeImpact}`, confirmText: '删除', danger: true })) return;
-      try { await API.deleteEgressRoute(button.dataset.egressRouteDelete); await refresh('线路已删除'); }
-      catch (error) { Toast.error(error.message); }
-    };
-  });
-  page.querySelectorAll('[data-egress-route-test]').forEach(button => {
-    button.onclick = async () => {
-      const result = page.querySelector(`[data-egress-route-result="${button.dataset.egressRouteTest}"]`);
-      button.disabled = true;
-      if (result) result.textContent = '测速中…';
-      try {
-        const probe = await API.testEgressRoute(button.dataset.egressRouteTest);
-        egressRouteLatency[button.dataset.egressRouteTest] = probe;
-        if (result) { result.innerHTML = esc(egressRouteHostLabel(probe)) + (egressTestedAtLabel(probe) ? `<span class="egress-tested-at">${esc(egressTestedAtLabel(probe))}</span>` : ''); result.classList.toggle('is-ok', !!probe.ok); result.classList.toggle('is-bad', !probe.ok); }
-      } catch (error) {
-        egressRouteLatency[button.dataset.egressRouteTest] = { ok: false, error: error.message };
-        if (result) { result.textContent = '线路不通：' + error.message; result.classList.remove('is-ok'); result.classList.add('is-bad'); }
-      } finally { button.disabled = false; }
-    };
-  });
+  bindEgressRouteActions();
   const testAllButton = page.querySelector('#egress-node-test-all');
   if (testAllButton) testAllButton.onclick = async () => {
     const allNodes = (egressOverviewCache && egressOverviewCache.nodes) || [];
