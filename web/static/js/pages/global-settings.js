@@ -1144,9 +1144,9 @@ function egressSaveCollapsedGroups() {
 }
 
 function renderEgressShell() {
-  return `<section class="settings-panel"><header><h2>出口线路</h2></header>
-    <p class="settings-panel-help">每个站点可选反代线路或代理节点出口，默认本机直连。</p>
-    <div class="settings-alert" role="alert">出口不通时直接报错，不会回落本机直连，避免暴露服务器 IP。</div>
+  // Plan B: no page title/description/warning header — sub-tabs only,
+  // explanations live in the expandable footer (see paintEgress).
+  return `<section class="settings-panel egress-panel">
     <div id="egress-body">${loadingSkeletonHTML('正在读取出口线路…')}</div>
   </section>`;
 }
@@ -1813,12 +1813,19 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   const data = egressOverviewCache;
   const kernel = data.kernel || {};
   const tab = (id, label) => `<button type="button" class="egress-subtab${egressActiveTab === id ? ' active' : ''}" data-egress-tab="${id}">${label}</button>`;
-  const status = `<div class="egress-status">
-    <span>默认出口：本机直连</span>
-    <span>内核：${kernel.installed ? '已就绪' : '未安装'}</span>
-    ${kernel.installed && kernel.version ? `<details class="egress-kernel-detail"><summary>版本</summary><span>${esc(kernel.version)}</span></details>` : ''}
-    ${kernel.installed ? '' : '<button type="button" class="telegram-btn" id="egress-kernel-install">安装 xray 内核</button>'}
-  </div>`;
+  const footer = `<details class="egress-footer-note">
+    <summary>说明</summary>
+    <div class="egress-footer-body">
+      <p>每个站点可选反代线路或代理节点出口，默认本机直连。出口不通时直接报错，不会回落本机直连，避免暴露服务器 IP。</p>
+      <p>反代线路页的测速只测线路本身；完整链路延迟在「站点出口分配」里测，改完立即生效（站点会自动重启）。每个订阅一个分组，点标题展开折叠；凭据只存本机，订阅链接打码显示。</p>
+      <div class="egress-status">
+        <span>默认出口：本机直连</span>
+        <span>内核：${kernel.installed ? '已就绪' : '未安装'}</span>
+        ${kernel.installed && kernel.version ? `<span>版本 ${esc(kernel.version)}</span>` : ''}
+        ${kernel.installed ? '' : '<button type="button" class="telegram-btn" id="egress-kernel-install">安装 xray 内核</button>'}
+      </div>
+    </div>
+  </details>`;
   const tabs = `<div class="egress-subtabs">${tab('routes', '反代线路')}${tab('nodes', '代理节点')}${tab('assign', '站点出口分配')}</div>`;
   let content = '';
   if (egressActiveTab === 'nodes') {
@@ -1830,7 +1837,6 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
       <button type="button" class="telegram-btn primary" id="egress-sub-add">＋ 添加订阅</button>
       <button type="button" class="telegram-btn" id="egress-node-import-open">粘贴导入节点</button>
     </div>
-    <p class="settings-panel-help">每个订阅一个分组，点标题展开折叠；凭据只存本机，订阅链接打码显示。</p>
     <div class="egress-node-toolbar">
       <input type="search" class="form-input egress-node-search" id="egress-node-search" placeholder="搜索节点（名称 / 协议 / 服务器）" value="${esc(egressNodeSearch)}" spellcheck="false">
       <button type="button" class="telegram-btn" id="egress-node-test-all">一键测速</button>
@@ -1840,7 +1846,6 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   </div>`;
   } else if (egressActiveTab === 'assign') {
     content = `<div class="egress-block">
-    <p class="settings-panel-help">每个站点选自己的出口，改完立即生效（站点会自动重启）。</p>
     <div class="egress-node-toolbar">
       <input type="search" class="form-input egress-node-search" id="egress-assign-search" placeholder="搜索站点或当前出口" value="${esc(egressAssignSearch)}" spellcheck="false" aria-label="搜索站点出口分配">
       <span class="settings-count-line" id="egress-assign-count">${egressAssignSearch.trim() ? `匹配 ${egressFilteredAssignments(data).length} / 共 ${data.assignments.length} 个站点` : `共 ${data.assignments.length} 个站点`}</span>
@@ -1853,11 +1858,10 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
       <div class="egress-route-head-title">反代线路 <span class="egress-route-head-count">共 ${data.routes.length} 条</span></div>
       <button type="button" class="telegram-btn primary egress-route-add-btn" id="egress-route-add">＋ 新增线路</button>
     </div>
-    <p class="settings-panel-help">把站点请求转发给反代服务（如 Cloudflare Worker）。这里的测速只测线路本身；完整链路延迟在「站点出口分配」里测。</p>
     <div class="egress-route-list">${egressRouteRows(data.routes)}</div>
   </div>`;
   }
-  body.innerHTML = status + tabs + content;
+  body.innerHTML = tabs + content + footer;
   bindSecretToggles(page);
   bindEgress(page);
 }

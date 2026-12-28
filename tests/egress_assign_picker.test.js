@@ -26,7 +26,7 @@ test('assign redesign: picker grouped, searchable, latency sorted', () => {
 
 test('assign redesign: compact top status, kernel version collapsed', () => {
   assert.match(js, /默认出口：本机直连/);
-  assert.match(js, /egress-kernel-detail/);
+  assert.match(js, /egress-footer-note/);
   assert.doesNotMatch(js, /xray 内核：/);
 });
 
