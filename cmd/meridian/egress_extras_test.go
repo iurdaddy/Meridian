@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -76,5 +79,48 @@ func TestEgressNodeTrafficCounting(t *testing.T) {
 	}
 	if node.TrafficOut != 5 || node.TrafficIn != 11 {
 		t.Fatalf("traffic in=%d out=%d, want 11/5", node.TrafficIn, node.TrafficOut)
+	}
+}
+
+func TestEgressSubscriptionNodesBulkDelete(t *testing.T) {
+	app := newTestApp(t)
+	insert := func(name, source string) int64 {
+		res, err := app.db.db.Exec("INSERT INTO egress_nodes (name, protocol, server, port, source) VALUES (?,'vmess','node.example.com',443,?)", name, source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		return id
+	}
+	insert("sub-free", "subscription")
+	inUseID := insert("sub-inuse", "subscription")
+	insert("manual-keep", "manual")
+	if _, err := app.db.db.Exec("INSERT INTO sites (name, listen_port, target_url, egress_type, egress_id) VALUES ('s',19099,'https://origin.example.com','node',?)", inUseID); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodDelete, "/api/egress/nodes/subscription", nil)
+	rec := httptest.NewRecorder()
+	app.handleEgress(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var payload struct {
+		Deleted      int      `json:"deleted"`
+		SkippedInUse []string `json:"skipped_in_use"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode %v body=%s", err, rec.Body.String())
+	}
+	if payload.Deleted != 1 || len(payload.SkippedInUse) != 1 || payload.SkippedInUse[0] != "sub-inuse" {
+		t.Fatalf("payload=%+v body=%s", payload, rec.Body.String())
+	}
+	nodes, err := app.db.listEgressNodes()
+	if err != nil || len(nodes) != 2 {
+		t.Fatalf("remaining nodes=%v err=%v", nodes, err)
+	}
+	for _, node := range nodes {
+		if node.Name == "sub-free" {
+			t.Fatalf("subscription node not deleted: %+v", nodes)
+		}
 	}
 }

@@ -1151,7 +1151,6 @@ function egressNodeRows(nodes, kernel) {
     <span class="egress-node-latency${latency ? (latency.ok ? ' is-ok' : ' is-bad') : ''}" title="延迟（点测速更新）">${esc(latencyLabel)}</span>
     <span class="egress-actions egress-node-actions">
       <button type="button" class="access-unblock-btn" data-egress-node-test="${node.id}">测速</button>
-      <button type="button" class="access-unblock-btn" data-egress-node-toggle="${node.id}" data-enabled="${node.enabled ? '1' : '0'}">${node.enabled ? '停用' : '启用'}</button>
       <button type="button" class="access-unblock-btn danger" data-egress-node-delete="${node.id}">删除</button>
     </span>
     <span class="egress-test-result" data-egress-node-result="${node.id}"></span>
@@ -1225,6 +1224,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
     <div class="egress-node-toolbar">
       <input type="search" class="form-input egress-node-search" id="egress-node-search" placeholder="搜索节点（名称 / 协议 / 服务器）" value="${esc(egressNodeSearch)}" spellcheck="false">
       <button type="button" class="telegram-btn" id="egress-node-test-all">一键测速</button>
+      <button type="button" class="telegram-btn danger" id="egress-node-delete-subscription">一键删除订阅节点</button>
     </div>
     <p class="settings-panel-help" id="egress-node-test-progress" hidden></p>
     <div class="access-block-list egress-list egress-node-list" id="egress-node-list">${egressNodeRows(egressFilteredNodes(data), kernel)}</div>
@@ -1417,6 +1417,27 @@ function bindEgress(page) {
     Toast.success(`测速完成：${okCount}/${nodes.length} 个节点可用，已按延迟排序`);
     paintEgress(page);
   };
+  const deleteSubscriptionButton = page.querySelector('#egress-node-delete-subscription');
+  if (deleteSubscriptionButton) deleteSubscriptionButton.onclick = async () => {
+    const nodes = ((egressOverviewCache && egressOverviewCache.nodes) || []).filter(node => node.source === 'subscription');
+    if (!nodes.length) return Toast.error('没有订阅节点');
+    const inUse = nodes.filter(node => node.site_count > 0);
+    const deletable = nodes.length - inUse.length;
+    const inUseNote = inUse.length
+      ? `\n\n其中 ${inUse.length} 个正在被站点使用，会被保留：${inUse.map(node => node.name).join('、')}`
+      : '';
+    if (!deletable) return Toast.error(`订阅节点都在被站点使用，没有可删除的${inUseNote}`);
+    if (!window.confirm(`一键删除 ${deletable} 个订阅节点？手动添加的节点不受影响，此操作不可撤销。${inUseNote}`)) return;
+    deleteSubscriptionButton.disabled = true;
+    try {
+      const result = await API.deleteEgressSubscriptionNodes();
+      const skipped = (result.skipped_in_use || []).length;
+      await refresh(`已删除 ${result.deleted} 个订阅节点${skipped ? `，${skipped} 个在用已保留` : ''}`);
+    } catch (error) {
+      Toast.error(error.message);
+      deleteSubscriptionButton.disabled = false;
+    }
+  };
   const subscriptionSettingsButton = page.querySelector('#egress-subscription-settings-btn');
   if (subscriptionSettingsButton) subscriptionSettingsButton.onclick = async () => {
     subscriptionSettingsButton.disabled = true;
@@ -1502,14 +1523,6 @@ function bindEgressNodeButtons(page, refresh) {
       } catch (error) {
         if (result) result.textContent = '不通：' + error.message;
       } finally { button.disabled = false; }
-    };
-  });
-  page.querySelectorAll('[data-egress-node-toggle]').forEach(button => {
-    button.onclick = async () => {
-      try {
-        await API.updateEgressNode(button.dataset.egressNodeToggle, { enabled: button.dataset.enabled !== '1' });
-        await refresh('节点状态已更新');
-      } catch (error) { Toast.error(error.message); }
     };
   });
   page.querySelectorAll('[data-egress-node-delete]').forEach(button => {

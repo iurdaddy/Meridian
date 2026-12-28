@@ -475,6 +475,7 @@ func (a *App) egressOverview() (map[string]interface{}, error) {
 //	POST   /api/egress/routes/{id}/test             latency probe
 //	POST   /api/egress/nodes/import                 import node links (paste)
 //	POST   /api/egress/nodes/subscription           fetch+import subscription
+//	DELETE /api/egress/nodes/subscription           delete all subscription nodes (in-use protected)
 //	PUT    /api/egress/nodes/{id}                   rename / enable / disable
 //	DELETE /api/egress/nodes/{id}                   delete node
 //	POST   /api/egress/nodes/{id}/test              latency probe via node
@@ -516,6 +517,8 @@ func (a *App) handleEgress(w http.ResponseWriter, r *http.Request) {
 		a.handleEgressNodeImport(w, r)
 	case len(parts) == 2 && parts[0] == "nodes" && parts[1] == "subscription" && r.Method == http.MethodPost:
 		a.handleEgressNodeSubscription(w, r)
+	case len(parts) == 2 && parts[0] == "nodes" && parts[1] == "subscription" && r.Method == http.MethodDelete:
+		a.handleEgressSubscriptionNodesDelete(w, r)
 	case len(parts) == 1 && parts[0] == "subscription-settings" && r.Method == http.MethodPut:
 		a.handleEgressSubscriptionSettings(w, r)
 	case len(parts) == 2 && parts[0] == "nodes" && r.Method == http.MethodPut:
@@ -770,6 +773,38 @@ func (a *App) handleEgressNodeDelete(w http.ResponseWriter, r *http.Request, id 
 	stopEgressKernelNode(id)
 	removeEgressKernelNodeConfig(a.db, id)
 	a.jsonOK(w, map[string]bool{"deleted": true})
+}
+
+// handleEgressSubscriptionNodesDelete deletes every subscription-sourced
+// node in one action. Nodes assigned to sites are protected (skipped and
+// reported); manual nodes are untouched.
+func (a *App) handleEgressSubscriptionNodesDelete(w http.ResponseWriter, r *http.Request) {
+	a.siteLifecycleMu.Lock()
+	defer a.siteLifecycleMu.Unlock()
+	nodes, err := a.db.listEgressNodes()
+	if err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	deleted := 0
+	skipped := []string{}
+	for _, node := range nodes {
+		if node.Source != "subscription" {
+			continue
+		}
+		if node.SiteCount > 0 {
+			skipped = append(skipped, node.Name)
+			continue
+		}
+		if _, err := a.db.db.Exec("DELETE FROM egress_nodes WHERE id=? AND source='subscription'", node.ID); err != nil {
+			a.jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		stopEgressKernelNode(node.ID)
+		removeEgressKernelNodeConfig(a.db, node.ID)
+		deleted++
+	}
+	a.jsonOK(w, map[string]interface{}{"deleted": deleted, "skipped_in_use": skipped})
 }
 
 func (a *App) handleEgressNodeTest(w http.ResponseWriter, r *http.Request, id int64) {
