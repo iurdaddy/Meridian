@@ -177,10 +177,25 @@ async function loadBackupHistory() {
       list.innerHTML = '<li>暂无备份记录，在上方创建第一份备份后会显示在这里。</li>';
       return;
     }
-    list.innerHTML = entries.map(entry => `<li><strong>${esc(entry.created_at || '')}</strong><span>${formatBytes(entry.size_bytes || 0)}</span><span>${entry.include_tls ? '含 TLS' : '不含 TLS'}</span>${entry.app_version ? `<span class="mono">${esc(entry.app_version)}</span>` : ''}</li>`).join('');
+    list.innerHTML = entries.map(entry => `<li><strong>${esc(backupHistoryTimeLabel(entry.created_at))}</strong><span>${formatBytes(entry.size_bytes || 0)}</span><span>${entry.include_tls ? '含 TLS' : '不含 TLS'}</span>${entry.app_version ? `<span class="mono">${esc(entry.app_version)}</span>` : ''}</li>`).join('');
   } catch (error) {
     if (list.isConnected) list.innerHTML = `<li>读取备份历史失败：${esc(error.message)}</li>`;
   }
+}
+
+function backupHistoryTimeLabel(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  // SQLite CURRENT_TIMESTAMP is UTC without a zone suffix. Parse it as
+  // UTC epoch first, then format in the configured panel timezone;
+  // displaying the raw string would be eight hours behind in UTC+8.
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw)
+    ? raw.replace(' ', 'T') + 'Z' : raw;
+  const timestamp = Date.parse(normalized);
+  if (!Number.isFinite(timestamp)) return raw;
+  return typeof meridianFormatDateTime === 'function'
+    ? meridianFormatDateTime(timestamp)
+    : new Date(timestamp).toISOString().slice(0, 19).replace('T', ' ');
 }
 
 function backupFilename(disposition) {
@@ -744,13 +759,24 @@ function parseAccessBlocklist(raw) {
   } catch (_) { return []; }
 }
 
+function accessBlockTimeLabel(unixSeconds) {
+  const timestamp = Number(unixSeconds) * 1000;
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return '—';
+  if (typeof meridianFormatDateTime === 'function') {
+    const formatted = meridianFormatDateTime(timestamp);
+    const currentYear = meridianFormatDateTime(Date.now()).slice(0, 4);
+    return formatted.startsWith(currentYear + '-') ? formatted.slice(5, 16) : formatted.slice(0, 16);
+  }
+  const d = new Date(timestamp);
+  const pad = n => String(n).padStart(2, '0');
+  const year = d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '-';
+  return `${year}${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function accessBlockExpiryLabel(entry) {
   const expires = Number(entry.expires_at_unix) || 0;
   if (!expires) return '永久';
-  const d = new Date(expires * 1000);
-  const pad = n => String(n).padStart(2, '0');
-  const year = d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '-';
-  return `至 ${year}${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `至 ${accessBlockTimeLabel(expires)}`;
 }
 
 function accessBlockSourceLabel(entry) {
@@ -766,10 +792,7 @@ function accessBlockSourceLabel(entry) {
 function accessBlockCreatedLabel(entry) {
   const created = Number(entry.created_at) || 0;
   if (!created) return '—';
-  const d = new Date(created * 1000);
-  const pad = n => String(n).padStart(2, '0');
-  const year = d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '-';
-  return `${year}${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return accessBlockTimeLabel(created);
 }
 
 function renderAccessBlockRows() {

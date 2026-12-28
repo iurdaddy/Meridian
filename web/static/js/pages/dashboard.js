@@ -877,10 +877,11 @@ async function startFetchSSE() {
 function updateDashboardLive(stats) {
   const liveEl = document.getElementById('sse-status');
   if (liveEl) {
-    const now = new Date();
-    const pad = value => String(value).padStart(2, '0');
+    const clock = typeof meridianFormatDateTime === 'function'
+      ? meridianFormatDateTime(Date.now()).slice(11, 19)
+      : new Date().toISOString().slice(11, 19);
     liveEl.style.color = 'var(--green)';
-    liveEl.textContent = `● 实时 · ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} 更新`;
+    liveEl.textContent = `● 实时 · ${clock} 更新`;
   }
 	const panelDomainEl = document.getElementById('s-panel-domain');
 	const currentPanelURL = dashboardCurrentPanelURL(stats.panel_access_url);
@@ -1180,7 +1181,8 @@ function dashboardQuotaMarkup(site) {
 function dashboardExpiryMarkup(site) {
   const expiry = String(site.nearest_account_expiry || '').slice(0, 10);
   if (!expiry) return '';
-  const days = Math.ceil((Date.parse(expiry + 'T00:00:00') - Date.now()) / 86400000);
+  const expiryMS = typeof meridianParseDateOnly === 'function' ? meridianParseDateOnly(expiry, false) : Date.parse(expiry + 'T00:00:00');
+    const days = Math.ceil((expiryMS - Date.now()) / 86400000);
   const cls = days < 0 ? ' is-danger' : days <= 30 ? ' is-warn' : '';
   const label = days < 0 ? `账号已到期 ${expiry}` : `最近账号到期 ${expiry}（${days} 天）`;
   return `<div class="dashboard-expiry${cls}" title="该站点账号中最近的到期日">${esc(label)}</div>`;

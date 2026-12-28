@@ -299,6 +299,31 @@ test('request log timeline uses concise Chinese relative time', () => {
   assert.equal(sandbox.requestLogRelativeTime(now - 5 * 60_000, now), '5 分钟前');
   assert.equal(sandbox.requestLogRelativeTime(now - 2 * 60 * 60_000, now), '2 小时前');
   assert.equal(sandbox.requestLogRelativeTime(now - 3 * 24 * 60 * 60_000, now), '3 天前');
+  // Timezone regression: an event two minutes old in UTC+8 must not gain
+  // the panel offset and become hours old. Relative time is epoch-only;
+  // only the absolute clock is rendered in the panel timezone.
+  const panelNow = Date.parse('2026-12-28T16:07:00+08:00');
+  assert.equal(sandbox.requestLogRelativeTime(panelNow - 2 * 60_000, panelNow), '2 分钟前');
+  sandbox.meridianFormatDateTime = timestamp =>
+    new Date(timestamp + 8 * 60 * 60_000).toISOString().slice(0, 19).replace('T', ' ');
+  assert.equal(sandbox.requestLogAbsoluteTime(panelNow - 2 * 60_000), '16:05:00');
+  sandbox.esc = value => String(value ?? '');
+  const html = sandbox.requestLogTimeHTML(panelNow - 2 * 60_000, '2026-12-28 16:05:00');
+  assert.match(html, /request-log-relative-time[^<]*<\/span>/);
+  assert.match(html, /request-log-absolute-time">16:05:00<\/span>/);
+  const source = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/request-logs.js'), 'utf8');
+  assert.equal((source.match(/requestLogTimeHTML\(recordedAtMS, exactTime\)/g) || []).length, 2);
+});
+
+test('other panel times use epoch plus panel timezone, not browser or raw UTC', () => {
+  const settings = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/global-settings.js'), 'utf8');
+  assert.match(settings, /raw\.replace\(' ', 'T'\) \+ 'Z'/);
+  assert.match(settings, /meridianFormatDateTime\(timestamp\)/);
+  assert.match(settings, /function accessBlockTimeLabel\(unixSeconds\)/);
+  assert.doesNotMatch(settings, /function accessBlockCreatedLabel[\s\S]*?d\.getHours\(\)/);
+  const dashboard = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/dashboard.js'), 'utf8');
+  assert.match(dashboard, /meridianFormatDateTime\(Date\.now\(\)\)\.slice\(11, 19\)/);
+  assert.doesNotMatch(dashboard, /now\.getHours\(\)/);
 });
 
 test('log source selection persists, review is temporary and manual exclusions survive live refresh', async () => {

@@ -3415,7 +3415,7 @@ body.is-site-dragging {
   width: 220px;
 }
 .request-log-col-time {
-  width: 92px;
+  width: 104px;
 }
 .request-log-node {
   display: block;
@@ -3446,6 +3446,17 @@ body.is-site-dragging {
 .request-log-time {
   color: var(--white-38);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.request-log-relative-time,
+.request-log-absolute-time {
+  display: block;
+  white-space: nowrap;
+}
+.request-log-absolute-time {
+  margin-top: 1px;
+  color: var(--white-60);
+  font-size: 11.5px;
 }
 .request-log-status {
   display: inline-flex;

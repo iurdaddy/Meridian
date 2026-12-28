@@ -117,7 +117,7 @@ test('dashboard trend scale has a minimum step and peak marker', () => {
 });
 
 test('dashboard live badge and metric calibers are labeled', () => {
-  assert.match(dashboard, /实时 · \$\{pad\(now\.getHours\(\)\)\}/);
+  assert.match(dashboard, /实时 · \$\{clock\} 更新/);
   assert.match(dashboard, /已断开，重连中…/);
   assert.match(dashboard, /请求 · 累计/);
   assert.match(dashboard, /全部站点自 Meridian 进程启动以来累计/);

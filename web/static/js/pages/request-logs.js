@@ -302,6 +302,20 @@ function requestLogCategoryLabel(category) {
   })[category] || '—';
 }
 
+function requestLogAbsoluteTime(timestamp) {
+  if (!Number(timestamp)) return '';
+  return requestLogFormatDateTime(Number(timestamp)).slice(11, 19);
+}
+
+function requestLogTimeHTML(timestamp, exactTime) {
+  const recordedAtMS = Number(timestamp || 0);
+  if (!recordedAtMS) return `<time class="request-log-time" title="${esc(exactTime)}">—</time>`;
+  // Relative time is a pure epoch difference: never add a timezone
+  // offset here. The absolute clock below is formatted in the panel
+  // timezone by requestLogFormatDateTime.
+  return `<time class="request-log-time" datetime="${new Date(recordedAtMS).toISOString()}" title="${esc(exactTime)}"><span class="request-log-relative-time">${esc(requestLogRelativeTime(recordedAtMS))}</span><span class="request-log-absolute-time">${esc(requestLogAbsoluteTime(recordedAtMS))}</span></time>`;
+}
+
 function requestLogRelativeTime(timestamp, now) {
   if (!Number(timestamp)) return '—';
   const delta = Math.max(0, (now === undefined ? Date.now() : now) - Number(timestamp || 0));
@@ -1010,7 +1024,7 @@ function requestLogCardHTML(entry) {
   // center-aligned), details filling the rest. The ban button sits
   // inline after the IP, right-aligned.
   const left = [];
-  if (show.timeline) left.push(`<time class="request-log-time"${recordedAtMS ? ` datetime="${new Date(recordedAtMS).toISOString()}"` : ''} title="${esc(exactTime)}">${esc(requestLogRelativeTime(recordedAtMS))}</time>`);
+  if (show.timeline) left.push(requestLogTimeHTML(recordedAtMS, exactTime));
   if (show.node) left.push(`<span class="request-log-card-node">${esc(entry.site_name || '—')}</span>`);
   if (show.status) left.push(`<span class="request-log-status ${requestLogStatusClass(status)}">${status || '—'}</span>`);
   if (show.category) left.push(`<span class="request-log-category">${esc(requestLogCategoryLabel(entry.resource_category))}</span>`);
@@ -1083,7 +1097,7 @@ function renderRequestLogRows(logs) {
     const requestTitle = `${String(entry.method || 'GET')} ${String(entry.path || '/')}`;
     return `
       <tr data-log-id="${esc(entry.id || '')}" title="${esc(requestTitle)}">
-        <td data-log-field="timeline"><time class="request-log-time"${recordedAtMS ? ` datetime="${new Date(recordedAtMS).toISOString()}"` : ''} title="${esc(exactTime)}">${esc(requestLogRelativeTime(recordedAtMS))}</time></td>
+        <td data-log-field="timeline">${requestLogTimeHTML(recordedAtMS, exactTime)}</td>
         <td data-log-field="node"><span class="request-log-node">${esc(entry.site_name || '—')}</span></td>
         <td data-log-field="category"><span class="request-log-category">${esc(requestLogCategoryLabel(entry.resource_category))}</span></td>
         <td><span class="request-log-path mono" title="${esc(requestTitle)}">${esc(requestTitle)}</span></td>
