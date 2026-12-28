@@ -214,7 +214,7 @@ const API = {
   createEgressRoute(data) { return this.request('POST', '/api/egress/routes', data); },
   updateEgressRoute(id, data) { return this.request('PUT', '/api/egress/routes/' + encodeURIComponent(id), data); },
   deleteEgressRoute(id) { return this.request('DELETE', '/api/egress/routes/' + encodeURIComponent(id)); },
-  testEgressRoute(id) { return this.request('POST', '/api/egress/routes/' + encodeURIComponent(id) + '/test', {}); },
+  testEgressRoute(id, siteId) { return this.request('POST', '/api/egress/routes/' + encodeURIComponent(id) + '/test', siteId ? { site_id: Number(siteId) } : {}); },
   importEgressNodes(text) { return this.request('POST', '/api/egress/nodes/import', { text }); },
   importEgressSubscription(url) { return this.request('POST', '/api/egress/nodes/subscription', { url }); },
   saveEgressSubscriptionSettings(data) { return this.request('PUT', '/api/egress/subscription-settings', data); },

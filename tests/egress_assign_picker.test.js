@@ -52,3 +52,11 @@ test('assign v3: 75dvh sheet, drag handle, manual one-click test only', () => {
   assert.doesNotMatch(js, /Auto-test every route/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
+
+test('assign v4: floating sheet margins, prefix route probe via current site', () => {
+  assert.match(css, /\.egress-picker-overlay \{[^}]*padding: 0 12px calc\(12px/);
+  assert.match(css, /\.egress-picker-sheet \{[^}]*border-radius: 20px;/);
+  assert.match(js, /egressTestOne\(target\.type, target\.id, site\.site_id\)/);
+  assert.match(js, /需分配站点后测速/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});

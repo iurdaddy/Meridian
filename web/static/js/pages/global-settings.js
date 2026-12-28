@@ -1157,7 +1157,7 @@ function egressRouteRows(routes) {
       <button type="button" class="access-unblock-btn" data-egress-route-edit="${route.id}">编辑</button>
       <button type="button" class="access-unblock-btn danger" data-egress-route-delete="${route.id}">删除</button>
     </span>
-    <span class="egress-test-result" data-egress-route-result="${route.id}"></span>
+    <span class="egress-test-result" data-egress-route-result="${route.id}">${route.url_template.includes('{upstream}') && !route.site_count ? '需分配站点后测速' : ''}</span>
   </div>`).join('');
 }
 
@@ -1216,9 +1216,9 @@ function egressLatencyClass(result) {
   if (result.latency_ms <= 400) return ' is-mid';
   return ' is-slow';
 }
-async function egressTestOne(type, id) {
+async function egressTestOne(type, id, siteID) {
   try {
-    const probe = type === 'route' ? await API.testEgressRoute(id) : await API.testEgressNode(id);
+    const probe = type === 'route' ? await API.testEgressRoute(id, siteID) : await API.testEgressNode(id);
     if (type === 'route') egressRouteLatency[id] = probe; else egressNodeLatency[id] = probe;
     return probe;
   } catch (error) {
@@ -1399,7 +1399,7 @@ function openEgressPicker(page, siteID) {
     const worker = async () => {
       while (queue.length) {
         const target = queue.shift();
-        await egressTestOne(target.type, target.id);
+        await egressTestOne(target.type, target.id, site.site_id);
         done++;
         if (!settled && progress) progress.textContent = done < targets.length ? `测速中 ${done}/${targets.length}` : '测速完成';
         repaintList();
@@ -1620,8 +1620,13 @@ function bindEgress(page) {
         egressRouteLatency[button.dataset.egressRouteTest] = probe;
         if (result) result.textContent = egressTestLabel(probe);
       } catch (error) {
-        egressRouteLatency[button.dataset.egressRouteTest] = { ok: false, error: error.message };
-        if (result) result.textContent = '不通：' + error.message;
+        if (error.message.includes('需分配站点后测速')) {
+          delete egressRouteLatency[button.dataset.egressRouteTest];
+          if (result) result.textContent = '需分配站点后测速';
+        } else {
+          egressRouteLatency[button.dataset.egressRouteTest] = { ok: false, error: error.message };
+          if (result) result.textContent = '不通：' + error.message;
+        }
       } finally { button.disabled = false; }
     };
   });
@@ -1779,7 +1784,7 @@ function bindEgressAssign(page) {
       if (!site || button.disabled) return;
       button.disabled = true;
       button.textContent = '测速中…';
-      await egressTestOne(site.egress_type, site.egress_id);
+      await egressTestOne(site.egress_type, site.egress_id, site.site_id);
       const list = page.querySelector('#egress-assign-list');
       if (list && egressOverviewCache) {
         list.innerHTML = egressAssignmentRows(egressOverviewCache);

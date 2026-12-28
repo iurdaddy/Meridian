@@ -647,6 +647,7 @@ func (a *App) handleEgressRouteDelete(w http.ResponseWriter, r *http.Request, id
 func (a *App) handleEgressRouteTest(w http.ResponseWriter, r *http.Request, id int64) {
 	var req struct {
 		Suffix string `json:"suffix"`
+		SiteID int64  `json:"site_id"`
 	}
 	_ = decodeJSONBody(w, r, &req)
 	route, err := a.db.getEgressRoute(id)
@@ -658,7 +659,16 @@ func (a *App) handleEgressRouteTest(w http.ResponseWriter, r *http.Request, id i
 	targetURL := ""
 	sites, _ := a.db.ListSites()
 	for _, site := range sites {
-		if site.EgressType == egressTypeRoute && site.EgressID == id {
+		// Picker probes pass the current site so {upstream} prefix
+		// routes expand with that site's upstream even before assignment.
+		if req.SiteID > 0 && site.ID == req.SiteID {
+			if suffix == "" {
+				suffix = site.PathPrefix
+			}
+			targetURL = site.TargetURL
+			break
+		}
+		if req.SiteID == 0 && site.EgressType == egressTypeRoute && site.EgressID == id {
 			if suffix == "" {
 				suffix = site.PathPrefix
 			}
@@ -667,7 +677,7 @@ func (a *App) handleEgressRouteTest(w http.ResponseWriter, r *http.Request, id i
 		}
 	}
 	if strings.Contains(route.URLTemplate, "{upstream}") && targetURL == "" {
-		a.jsonErr(w, http.StatusBadRequest, "这是 {upstream} 前缀线路，先把某个站点分配到这条线路再测速")
+		a.jsonErr(w, http.StatusBadRequest, "需分配站点后测速")
 		return
 	}
 	base, err := resolveEgressRouteBase(route.URLTemplate, suffix, targetURL)
