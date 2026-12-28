@@ -14,14 +14,19 @@ import (
 )
 
 const (
-	defaultClientIPRegionEndpoint = "https://api.ip.sb/geoip/{ip}"
-	clientIPRegionUnknown         = "未知"
-	clientIPRegionLocal           = "内网/保留地址"
-	clientIPRegionPending         = "查询中"
-	clientIPRegionCacheTTL        = 24 * time.Hour
-	clientIPRegionFailureTTL      = 10 * time.Minute
-	clientIPRegionCacheLimit      = 4096
-	clientIPRegionResponseLimit   = 64 << 10
+	// Primary: ip-api.com returns native Chinese names with
+	// lang=zh-CN (free tier is HTTP-only, 45 req/min). Fallback:
+	// api.ip.sb (English) when the primary fails or rate-limits.
+	defaultClientIPRegionEndpoint   = "http://ip-api.com/json/{ip}?lang=zh-CN"
+	fallbackClientIPRegionEndpoint  = "https://api.ip.sb/geoip/{ip}"
+	clientIPRegionRateLimitCooldown = time.Minute
+	clientIPRegionUnknown           = "未知"
+	clientIPRegionLocal             = "内网/保留地址"
+	clientIPRegionPending           = "查询中"
+	clientIPRegionCacheTTL          = 24 * time.Hour
+	clientIPRegionFailureTTL        = 10 * time.Minute
+	clientIPRegionCacheLimit        = 4096
+	clientIPRegionResponseLimit     = 64 << 10
 )
 
 type clientIPRegionCacheEntry struct {
@@ -30,42 +35,45 @@ type clientIPRegionCacheEntry struct {
 }
 
 type clientIPRegionResolver struct {
-	endpoint string
-	client   *http.Client
+	endpoints []string
+	client    *http.Client
 
-	mu       sync.Mutex
-	cache    map[string]clientIPRegionCacheEntry
-	inflight map[string]struct{}
-	workers  chan struct{}
+	mu                   sync.Mutex
+	cache                map[string]clientIPRegionCacheEntry
+	inflight             map[string]struct{}
+	workers              chan struct{}
+	primaryCooldownUntil time.Time
 }
 
 func newClientIPRegionResolver(endpoint string, client *http.Client) (*clientIPRegionResolver, error) {
 	endpoint = strings.TrimSpace(endpoint)
-	if endpoint == "" {
-		endpoint = defaultClientIPRegionEndpoint
-	}
 	if strings.EqualFold(endpoint, "off") || strings.EqualFold(endpoint, "disabled") {
 		return nil, nil
 	}
-	if !strings.Contains(endpoint, "{ip}") {
-		return nil, fmt.Errorf("CLIENT_IP_REGION_ENDPOINT must contain {ip}")
-	}
-	probe, err := url.Parse(strings.Replace(endpoint, "{ip}", "8.8.8.8", 1))
-	if err != nil || probe.Hostname() == "" || probe.User != nil {
-		return nil, fmt.Errorf("CLIENT_IP_REGION_ENDPOINT is invalid")
-	}
-	if probe.Scheme != "https" && !(probe.Scheme == "http" && (probe.Hostname() == "localhost" || dynamicIPIsLoopbackHost(probe.Hostname()))) {
-		return nil, fmt.Errorf("CLIENT_IP_REGION_ENDPOINT must use HTTPS")
+	// A custom endpoint replaces both defaults (single source).
+	endpoints := []string{defaultClientIPRegionEndpoint, fallbackClientIPRegionEndpoint}
+	if endpoint != "" {
+		if !strings.Contains(endpoint, "{ip}") {
+			return nil, fmt.Errorf("CLIENT_IP_REGION_ENDPOINT must contain {ip}")
+		}
+		probe, err := url.Parse(strings.Replace(endpoint, "{ip}", "8.8.8.8", 1))
+		if err != nil || probe.Hostname() == "" || probe.User != nil {
+			return nil, fmt.Errorf("CLIENT_IP_REGION_ENDPOINT is invalid")
+		}
+		if probe.Scheme != "https" && !(probe.Scheme == "http" && (probe.Hostname() == "localhost" || dynamicIPIsLoopbackHost(probe.Hostname()))) {
+			return nil, fmt.Errorf("CLIENT_IP_REGION_ENDPOINT must use HTTPS")
+		}
+		endpoints = []string{endpoint}
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 4 * time.Second}
 	}
 	return &clientIPRegionResolver{
-		endpoint: endpoint,
-		client:   client,
-		cache:    make(map[string]clientIPRegionCacheEntry),
-		inflight: make(map[string]struct{}),
-		workers:  make(chan struct{}, 8),
+		endpoints: endpoints,
+		client:    client,
+		cache:     make(map[string]clientIPRegionCacheEntry),
+		inflight:  make(map[string]struct{}),
+		workers:   make(chan struct{}, 8),
 	}, nil
 }
 
@@ -132,38 +140,87 @@ func (r *clientIPRegionResolver) resolve(ip string) {
 }
 
 func (r *clientIPRegionResolver) fetch(ip string) (string, error) {
-	target := strings.Replace(r.endpoint, "{ip}", url.PathEscape(ip), 1)
+	var lastErr error
+	for index, endpoint := range r.endpoints {
+		if index == 0 && len(r.endpoints) > 1 {
+			r.mu.Lock()
+			cooling := time.Now().Before(r.primaryCooldownUntil)
+			r.mu.Unlock()
+			if cooling {
+				continue
+			}
+		}
+		value, status, retryAfter, err := r.fetchFrom(endpoint, ip)
+		if err == nil && value != "" {
+			return value, nil
+		}
+		lastErr = err
+		if status == http.StatusTooManyRequests && index == 0 && len(r.endpoints) > 1 {
+			// Respect the primary's rate limit: stop hitting it
+			// until the cooldown passes, use the fallback meanwhile.
+			if retryAfter <= 0 {
+				retryAfter = clientIPRegionRateLimitCooldown
+			}
+			r.mu.Lock()
+			r.primaryCooldownUntil = time.Now().Add(retryAfter)
+			r.mu.Unlock()
+		}
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("IP region lookup failed")
+	}
+	return "", lastErr
+}
+
+func (r *clientIPRegionResolver) fetchFrom(endpoint, ip string) (string, int, time.Duration, error) {
+	target := strings.Replace(endpoint, "{ip}", url.PathEscape(ip), 1)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return "", err
+		return "", 0, 0, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Meridian-IP-Region/1")
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return "", err
+		return "", 0, 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("IP region service returned status %d", resp.StatusCode)
+		var retryAfter time.Duration
+		if seconds := strings.TrimSpace(resp.Header.Get("X-Ttl")); seconds != "" {
+			if parsed, parseErr := time.ParseDuration(seconds + "s"); parseErr == nil {
+				retryAfter = parsed
+			}
+		}
+		return "", resp.StatusCode, retryAfter, fmt.Errorf("IP region service returned status %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, clientIPRegionResponseLimit+1))
 	if err != nil || len(body) > clientIPRegionResponseLimit {
-		return "", fmt.Errorf("invalid IP region response")
+		return "", resp.StatusCode, 0, fmt.Errorf("invalid IP region response")
 	}
+	// ip-api.com: {"status":"success","country","regionName","city"}
+	// api.ip.sb:  {"country","region","city","country_code"}
 	var payload struct {
-		Success *bool  `json:"success"`
-		Country string `json:"country"`
-		Region  string `json:"region"`
-		City    string `json:"city"`
+		Success    *bool  `json:"success"`
+		Status     string `json:"status"`
+		Country    string `json:"country"`
+		Region     string `json:"region"`
+		RegionName string `json:"regionName"`
+		City       string `json:"city"`
 	}
-	if err := json.Unmarshal(body, &payload); err != nil || (payload.Success != nil && !*payload.Success) {
-		return "", fmt.Errorf("invalid IP region response")
+	if err := json.Unmarshal(body, &payload); err != nil ||
+		(payload.Success != nil && !*payload.Success) ||
+		(payload.Status != "" && !strings.EqualFold(payload.Status, "success")) {
+		return "", resp.StatusCode, 0, fmt.Errorf("invalid IP region response")
+	}
+	region := payload.RegionName
+	if strings.TrimSpace(region) == "" {
+		region = payload.Region
 	}
 	parts := make([]string, 0, 3)
-	for _, value := range []string{payload.Country, payload.Region, payload.City} {
+	for _, value := range []string{payload.Country, region, payload.City} {
 		value = strings.TrimSpace(value)
 		if value == "" || len(parts) > 0 && strings.EqualFold(parts[len(parts)-1], value) {
 			continue
@@ -171,9 +228,9 @@ func (r *clientIPRegionResolver) fetch(ip string) (string, error) {
 		parts = append(parts, value)
 	}
 	if len(parts) == 0 {
-		return "", fmt.Errorf("IP region response is empty")
+		return "", resp.StatusCode, 0, fmt.Errorf("IP region response is empty")
 	}
-	return strings.Join(parts, " · "), nil
+	return strings.Join(parts, " · "), resp.StatusCode, 0, nil
 }
 
 func (r *clientIPRegionResolver) finish(ip, value string, ttl time.Duration) {

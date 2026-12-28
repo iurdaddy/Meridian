@@ -481,7 +481,7 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   };
   const entry = {
     id: 7, site_name: 'SNTP守候-路径后缀', resource_category: 'playback_sync',
-    status_code: 409, client_ip: '203.0.113.9', client_region: 'China · Guangdong · Guangzhou',
+    status_code: 409, client_ip: '203.0.113.9', client_region: '中国 · 广东省 · 广州',
     user_agent: 'SenPlayer/6.4.3', upstream_user_agent: 'SenPlayer/6.4.3',
     backend_address: 'https://example.com:443', recorded_at_ms: Date.now() - 20 * 60000,
     method: 'GET', path: '/Sessions/Playing',
@@ -494,26 +494,22 @@ test('mobile log cards show full content without horizontal scrolling', () => {
   assert.match(body.innerHTML, /203\.0\.113\.9/);
   assert.match(body.innerHTML, /data-ban-ip="203\.0\.113\.9"/);
   assert.match(body.innerHTML, /广州/);
-  assert.doesNotMatch(body.innerHTML, /China|Guangdong|Guangzhou/);
-  // City-only label: domestic (mainland/Taiwan/HK/Macau) cities in
-  // Chinese, foreign cities keep the original English name.
-  assert.equal(sandbox.requestLogCityLabel('China · Guangdong · Guangzhou'), '广州');
-  assert.equal(sandbox.requestLogCityLabel('Taiwan · Taipei'), '台北');
-  assert.equal(sandbox.requestLogCityLabel('Taiwan · New Taipei City · Xindian District'), '新店');
-  assert.equal(sandbox.requestLogCityLabel('Hong Kong · Hong Kong'), '香港');
-  assert.equal(sandbox.requestLogCityLabel('China · Guangdong'), '中国');
-  assert.equal(sandbox.requestLogCityLabel('China · Guangdong · Nowhereville'), 'Nowhereville');
-  assert.equal(sandbox.requestLogCityLabel('Japan · Chiba · Chiba'), 'Chiba');
-  assert.equal(sandbox.requestLogCityLabel('United States · Illinois · Chicago'), 'Chicago');
-  assert.equal(sandbox.requestLogCityLabel('United States · Michigan · East Lansing'), 'East Lansing');
-  assert.equal(sandbox.requestLogCityLabel('United States · Georgia · Marietta'), 'Marietta');
-  assert.equal(sandbox.requestLogCityLabel('United States · California'), 'United States');
+  assert.doesNotMatch(body.innerHTML, /中国|广东省/);
+  // City-only label: backend returns Chinese (ip-api lang=zh-CN,
+  // ip.sb English fallback); frontend shows the last part directly,
+  // no hardcoded translation table.
+  assert.equal(sandbox.requestLogCityLabel('中国 · 广东省 · 广州'), '广州');
+  assert.equal(sandbox.requestLogCityLabel('台湾 · 新北市 · 新北'), '新北');
+  assert.equal(sandbox.requestLogCityLabel('美国 · 佛罗里达州 · 海厄利亚'), '海厄利亚');
+  assert.equal(sandbox.requestLogCityLabel('United States · Florida · Hialeah'), 'Hialeah');
+  assert.equal(sandbox.requestLogCityLabel('台湾 · 新北市'), '新北市');
+  assert.equal(sandbox.requestLogCityLabel('台湾'), '台湾');
   assert.equal(sandbox.requestLogCityLabel(''), '未知');
   assert.equal(sandbox.requestLogCityLabel('查询中'), '归属地查询中…');
   // IPv6: IP + ban button on one line, city on the following line.
   sandbox.requestLogApplyDisplaySettings({});
-  sandbox.renderRequestLogRows([{ ...entry, client_ip: '2001:db8:1:516::26b:6e', client_region: 'United States · Michigan · East Lansing' }]);
-  assert.match(body.innerHTML, /request-log-card-ipline is-ipv6"><span class="request-log-ip mono is-ipv6"[^>]*>2001:db8:1:516::26b:6e<\/span><button[^>]*data-ban-ip="2001:db8:1:516::26b:6e"[^>]*>拉黑<\/button><\/div><div class="request-log-card-line request-log-card-regionline"><span class="request-log-card-region">East Lansing<\/span>/);
+  sandbox.renderRequestLogRows([{ ...entry, client_ip: '2001:db8:1:516::26b:6e', client_region: '美国 · 密歇根州 · 东兰辛' }]);
+  assert.match(body.innerHTML, /request-log-card-ipline is-ipv6"><span class="request-log-ip mono is-ipv6"[^>]*>2001:db8:1:516::26b:6e<\/span><button[^>]*data-ban-ip="2001:db8:1:516::26b:6e"[^>]*>拉黑<\/button><\/div><div class="request-log-card-line request-log-card-regionline"><span class="request-log-card-region">东兰辛<\/span>/);
   // IPv4: IP + ban button on one line, city below in Chinese.
   sandbox.renderRequestLogRows([entry]);
   assert.match(body.innerHTML, /request-log-card-ipline"><span class="request-log-ip mono">203\.0\.113\.9<\/span><button[^>]*data-ban-ip="203\.0\.113\.9"[^>]*>拉黑<\/button><\/div><div class="request-log-card-line request-log-card-regionline"><span class="request-log-card-region">广州<\/span>/);

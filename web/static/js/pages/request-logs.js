@@ -833,144 +833,9 @@ function requestLogWatchCardBreakpoint() {
 
 
 // Geo display: city only. The backend region string is
-// "Country · Region · City" (api.ip.sb); cards and the desktop
-// table show just the city to save space. Domestic locations
-// (China mainland, Taiwan, Hong Kong, Macau) show the Chinese
-// city name; foreign locations keep the original English city.
-// When no city is present the country name is shown instead
-// (Chinese for domestic, original for foreign).
-const requestLogCityNamesZH = {
-  // China
-  Guangzhou: '广州', Shenzhen: '深圳', Shanghai: '上海', Beijing: '北京',
-  Hangzhou: '杭州', Chengdu: '成都', Wuhan: '武汉', "Xi'an": '西安', Xian: '西安',
-  Nanjing: '南京', Chongqing: '重庆', Tianjin: '天津', Suzhou: '苏州',
-  Dongguan: '东莞', Foshan: '佛山', Zhuhai: '珠海', Zhongshan: '中山',
-  Huizhou: '惠州', Shantou: '汕头', Xiamen: '厦门', Fuzhou: '福州',
-  Quanzhou: '泉州', Ningbo: '宁波', Wenzhou: '温州', Jiaxing: '嘉兴',
-  Shaoxing: '绍兴', Jinhua: '金华', Hefei: '合肥', Zhengzhou: '郑州',
-  Luoyang: '洛阳', Changsha: '长沙', Nanchang: '南昌', Kunming: '昆明',
-  Guiyang: '贵阳', Nanning: '南宁', Haikou: '海口', Sanya: '三亚',
-  Lanzhou: '兰州', Xining: '西宁', Yinchuan: '银川', Hohhot: '呼和浩特',
-  Urumqi: '乌鲁木齐', Lhasa: '拉萨', Harbin: '哈尔滨', Changchun: '长春',
-  Shenyang: '沈阳', Dalian: '大连', Qingdao: '青岛', Jinan: '济南',
-  Yantai: '烟台', Weihai: '威海', Shijiazhuang: '石家庄', Taiyuan: '太原',
-  Tangshan: '唐山', Baoding: '保定', Handan: '邯郸', Wuxi: '无锡',
-  Changzhou: '常州', Nantong: '南通', Xuzhou: '徐州', Yangzhou: '扬州',
-  Yancheng: '盐城', Taizhou: '泰州', Zhenjiang: '镇江', Lianyungang: '连云港',
-  'Huai\'an': '淮安', Mianyang: '绵阳', Deyang: '德阳', Leshan: '乐山',
-  Yibin: '宜宾', Nanchong: '南充', Dazhou: '达州', Zunyi: '遵义',
-  Liuzhou: '柳州', Guilin: '桂林', Beihai: '北海', Wuhu: '芜湖',
-  Anqing: '安庆', Bengbu: '蚌埠', 'Ma\'anshan': '马鞍山', Fuyang: '阜阳',
-  Yichang: '宜昌', Xiangyang: '襄阳', Jingzhou: '荆州', Huanggang: '黄冈',
-  Xiaogan: '孝感', Zhuzhou: '株洲', Xiangtan: '湘潭', Hengyang: '衡阳',
-  Yueyang: '岳阳', Changde: '常德', Ganzhou: '赣州', Jiujiang: '九江',
-  Shangrao: '上饶', Yichun: '宜春', 'Ji\'an': '吉安', Putian: '莆田',
-  Zhangzhou: '漳州', Longyan: '龙岩', Sanming: '三明', Nanping: '南平',
-  Ningde: '宁德', Jiangmen: '江门', Zhanjiang: '湛江', Maoming: '茂名',
-  Zhaoqing: '肇庆', Jieyang: '揭阳', Chaozhou: '潮州', Meizhou: '梅州',
-  Heyuan: '河源', Yangjiang: '阳江', Qingyuan: '清远', Shaoguan: '韶关',
-  Shanwei: '汕尾', Yunfu: '云浮', Kaifeng: '开封', Xinxiang: '新乡',
-  Nanyang: '南阳', Xuchang: '许昌', Pingdingshan: '平顶山', Anyang: '安阳',
-  Jiaozuo: '焦作', Shangqiu: '商丘', Zhoukou: '周口', Zhumadian: '驻马店',
-  Xinyang: '信阳', Datong: '大同', Yuncheng: '运城', Linfen: '临汾',
-  Jinzhong: '晋中', Changzhi: '长治', Xinzhou: '忻州', Jincheng: '晋城',
-  Qinhuangdao: '秦皇岛', Zhangjiakou: '张家口', Chengde: '承德',
-  Cangzhou: '沧州', Langfang: '廊坊', Hengshui: '衡水', Xingtai: '邢台',
-  Linyi: '临沂', Weifang: '潍坊', Jining: '济宁', 'Tai\'an': '泰安',
-  Zibo: '淄博', Dongying: '东营', Dezhou: '德州', Liaocheng: '聊城',
-  Binzhou: '滨州', Heze: '菏泽', Zaozhuang: '枣庄', Rizhao: '日照',
-  Anshan: '鞍山', Fushun: '抚顺', Benxi: '本溪', Dandong: '丹东',
-  Jinzhou: '锦州', Yingkou: '营口', Fuxin: '阜新', Liaoyang: '辽阳',
-  Panjin: '盘锦', Tieling: '铁岭', Chaoyang: '朝阳', Huludao: '葫芦岛',
-  Jilin: '吉林', Siping: '四平', Liaoyuan: '辽源', Tonghua: '通化',
-  Baishan: '白山', Songyuan: '松原', Baicheng: '白城', Yanji: '延吉',
-  Qiqihar: '齐齐哈尔', Mudanjiang: '牡丹江', Jiamusi: '佳木斯',
-  Daqing: '大庆', Jixi: '鸡西', Hegang: '鹤岗', Shuangyashan: '双鸭山',
-  YichunCity: '伊春', Qitaihe: '七台河', Heihe: '黑河', Suihua: '绥化',
-  Baotou: '包头', Ordos: '鄂尔多斯', Chifeng: '赤峰', Tongliao: '通辽',
-  Bayannur: '巴彦淖尔', Ulanqab: '乌兰察布', Hulunbuir: '呼伦贝尔',
-  Wuhai: '乌海', Xilinhot: '锡林浩特', Baoji: '宝鸡', Xianyang: '咸阳',
-  Weinan: '渭南', 'Yan\'an': '延安', Hanzhong: '汉中', Yulin: '榆林',
-  Ankang: '安康', Shangluo: '商洛', Tianshui: '天水', Wuwei: '武威',
-  Zhangye: '张掖', Pingliang: '平凉', Jiuquan: '酒泉', Qingyang: '庆阳',
-  Dingxi: '定西', Longnan: '陇南', Baiyin: '白银', Jinchang: '金昌',
-  Jiayuguan: '嘉峪关', Golmud: '格尔木', Korla: '库尔勒', Aksu: '阿克苏',
-  Kashgar: '喀什', Hotan: '和田', Turpan: '吐鲁番', Hami: '哈密',
-  Karamay: '克拉玛依', Yining: '伊宁', Shihezi: '石河子', Dali: '大理',
-  Lijiang: '丽江', Yuxi: '玉溪', Qujing: '曲靖', Zhaotong: '昭通',
-  'Pu\'er': '普洱', Baoshan: '保山', Lincang: '临沧', Chuxiong: '楚雄',
-  Honghe: '红河', Wenshan: '文山', Xishuangbanna: '西双版纳',
-  // Taiwan / Hong Kong / Macau
-  Taipei: '台北', 'Taipei City': '台北', 'New Taipei': '新北',
-  'New Taipei City': '新北', Taichung: '台中', Kaohsiung: '高雄',
-  Tainan: '台南', Taoyuan: '桃园', Hsinchu: '新竹', Keelung: '基隆',
-  Chiayi: '嘉义', Changhua: '彰化', Yunlin: '云林', Nantou: '南投',
-  Yilan: '宜兰', Hualien: '花莲', Taitung: '台东', Pingtung: '屏东',
-  Miaoli: '苗栗', 'Hong Kong': '香港', Macau: '澳门', Macao: '澳门',
-  'Xindian District': '新店', Xindian: '新店', 'Banqiao District': '板桥',
-  Banqiao: '板桥', 'Zhonghe District': '中和', Zhonghe: '中和',
-  'Yonghe District': '永和', Yonghe: '永和', 'Xinzhuang District': '新庄',
-  Xinzhuang: '新庄', 'Sanchong District': '三重', Sanchong: '三重',
-  'Luzhou District': '芦洲', Luzhou: '芦洲', 'Tucheng District': '土城',
-  Tucheng: '土城', 'Shulin District': '树林', Shulin: '树林',
-  'Linkou District': '林口', Linkou: '林口', 'Danshui District': '淡水',
-  Danshui: '淡水', Tamsui: '淡水', 'Xizhi District': '汐止', Xizhi: '汐止',
-  'Neihu District': '内湖', Neihu: '内湖', 'Shilin District': '士林',
-  Shilin: '士林', 'Beitou District': '北投', Beitou: '北投',
-  'Wanhua District': '万华', Wanhua: '万华', 'Xinyi District': '信义',
-  Xinyi: '信义', 'Daan District': '大安', "Da'an District": '大安',
-  'Songshan District': '松山', Songshan: '松山', 'Datong District': '大同',
-  'Zhongzheng District': '中正', 'Wenshan District': '文山',
-  Wenshan: '文山', 'Nangang District': '南港', Nangang: '南港',
-  Central: '中环', 'Wan Chai': '湾仔', 'Tsim Sha Tsui': '尖沙咀',
-  'Mong Kok': '旺角', 'Sha Tin': '沙田', 'Kwun Tong': '观塘',
-  'Tsuen Wan': '荃湾', 'Yuen Long': '元朗', 'Tuen Mun': '屯门',
-  'Tai Po': '大埔', Taipa: '氹仔', Coloane: '路环',
-  Nanshan: '南山', Futian: '福田', "Bao'an": '宝安', Longgang: '龙岗',
-  Haidian: '海淀', Pudong: '浦东', Minhang: '闵行', Xuhui: '徐汇',
-  Yangpu: '杨浦', Tianhe: '天河', Yuexiu: '越秀', Baiyun: '白云',
-  Panyu: '番禺', Huangpu: '黄埔',
-};
-
-const requestLogCountryNamesZH = {
-  China: '中国', Taiwan: '台湾', 'Hong Kong': '香港', Macau: '澳门',
-  Macao: '澳门',
-};
-
-// Region/state names that appear in the middle slot; a two-part
-// "Country · Region" string has no city, so the country is shown.
-const requestLogRegionNames = new Set([
-  'Guangdong', 'Jiangsu', 'Zhejiang', 'Shandong', 'Sichuan', 'Henan',
-  'Hebei', 'Hunan', 'Hubei', 'Anhui', 'Fujian', 'Shaanxi', 'Jiangxi',
-  'Liaoning', 'Yunnan', 'Guangxi', 'Shanxi', 'Guizhou', 'Heilongjiang',
-  'Jilin', 'Inner Mongolia', 'Xinjiang', 'Gansu', 'Hainan', 'Ningxia',
-  'Qinghai', 'Tibet', 'Xizang', 'California', 'Texas', 'New York State',
-  'Florida', 'Illinois', 'Washington State', 'Virginia', 'Ohio',
-  'Georgia State', 'North Carolina', 'Michigan', 'New Jersey',
-  'Arizona', 'Massachusetts', 'Tennessee', 'Indiana', 'Missouri',
-  'Maryland', 'Wisconsin', 'Colorado', 'Minnesota', 'South Carolina',
-  'Alabama', 'Louisiana', 'Kentucky', 'Oregon', 'Oklahoma',
-  'Connecticut', 'Utah', 'Iowa', 'Nevada', 'Arkansas', 'Mississippi',
-  'Kansas', 'Nebraska', 'Idaho', 'Hawaii', 'Alaska', 'Ontario',
-  'Quebec', 'British Columbia', 'Alberta', 'Manitoba', 'Saskatchewan',
-  'Bavaria', 'Baden-Wurttemberg', 'Baden-Württemberg',
-  'North Rhine-Westphalia', 'Hesse', 'Saxony', 'Lower Saxony',
-  'Rhineland-Palatinate', 'England', 'Scotland', 'Wales',
-  'New South Wales', 'Victoria', 'Queensland', 'Western Australia',
-  'South Australia', 'Tasmania', 'Kanto', 'Kansai', 'Chubu', 'Kyushu',
-  'Hokkaido', 'Tohoku', 'Chugoku', 'Shikoku',
-]);
-
-const requestLogDomesticCountries = new Set([
-  'China', 'Taiwan', 'Hong Kong', 'Macau', 'Macao',
-]);
-
-function requestLogDomesticCityZH(city) {
-  if (requestLogCityNamesZH[city]) return requestLogCityNamesZH[city];
-  const stripped = city.replace(/\s+(District|City|County)$/i, '');
-  return requestLogCityNamesZH[stripped] || '';
-}
-
+// "Country · Region · City" in Chinese (ip-api.com lang=zh-CN,
+// falling back to api.ip.sb English); cards and the desktop table
+// show just the last part (city, or region/country when no city).
 function requestLogCityLabel(region, recordedAtMS) {
   const raw = String(region || '').trim();
   if (!raw) return '未知';
@@ -983,27 +848,7 @@ function requestLogCityLabel(region, recordedAtMS) {
   }
   if (raw === '未知' || raw === '内网/保留地址') return raw;
   const parts = raw.split('·').map(part => part.trim()).filter(Boolean);
-  if (!parts.length) return '未知';
-  if (parts.length === 1) {
-    return requestLogDomesticCityZH(parts[0])
-      || requestLogCountryNamesZH[parts[0]] || parts[0];
-  }
-  const domestic = requestLogDomesticCountries.has(parts[0]);
-  if (parts.length >= 3) {
-    const city = parts[parts.length - 1];
-    return domestic ? (requestLogDomesticCityZH(city) || city) : city;
-  }
-  const second = parts[1];
-  if (domestic) {
-    const zh = requestLogDomesticCityZH(second);
-    if (zh) return zh;
-    if (requestLogRegionNames.has(second)) {
-      return requestLogCountryNamesZH[parts[0]] || parts[0];
-    }
-    return second;
-  }
-  if (requestLogRegionNames.has(second)) return parts[0];
-  return second;
+  return parts.length ? parts[parts.length - 1] : '未知';
 }
 
 function requestLogRegionDetail(entry) {
