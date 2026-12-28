@@ -16,6 +16,20 @@ const Toast = {
   info(msg) { this.show(msg, 'info'); },
 };
 
+// Backdrop-tap close that cannot misfire: on iOS the sheet moves when
+// the keyboard dismisses, so a tap that starts on a button inside the
+// sheet can end with the click target on the overlay and close the
+// dialog without saving. Only close when the press both starts and
+// ends on the backdrop itself.
+window.bindBackdropClose = function(overlay, close) {
+  let downOnBackdrop = false;
+  overlay.addEventListener('pointerdown', event => { downOnBackdrop = event.target === overlay; });
+  overlay.addEventListener('click', event => {
+    if (downOnBackdrop && event.target === overlay) close();
+    downOnBackdrop = false;
+  });
+};
+
 // In-panel confirmation dialog replacing native confirm(): same glass
 // look as the rest of the panel, but deliberately lightweight like the
 // log ban dialog (near-opaque fill, no blur, no animation)
@@ -94,7 +108,7 @@ window.confirmDialog = function(options) {
     document.addEventListener('keydown', onKey, true);
     cancel.onclick = () => finish(false);
     confirm.onclick = () => finish(true);
-    overlay.addEventListener('click', event => { if (event.target === overlay) finish(false); });
+    window.bindBackdropClose(overlay, () => finish(false));
     cancel.focus({ preventScroll: true });
   });
 };

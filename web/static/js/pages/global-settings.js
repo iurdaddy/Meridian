@@ -1293,7 +1293,7 @@ function openEgressRouteEditor(page, route) {
   };
   document.addEventListener('keydown', onKey, true);
   egressRouteEditorClose = close;
-  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  window.bindBackdropClose(overlay, close);
   overlay.querySelector('.egress-picker-close').onclick = close;
   const addressInput = overlay.querySelector('#egress-route-template');
   const setType = type => {
@@ -1326,7 +1326,9 @@ function openEgressRouteEditor(page, route) {
     if (errorBox) { errorBox.textContent = message; errorBox.hidden = !message; }
     if (message) Toast.error(message);
   };
-  saveButton.onclick = async () => {
+  let savingRoute = false;
+  const doSaveRoute = async () => {
+    if (savingRoute || settled) return;
     const payload = {
       name: overlay.querySelector('#egress-route-name').value.trim(),
       url_template: addressInput.value.trim(),
@@ -1340,6 +1342,7 @@ function openEgressRouteEditor(page, route) {
     const sameName = cached.find(item => item.id !== editingRouteID && item.name === payload.name);
     if (sameName) return showError(`已有同名线路「${sameName.name}」，请换个名称`);
     showError('');
+    savingRoute = true;
     saveButton.disabled = true;
     const originalText = saveButton.textContent;
     saveButton.textContent = '保存中…';
@@ -1350,11 +1353,19 @@ function openEgressRouteEditor(page, route) {
       Toast.success('反代线路已保存');
       await loadEgress(page);
     } catch (error) {
+      savingRoute = false;
       showError(error.message);
       saveButton.disabled = false;
       saveButton.textContent = originalText;
     }
   };
+  saveButton.onclick = doSaveRoute;
+  // iOS: after the keyboard dismisses the sheet shifts, and the tap's
+  // click can land on the overlay instead of the button. pointerup on
+  // the button itself still fires, so save from there too.
+  let savePointerDown = false;
+  saveButton.addEventListener('pointerdown', () => { savePointerDown = true; });
+  saveButton.addEventListener('pointerup', () => { if (savePointerDown) { savePointerDown = false; doSaveRoute(); } });
 }
 
 function egressNodeRows(nodes, kernel) {
@@ -1608,7 +1619,7 @@ function openEgressPicker(page, siteID) {
   };
   document.addEventListener('keydown', onKey, true);
   egressPickerClose = close;
-  overlay.addEventListener('click', event => { if (!confirming && event.target === overlay) close(); });
+  window.bindBackdropClose(overlay, () => { if (!confirming) close(); });
   overlay.querySelector('.egress-picker-close').onclick = close;
   const search = overlay.querySelector('.egress-picker-search');
   const list = overlay.querySelector('.egress-picker-list');
@@ -1842,7 +1853,7 @@ function openEgressSubscriptionEditor(page, sub) {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
   };
   document.addEventListener('keydown', onKey, true);
-  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  window.bindBackdropClose(overlay, close);
   overlay.querySelector('.egress-picker-close').onclick = close;
   const saveButton = overlay.querySelector('#egress-sub-save');
   saveButton.onclick = async () => {
@@ -1903,7 +1914,7 @@ function openEgressNodeImport(page) {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
   };
   document.addEventListener('keydown', onKey, true);
-  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  window.bindBackdropClose(overlay, close);
   overlay.querySelector('.egress-picker-close').onclick = close;
   const importButton = overlay.querySelector('#egress-node-import-btn');
   importButton.onclick = async () => {

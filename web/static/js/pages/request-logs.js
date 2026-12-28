@@ -1021,7 +1021,7 @@ function closeRequestLogBanOverlay(overlay) {
 // lock (no body position:fixed), and an overlay-tap escape hatch. Any
 // failure cleans up and toasts instead of leaving a frozen overlay.
 function requestLogMountBanOverlay(overlay) {
-  overlay.addEventListener('click', event => { if (event.target === overlay) closeRequestLogBanOverlay(overlay); });
+  window.bindBackdropClose(overlay, () => closeRequestLogBanOverlay(overlay));
   overlay.addEventListener('touchmove', event => {
     if (event.target === overlay) event.preventDefault();
   }, { passive: false });
