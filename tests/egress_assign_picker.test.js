@@ -91,3 +91,21 @@ test('route page UI .92: cards, top add button, add/edit floating sheet', () => 
   assert.match(css, /egress-route-editor-sheet/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
+
+test('multi-subscription .93: collapsible group cards, add/edit modal, masked url', () => {
+  assert.match(js, /egress-group-card/);
+  assert.match(js, /data-egress-group-toggle/);
+  assert.match(js, /手动导入/);
+  assert.match(js, /id="egress-sub-add"/);
+  assert.match(js, /＋ 添加订阅/);
+  assert.match(js, /function openEgressSubscriptionEditor\(/);
+  assert.match(js, /data-egress-sub-refresh/);
+  assert.match(js, /data-egress-sub-edit/);
+  assert.match(js, /data-egress-sub-delete/);
+  assert.match(js, /url_masked/);
+  assert.match(js, /subscription_id/);
+  assert.doesNotMatch(js, /egress-subscription-url/);
+  assert.doesNotMatch(js, /一键删除订阅节点/);
+  assert.match(css, /\.egress-group-card \{[^}]*border-radius: 22px;/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});

@@ -60,7 +60,7 @@ test('egress settings page exposes routes, nodes and assignments', () => {
   const js = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/global-settings.js'), 'utf8');
   const api = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/api.js'), 'utf8');
   assert.match(js, /button\('egress', '出口线路'\)/);
-  for (const phrase of ['默认出口', '本机直连', '反代线路', '代理节点', '站点出口分配', '机场订阅地址', '安装 xray 内核', 'egress-node-search', 'data-egress-tab', '一键测速', '一键删除订阅节点', '定期更新订阅', 'traffic_in']) {
+  for (const phrase of ['默认出口', '本机直连', '反代线路', '代理节点', '站点出口分配', '添加订阅', '手动导入', '安装 xray 内核', 'egress-node-search', 'data-egress-tab', '一键测速', '删除订阅', '定期更新', 'traffic_in']) {
     assert.match(js, new RegExp(phrase));
   }
   for (const method of ['getEgress', 'createEgressRoute', 'testEgressRoute', 'importEgressNodes', 'importEgressSubscription', 'testEgressNode', 'installEgressKernel', 'assignSiteEgress']) {
@@ -70,7 +70,7 @@ test('egress settings page exposes routes, nodes and assignments', () => {
   // (search still matches server), zero traffic omitted.
   assert.match(js, /egress-node-protocol/);
   assert.doesNotMatch(js, /data-egress-node-toggle/);
-  assert.match(js, /deleteEgressSubscriptionNodes/);
+  assert.match(js, /deleteEgressSubscription\(/);
   assert.doesNotMatch(js, /\$\{esc\(node\.protocol\)\} · \$\{esc\(node\.server\)\}:\$\{node\.port\}/);
   assert.match(js, /node\.traffic_in \|\| 0\) > 0/);
   assert.match(js, /\[node\.name, node\.protocol, node\.server\]/);

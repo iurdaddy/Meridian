@@ -96,34 +96,230 @@ func pendingEgressNodeTraffic(nodeID int64) (int64, int64) {
 	return 0, 0
 }
 
-// --- stored subscription + periodic refresh ---
+// --- subscriptions (multiple, grouped nodes) + periodic refresh ---
 
-type egressSubscriptionSettings struct {
-	URL           string `json:"url"`
+type egressSubscription struct {
+	ID            int64  `json:"id"`
+	Name          string `json:"name"`
+	URLMasked     string `json:"url_masked"`
 	IntervalHours int    `json:"interval_hours"`
 	LastUpdatedAt string `json:"last_updated_at"`
 	LastError     string `json:"last_error"`
+	NodeCount     int    `json:"node_count"`
+
+	url string // stored only; never serialized (carries a token)
 }
 
-func (d *DB) getEgressSubscription() (egressSubscriptionSettings, error) {
-	var settings egressSubscriptionSettings
+// maskEgressSubscriptionURL shows scheme+host only; path/query carry tokens.
+func maskEgressSubscriptionURL(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Host == "" {
+		if strings.TrimSpace(raw) == "" {
+			return ""
+		}
+		return "••••••"
+	}
+	return parsed.Scheme + "://" + parsed.Host + "/••••••"
+}
+
+func scanEgressSubscription(rows interface {
+	Scan(dest ...interface{}) error
+}) (egressSubscription, error) {
+	var sub egressSubscription
 	var lastUpdated *string
-	err := d.db.QueryRow("SELECT url, interval_hours, last_updated_at, last_error FROM egress_subscription WHERE id=1").
-		Scan(&settings.URL, &settings.IntervalHours, &lastUpdated, &settings.LastError)
-	if err != nil {
-		return settings, err
-	}
+	err := rows.Scan(&sub.ID, &sub.Name, &sub.url, &sub.IntervalHours, &lastUpdated, &sub.LastError, &sub.NodeCount)
 	if lastUpdated != nil {
-		settings.LastUpdatedAt = *lastUpdated
+		sub.LastUpdatedAt = *lastUpdated
 	}
-	return settings, nil
+	sub.URLMasked = maskEgressSubscriptionURL(sub.url)
+	return sub, err
 }
 
-func (d *DB) saveEgressSubscription(url string, intervalHours int) error {
-	_, err := d.db.Exec("UPDATE egress_subscription SET url=?, interval_hours=?, updated_at=CURRENT_TIMESTAMP WHERE id=1", url, intervalHours)
-	return err
+const egressSubscriptionColumns = `s.id, s.name, s.url, s.interval_hours, s.last_updated_at, s.last_error,
+	(SELECT COUNT(*) FROM egress_nodes n WHERE n.subscription_id=s.id)`
+
+func (d *DB) listEgressSubscriptions() ([]egressSubscription, error) {
+	rows, err := d.db.Query("SELECT " + egressSubscriptionColumns + " FROM egress_subscriptions s ORDER BY s.id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	subs := []egressSubscription{}
+	for rows.Next() {
+		sub, err := scanEgressSubscription(rows)
+		if err != nil {
+			return nil, err
+		}
+		subs = append(subs, sub)
+	}
+	return subs, rows.Err()
 }
 
+func (d *DB) getEgressSubscriptionByID(id int64) (*egressSubscription, error) {
+	sub, err := scanEgressSubscription(d.db.QueryRow(
+		"SELECT "+egressSubscriptionColumns+" FROM egress_subscriptions s WHERE s.id=?", id))
+	if err != nil {
+		return nil, err
+	}
+	return &sub, nil
+}
+
+func validateEgressSubscriptionInput(name, rawURL string, intervalHours int, urlRequired bool) (string, string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 64 {
+		return "", "", fmt.Errorf("订阅名称不能为空（最多 64 个字）")
+	}
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" && urlRequired {
+		return "", "", fmt.Errorf("请填写订阅地址")
+	}
+	if rawURL != "" {
+		parsed, err := url.Parse(rawURL)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return "", "", fmt.Errorf("订阅地址必须是 http/https 完整地址")
+		}
+	}
+	if intervalHours < 0 || intervalHours > 24*30 {
+		return "", "", fmt.Errorf("更新间隔不合法")
+	}
+	return name, rawURL, nil
+}
+
+type egressSubscriptionRequest struct {
+	Name          string `json:"name"`
+	URL           string `json:"url"`
+	IntervalHours int    `json:"interval_hours"`
+}
+
+func (a *App) egressSubscriptionOverview(w http.ResponseWriter, extra map[string]interface{}) {
+	overview, err := a.egressOverview()
+	if err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	for key, value := range extra {
+		overview[key] = value
+	}
+	a.jsonOK(w, overview)
+}
+
+func (a *App) handleEgressSubscriptionCreate(w http.ResponseWriter, r *http.Request) {
+	var req egressSubscriptionRequest
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		a.jsonErr(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	name, rawURL, err := validateEgressSubscriptionInput(req.Name, req.URL, req.IntervalHours, true)
+	if err != nil {
+		a.jsonErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.db.db.Exec("INSERT INTO egress_subscriptions (name, url, interval_hours) VALUES (?,?,?)",
+		name, rawURL, req.IntervalHours)
+	if err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	id, _ := res.LastInsertId()
+	extra := map[string]interface{}{"subscription_id": id}
+	if imported, updated, removed, refreshErr := a.refreshEgressSubscriptionByID(r.Context(), id); refreshErr != nil {
+		extra["refresh_error"] = refreshErr.Error()
+	} else {
+		extra["imported"], extra["skipped"], extra["removed"] = imported, updated, removed
+	}
+	a.egressSubscriptionOverview(w, extra)
+}
+
+func (a *App) handleEgressSubscriptionUpdate(w http.ResponseWriter, r *http.Request, id int64) {
+	var req egressSubscriptionRequest
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		a.jsonErr(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	current, err := a.db.getEgressSubscriptionByID(id)
+	if err != nil {
+		a.jsonErr(w, http.StatusNotFound, "订阅不存在")
+		return
+	}
+	// Empty url in the edit form means "keep the stored link".
+	name, rawURL, err := validateEgressSubscriptionInput(req.Name, req.URL, req.IntervalHours, false)
+	if err != nil {
+		a.jsonErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	urlChanged := rawURL != "" && rawURL != current.url
+	if rawURL == "" {
+		rawURL = current.url
+	}
+	if _, err := a.db.db.Exec("UPDATE egress_subscriptions SET name=?, url=?, interval_hours=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+		name, rawURL, req.IntervalHours, id); err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	extra := map[string]interface{}{"subscription_id": id}
+	if urlChanged {
+		// New link: re-sync now; node ids/assignments survive by matching.
+		if imported, updated, removed, refreshErr := a.refreshEgressSubscriptionByID(r.Context(), id); refreshErr != nil {
+			extra["refresh_error"] = refreshErr.Error()
+		} else {
+			extra["imported"], extra["skipped"], extra["removed"] = imported, updated, removed
+		}
+	}
+	a.egressSubscriptionOverview(w, extra)
+}
+
+func (a *App) handleEgressSubscriptionDelete(w http.ResponseWriter, r *http.Request, id int64) {
+	if _, err := a.db.getEgressSubscriptionByID(id); err != nil {
+		a.jsonErr(w, http.StatusNotFound, "订阅不存在")
+		return
+	}
+	a.siteLifecycleMu.Lock()
+	nodes, err := a.db.listEgressNodes()
+	if err != nil {
+		a.siteLifecycleMu.Unlock()
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	deleted := 0
+	kept := []string{}
+	for _, node := range nodes {
+		if node.SubscriptionID != id {
+			continue
+		}
+		if node.SiteCount > 0 {
+			// In use: keep the node, move it to the manual group.
+			_, _ = a.db.db.Exec("UPDATE egress_nodes SET subscription_id=0, source='manual', updated_at=CURRENT_TIMESTAMP WHERE id=?", node.ID)
+			kept = append(kept, node.Name)
+			continue
+		}
+		if _, err := a.db.db.Exec("DELETE FROM egress_nodes WHERE id=?", node.ID); err == nil {
+			stopEgressKernelNode(node.ID)
+			removeEgressKernelNodeConfig(a.db, node.ID)
+			deleted++
+		}
+	}
+	_, err = a.db.db.Exec("DELETE FROM egress_subscriptions WHERE id=?", id)
+	a.siteLifecycleMu.Unlock()
+	if err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	a.egressSubscriptionOverview(w, map[string]interface{}{"deleted": deleted, "kept_in_use": kept})
+}
+
+func (a *App) handleEgressSubscriptionRefresh(w http.ResponseWriter, r *http.Request, id int64) {
+	imported, updated, removed, err := a.refreshEgressSubscriptionByID(r.Context(), id)
+	if err != nil {
+		a.jsonErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	a.egressSubscriptionOverview(w, map[string]interface{}{
+		"imported": imported, "skipped": updated, "removed": removed,
+	})
+}
+
+// Legacy single-subscription settings endpoint: applies to the first
+// subscription (creating one when none exists).
 func (a *App) handleEgressSubscriptionSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		URL           *string `json:"url"`
@@ -133,38 +329,46 @@ func (a *App) handleEgressSubscriptionSettings(w http.ResponseWriter, r *http.Re
 		a.jsonErr(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	current, err := a.db.getEgressSubscription()
+	subs, err := a.db.listEgressSubscriptions()
 	if err != nil {
 		a.jsonErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if req.URL != nil {
-		current.URL = strings.TrimSpace(*req.URL)
-	}
-	if req.IntervalHours != nil {
-		current.IntervalHours = *req.IntervalHours
-	}
-	if current.IntervalHours < 0 || current.IntervalHours > 24*30 {
-		a.jsonErr(w, http.StatusBadRequest, "更新间隔不合法")
-		return
-	}
-	if current.IntervalHours > 0 {
-		parsed, err := url.Parse(current.URL)
-		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-			a.jsonErr(w, http.StatusBadRequest, "开启定期更新前先填写订阅地址")
+	if len(subs) == 0 {
+		rawURL, interval := "", 0
+		if req.URL != nil {
+			rawURL = strings.TrimSpace(*req.URL)
+		}
+		if req.IntervalHours != nil {
+			interval = *req.IntervalHours
+		}
+		if _, _, err := validateEgressSubscriptionInput("机场订阅", rawURL, interval, false); err != nil {
+			a.jsonErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if _, err := a.db.db.Exec("INSERT INTO egress_subscriptions (name, url, interval_hours) VALUES ('机场订阅',?,?)", rawURL, interval); err != nil {
+			a.jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	} else {
+		sub := subs[0]
+		rawURL, interval := sub.url, sub.IntervalHours
+		if req.URL != nil {
+			rawURL = strings.TrimSpace(*req.URL)
+		}
+		if req.IntervalHours != nil {
+			interval = *req.IntervalHours
+		}
+		if _, _, err := validateEgressSubscriptionInput(sub.Name, rawURL, interval, false); err != nil {
+			a.jsonErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if _, err := a.db.db.Exec("UPDATE egress_subscriptions SET url=?, interval_hours=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", rawURL, interval, sub.ID); err != nil {
+			a.jsonErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 	}
-	if err := a.db.saveEgressSubscription(current.URL, current.IntervalHours); err != nil {
-		a.jsonErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	overview, err := a.egressOverview()
-	if err != nil {
-		a.jsonErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	a.jsonOK(w, overview)
+	a.egressSubscriptionOverview(w, nil)
 }
 
 // fetchEgressSubscription downloads and parses a subscription. Errors never
@@ -203,11 +407,11 @@ func fetchEgressSubscription(ctx context.Context, subscriptionURL string) ([]*eg
 	return configs, len(failures), ignored, nil
 }
 
-// syncEgressSubscriptionNodes upserts subscription nodes in place: a node
-// matched by name (or protocol/server/port) keeps its id, so site
-// assignments survive refreshes. Stale subscription nodes are deleted only
-// when no site uses them. Returns ids whose config changed (restart sites).
-func (a *App) syncEgressSubscriptionNodes(configs []*egressNodeConfig) (imported, updated, removed int, changedIDs []int64, err error) {
+// syncEgressSubscriptionNodes upserts one subscription's nodes in place: a
+// node matched by name (or protocol/server/port) within the same
+// subscription keeps its id, so site assignments survive refreshes and link
+// changes. Stale nodes of this subscription are deleted only when unused.
+func (a *App) syncEgressSubscriptionNodes(subscriptionID int64, configs []*egressNodeConfig) (imported, updated, removed int, changedIDs []int64, err error) {
 	existing, err := a.db.listEgressNodes()
 	if err != nil {
 		return 0, 0, 0, nil, err
@@ -215,7 +419,7 @@ func (a *App) syncEgressSubscriptionNodes(configs []*egressNodeConfig) (imported
 	byName := map[string]egressNode{}
 	byEndpoint := map[string]egressNode{}
 	for _, node := range existing {
-		if node.Source != "subscription" {
+		if node.SubscriptionID != subscriptionID {
 			continue
 		}
 		byName[node.Name] = node
@@ -235,8 +439,8 @@ func (a *App) syncEgressSubscriptionNodes(configs []*egressNodeConfig) (imported
 			seenIDs[match.ID] = true
 			var currentConfig string
 			_ = a.db.db.QueryRow("SELECT config_json FROM egress_nodes WHERE id=?", match.ID).Scan(&currentConfig)
-			if _, err := a.db.db.Exec("UPDATE egress_nodes SET name=?, protocol=?, server=?, port=?, config_json=?, source='subscription', updated_at=CURRENT_TIMESTAMP WHERE id=?",
-				config.Name, config.Protocol, config.Server, config.Port, string(encoded), match.ID); err != nil {
+			if _, err := a.db.db.Exec("UPDATE egress_nodes SET name=?, protocol=?, server=?, port=?, config_json=?, source='subscription', subscription_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+				config.Name, config.Protocol, config.Server, config.Port, string(encoded), subscriptionID, match.ID); err != nil {
 				return imported, updated, removed, changedIDs, err
 			}
 			updated++
@@ -246,15 +450,15 @@ func (a *App) syncEgressSubscriptionNodes(configs []*egressNodeConfig) (imported
 			continue
 		}
 		if _, err := a.db.db.Exec(
-			"INSERT INTO egress_nodes (name, protocol, server, port, link, config_json, enabled, source) VALUES (?,?,?,?,?,?,1,'subscription')",
-			config.Name, config.Protocol, config.Server, config.Port, "", string(encoded),
+			"INSERT INTO egress_nodes (name, protocol, server, port, link, config_json, enabled, source, subscription_id) VALUES (?,?,?,?,?,?,1,'subscription',?)",
+			config.Name, config.Protocol, config.Server, config.Port, "", string(encoded), subscriptionID,
 		); err != nil {
 			return imported, updated, removed, changedIDs, err
 		}
 		imported++
 	}
 	for _, node := range existing {
-		if node.Source != "subscription" || seenIDs[node.ID] || node.SiteCount > 0 {
+		if node.SubscriptionID != subscriptionID || seenIDs[node.ID] || node.SiteCount > 0 {
 			continue
 		}
 		if _, err := a.db.db.Exec("DELETE FROM egress_nodes WHERE id=?", node.ID); err == nil {
@@ -266,22 +470,22 @@ func (a *App) syncEgressSubscriptionNodes(configs []*egressNodeConfig) (imported
 	return imported, updated, removed, changedIDs, nil
 }
 
-// refreshEgressSubscription fetches the stored subscription and syncs nodes.
-func (a *App) refreshEgressSubscription(ctx context.Context) error {
-	settings, err := a.db.getEgressSubscription()
+// refreshEgressSubscriptionByID fetches one subscription and syncs its nodes.
+func (a *App) refreshEgressSubscriptionByID(ctx context.Context, id int64) (imported, updated, removed int, err error) {
+	sub, err := a.db.getEgressSubscriptionByID(id)
 	if err != nil {
-		return err
+		return 0, 0, 0, fmt.Errorf("订阅不存在")
 	}
-	if settings.URL == "" {
-		return fmt.Errorf("未设置订阅地址")
+	if sub.url == "" {
+		return 0, 0, 0, fmt.Errorf("未设置订阅地址")
 	}
-	configs, _, _, err := fetchEgressSubscription(ctx, settings.URL)
-	if err != nil {
-		_, _ = a.db.db.Exec("UPDATE egress_subscription SET last_error=? WHERE id=1", err.Error())
-		return err
+	configs, _, _, fetchErr := fetchEgressSubscription(ctx, sub.url)
+	if fetchErr != nil {
+		_, _ = a.db.db.Exec("UPDATE egress_subscriptions SET last_error=? WHERE id=?", fetchErr.Error(), id)
+		return 0, 0, 0, fetchErr
 	}
 	a.siteLifecycleMu.Lock()
-	imported, updated, removed, changedIDs, syncErr := a.syncEgressSubscriptionNodes(configs)
+	imported, updated, removed, changedIDs, syncErr := a.syncEgressSubscriptionNodes(id, configs)
 	if syncErr == nil {
 		for _, nodeID := range changedIDs {
 			_ = a.restartEgressSites(egressTypeNode, nodeID)
@@ -289,16 +493,16 @@ func (a *App) refreshEgressSubscription(ctx context.Context) error {
 	}
 	a.siteLifecycleMu.Unlock()
 	if syncErr != nil {
-		_, _ = a.db.db.Exec("UPDATE egress_subscription SET last_error=? WHERE id=1", syncErr.Error())
-		return syncErr
+		_, _ = a.db.db.Exec("UPDATE egress_subscriptions SET last_error=? WHERE id=?", syncErr.Error(), id)
+		return imported, updated, removed, syncErr
 	}
-	_, _ = a.db.db.Exec("UPDATE egress_subscription SET last_updated_at=CURRENT_TIMESTAMP, last_error='' WHERE id=1")
-	log.Printf("egress subscription refreshed: imported=%d updated=%d removed=%d", imported, updated, removed)
-	return nil
+	_, _ = a.db.db.Exec("UPDATE egress_subscriptions SET last_updated_at=CURRENT_TIMESTAMP, last_error='' WHERE id=?", id)
+	log.Printf("egress subscription %d refreshed: imported=%d updated=%d removed=%d", id, imported, updated, removed)
+	return imported, updated, removed, nil
 }
 
-// runEgressSubscriptionScheduler periodically refreshes the subscription and
-// flushes node traffic counters.
+// runEgressSubscriptionScheduler periodically refreshes due subscriptions
+// (each with its own interval) and flushes node traffic counters.
 func (a *App) runEgressSubscriptionScheduler(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
@@ -309,21 +513,26 @@ func (a *App) runEgressSubscriptionScheduler(ctx context.Context) {
 			return
 		case <-ticker.C:
 			flushEgressNodeTraffic(a.db)
-			settings, err := a.db.getEgressSubscription()
-			if err != nil || settings.IntervalHours <= 0 || settings.URL == "" {
+			subs, err := a.db.listEgressSubscriptions()
+			if err != nil {
 				continue
 			}
-			due := settings.LastUpdatedAt == ""
-			if !due {
-				if last, parseErr := time.Parse("2006-01-02 15:04:05", settings.LastUpdatedAt); parseErr == nil {
-					due = time.Since(last) >= time.Duration(settings.IntervalHours)*time.Hour
-				} else {
-					due = true
+			for _, sub := range subs {
+				if sub.IntervalHours <= 0 || sub.url == "" {
+					continue
 				}
-			}
-			if due {
-				if err := a.refreshEgressSubscription(ctx); err != nil {
-					log.Printf("egress subscription auto-refresh failed: %v", err)
+				due := sub.LastUpdatedAt == ""
+				if !due {
+					if last, parseErr := time.Parse("2006-01-02 15:04:05", sub.LastUpdatedAt); parseErr == nil {
+						due = time.Since(last) >= time.Duration(sub.IntervalHours)*time.Hour
+					} else {
+						due = true
+					}
+				}
+				if due {
+					if _, _, _, err := a.refreshEgressSubscriptionByID(ctx, sub.ID); err != nil {
+						log.Printf("egress subscription %d auto-refresh failed: %v", sub.ID, err)
+					}
 				}
 			}
 		}

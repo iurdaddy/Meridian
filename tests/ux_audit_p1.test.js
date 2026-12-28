@@ -67,7 +67,7 @@ test('sensitive fields are masked with show/hide toggles', () => {
   assert.match(panelSettings, /secretToggleButton\('p-acme-token'/);
   assert.match(telegram, /type="password" id="telegram-bot-token"/);
   assert.match(telegram, /secretToggleButton\('telegram-bot-token'/);
-  assert.match(globalSettings, /settingsSecretText\('egress-subscription-url'/);
+  assert.match(globalSettings, /id="egress-sub-url" type="password"/); // .93 subscription editor, masked list
   assert.match(formValidation, /function bindSecretToggles\(root = document\)/);
 });
 

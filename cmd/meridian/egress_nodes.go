@@ -452,7 +452,6 @@ func splitNodeLines(text string) []string {
 	return lines
 }
 
-
 // parseClashProxies parses a Clash/mihomo YAML subscription with a real
 // YAML parser, so block and flow style, quoted values, anchors/merge keys
 // and nested ws-opts/grpc-opts/reality-opts all work, and a proxy-groups
@@ -749,9 +748,9 @@ func clashBlockToConfig(block map[string]string) (*egressNodeConfig, error) {
 		UUID: block["uuid"], Network: normalizeEgressNetwork(block["network"]),
 		SNI: block["sni"], AllowInsecure: truthyParam(block["skip-cert-verify"]),
 		Fingerprint: block["client-fingerprint"], Flow: block["flow"],
-		Host: firstClashValue(block, "ws-opts.headers.Host", "ws-opts.headers.host", "httpupgrade-opts.headers.Host", "httpupgrade-opts.headers.host", "xhttp-opts.headers.Host", "xhttp-opts.headers.host", "h2-opts.host"),
-		Path: firstClashValue(block, "ws-opts.path", "httpupgrade-opts.path", "xhttp-opts.path", "h2-opts.path"),
-		ALPN: block["alpn"],
+		Host:        firstClashValue(block, "ws-opts.headers.Host", "ws-opts.headers.host", "httpupgrade-opts.headers.Host", "httpupgrade-opts.headers.host", "xhttp-opts.headers.Host", "xhttp-opts.headers.host", "h2-opts.host"),
+		Path:        firstClashValue(block, "ws-opts.path", "httpupgrade-opts.path", "xhttp-opts.path", "h2-opts.path"),
+		ALPN:        block["alpn"],
 		ServiceName: block["grpc-opts.grpc-service-name"],
 		PublicKey:   block["reality-opts.public-key"], ShortID: block["reality-opts.short-id"],
 		Obfs: strings.ToLower(block["obfs"]), ObfsPassword: block["obfs-password"],
@@ -895,6 +894,8 @@ func (a *App) handleEgressNodeImport(w http.ResponseWriter, r *http.Request) {
 	a.jsonOK(w, overview)
 }
 
+// Legacy endpoint: import into the first subscription (creating it when
+// none exists), updating its stored link.
 func (a *App) handleEgressNodeSubscription(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		URL string `json:"url"`
@@ -909,37 +910,32 @@ func (a *App) handleEgressNodeSubscription(w http.ResponseWriter, r *http.Reques
 		a.jsonErr(w, http.StatusBadRequest, "订阅地址必须是 http/https 完整地址")
 		return
 	}
-	configs, failed, ignored, err := fetchEgressSubscription(r.Context(), subscriptionURL)
-	if err != nil {
-		a.jsonErr(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	a.siteLifecycleMu.Lock()
-	imported, updated, removed, changedIDs, syncErr := a.syncEgressSubscriptionNodes(configs)
-	if syncErr == nil {
-		for _, nodeID := range changedIDs {
-			_ = a.restartEgressSites(egressTypeNode, nodeID)
-		}
-		// Remember the URL so periodic refresh can reuse it.
-		if settings, settingsErr := a.db.getEgressSubscription(); settingsErr == nil {
-			_ = a.db.saveEgressSubscription(subscriptionURL, settings.IntervalHours)
-		}
-		_, _ = a.db.db.Exec("UPDATE egress_subscription SET last_updated_at=CURRENT_TIMESTAMP, last_error='' WHERE id=1")
-	}
-	a.siteLifecycleMu.Unlock()
-	if syncErr != nil {
-		a.jsonErr(w, http.StatusInternalServerError, syncErr.Error())
-		return
-	}
-	overview, err := a.egressOverview()
+	subs, err := a.db.listEgressSubscriptions()
 	if err != nil {
 		a.jsonErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	overview["imported"] = imported
-	overview["skipped"] = updated
-	overview["removed"] = removed
-	overview["failed"] = failed
-	overview["ignored"] = ignored
-	a.jsonOK(w, overview)
+	var id int64
+	if len(subs) == 0 {
+		res, err := a.db.db.Exec("INSERT INTO egress_subscriptions (name, url) VALUES ('机场订阅',?)", subscriptionURL)
+		if err != nil {
+			a.jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		id, _ = res.LastInsertId()
+	} else {
+		id = subs[0].ID
+		if _, err := a.db.db.Exec("UPDATE egress_subscriptions SET url=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", subscriptionURL, id); err != nil {
+			a.jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	imported, updated, removed, err := a.refreshEgressSubscriptionByID(r.Context(), id)
+	if err != nil {
+		a.jsonErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	a.egressSubscriptionOverview(w, map[string]interface{}{
+		"imported": imported, "skipped": updated, "removed": removed,
+	})
 }

@@ -334,7 +334,20 @@ func (d *DB) migrateOnce() error {
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 	INSERT OR IGNORE INTO egress_subscription (id) VALUES (1);
+	CREATE TABLE IF NOT EXISTS egress_subscriptions (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		url TEXT NOT NULL DEFAULT '',
+		interval_hours INTEGER NOT NULL DEFAULT 0,
+		last_updated_at DATETIME,
+		last_error TEXT NOT NULL DEFAULT '',
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
 	`); err != nil {
+		return err
+	}
+	if err := migrateEgressSubscriptions(ctx, conn); err != nil {
 		return err
 	}
 	var reminderColumn int
@@ -646,4 +659,53 @@ func sqliteColumnExists(ctx context.Context, conn *sql.Conn, column string) (boo
 		return false, err
 	}
 	return count > 0, nil
+}
+
+// migrateEgressSubscriptions adds egress_nodes.subscription_id and moves the
+// legacy single subscription (egress_subscription id=1) plus its nodes into
+// egress_subscriptions. Idempotent; runs inside the migration transaction.
+func migrateEgressSubscriptions(ctx context.Context, conn *sql.Conn) error {
+	var column int
+	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('egress_nodes') WHERE name='subscription_id'").Scan(&column); err != nil {
+		return err
+	}
+	if column == 0 {
+		if _, err := conn.ExecContext(ctx, "ALTER TABLE egress_nodes ADD COLUMN subscription_id INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
+	var subCount int
+	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM egress_subscriptions").Scan(&subCount); err != nil {
+		return err
+	}
+	if subCount > 0 {
+		return nil
+	}
+	var legacyURL, legacyError string
+	var legacyInterval int
+	var legacyUpdated *string
+	err := conn.QueryRowContext(ctx, "SELECT url, interval_hours, last_updated_at, last_error FROM egress_subscription WHERE id=1").
+		Scan(&legacyURL, &legacyInterval, &legacyUpdated, &legacyError)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	var nodeCount int
+	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM egress_nodes WHERE source='subscription'").Scan(&nodeCount); err != nil {
+		return err
+	}
+	if legacyURL == "" && nodeCount == 0 {
+		return nil
+	}
+	res, err := conn.ExecContext(ctx,
+		"INSERT INTO egress_subscriptions (name, url, interval_hours, last_updated_at, last_error) VALUES ('机场订阅',?,?,?,?)",
+		legacyURL, legacyInterval, legacyUpdated, legacyError)
+	if err != nil {
+		return err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	_, err = conn.ExecContext(ctx, "UPDATE egress_nodes SET subscription_id=? WHERE source='subscription' AND subscription_id=0", id)
+	return err
 }

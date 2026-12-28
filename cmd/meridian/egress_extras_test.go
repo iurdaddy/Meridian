@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -16,7 +17,7 @@ func TestEgressSubscriptionSyncPreservesNodeID(t *testing.T) {
 		{Protocol: "vless", Name: "HK-1", Server: "hk.example.com", Port: 443, UUID: "11111111-2222-3333-4444-555555555555"},
 		{Protocol: "trojan", Name: "JP-1", Server: "jp.example.com", Port: 443, Password: "secret"},
 	}
-	imported, _, removed, _, err := app.syncEgressSubscriptionNodes(configs)
+	imported, _, removed, _, err := app.syncEgressSubscriptionNodes(1, configs)
 	if err != nil || imported != 2 || removed != 0 {
 		t.Fatalf("first sync imported=%d removed=%d err=%v", imported, removed, err)
 	}
@@ -29,7 +30,7 @@ func TestEgressSubscriptionSyncPreservesNodeID(t *testing.T) {
 	configs = []*egressNodeConfig{
 		{Protocol: "vless", Name: "HK-1", Server: "hk2.example.com", Port: 8443, UUID: "11111111-2222-3333-4444-555555555555"},
 	}
-	imported, updated, removed, changed, err := app.syncEgressSubscriptionNodes(configs)
+	imported, updated, removed, changed, err := app.syncEgressSubscriptionNodes(1, configs)
 	if err != nil || imported != 0 || updated != 1 || removed != 1 {
 		t.Fatalf("second sync imported=%d updated=%d removed=%d err=%v", imported, updated, removed, err)
 	}
@@ -154,3 +155,64 @@ func TestEgressNodeSiteCount(t *testing.T) {
 	}
 }
 
+func TestEgressMultiSubscriptionGroups(t *testing.T) {
+	app := newTestApp(t)
+	mkSub := func(name, url string) int64 {
+		res, err := app.db.db.Exec("INSERT INTO egress_subscriptions (name, url, interval_hours) VALUES (?,?,24)", name, url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		return id
+	}
+	subA := mkSub("机场A", "https://sub.example.com/path?token=secret-a")
+	subB := mkSub("机场B", "https://sub2.example.com/path?token=secret-b")
+	cfg := func(server string) []*egressNodeConfig {
+		return []*egressNodeConfig{{Protocol: "vmess", Name: "HK-1", Server: server, Port: 443, UUID: "11111111-2222-3333-4444-555555555555"}}
+	}
+	if _, _, _, _, err := app.syncEgressSubscriptionNodes(subA, cfg("a.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, _, err := app.syncEgressSubscriptionNodes(subB, cfg("b.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := app.db.listEgressNodes()
+	if err != nil || len(nodes) != 2 {
+		t.Fatalf("same-name nodes across subs must coexist: %v err=%v", nodes, err)
+	}
+	// Refreshing A must not touch B's node.
+	if _, _, removed, _, err := app.syncEgressSubscriptionNodes(subA, cfg("a2.example.com")); err != nil || removed != 0 {
+		t.Fatalf("refresh A removed=%d err=%v", removed, err)
+	}
+	subs, err := app.db.listEgressSubscriptions()
+	if err != nil || len(subs) != 2 || subs[0].NodeCount != 1 || subs[1].NodeCount != 1 {
+		t.Fatalf("subs=%+v err=%v", subs, err)
+	}
+	if strings.Contains(subs[0].URLMasked, "secret") || subs[0].URLMasked != "https://sub.example.com/••••••" {
+		t.Fatalf("url not masked: %q", subs[0].URLMasked)
+	}
+	// Assign B's node to a site, delete B: node kept in manual group.
+	var bNodeID int64
+	for _, node := range nodes {
+		if node.SubscriptionID == subB {
+			bNodeID = node.ID
+		}
+	}
+	if _, err := app.db.db.Exec("INSERT INTO sites (name, listen_port, target_url, egress_type, egress_id) VALUES ('s',19199,'https://origin.example.com','node',?)", bNodeID); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodDelete, "/api/egress/subscriptions/"+strconv.FormatInt(subB, 10), nil)
+	rec := httptest.NewRecorder()
+	app.handleEgress(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete sub status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	node, err := app.db.getEgressNode(bNodeID, false)
+	if err != nil || node.SubscriptionID != 0 || node.Source != "manual" {
+		t.Fatalf("in-use node after sub delete = %+v err=%v", node, err)
+	}
+	subs, _ = app.db.listEgressSubscriptions()
+	if len(subs) != 1 || subs[0].ID != subA {
+		t.Fatalf("subs after delete=%+v", subs)
+	}
+}

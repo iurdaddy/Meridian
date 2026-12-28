@@ -1128,6 +1128,8 @@ let egressRouteType = 'fixed'; // new-route form type: fixed | prefix (| suffix 
 let egressPickerSiteID = 0;
 let egressNodeSortByLatency = false;
 let egressAssignSearch = '';
+let egressCollapsedGroups = null; // Set of group keys ('sub:<id>' | 'manual'); null = defaults
+let egressSubscriptionEditorOpen = false;
 
 function renderEgressShell() {
   return `<section class="settings-panel"><header><h2>出口线路</h2></header>
@@ -1541,6 +1543,139 @@ function openEgressPicker(page, siteID) {
   };
 }
 
+
+// --- 代理节点分组 (.93): one collapsible card per subscription + manual ---
+function egressNodeGroups(data) {
+  const subs = data.subscriptions || [];
+  const groups = subs.map(sub => ({
+    key: 'sub:' + sub.id, sub,
+    nodes: data.nodes.filter(node => node.subscription_id === sub.id),
+  }));
+  groups.push({
+    key: 'manual', sub: null,
+    nodes: data.nodes.filter(node => !node.subscription_id),
+  });
+  return groups;
+}
+
+function egressGroupExpanded(key, index, searching) {
+  if (searching) return true;
+  if (egressCollapsedGroups === null) return index === 0;
+  return !egressCollapsedGroups.has(key);
+}
+
+function egressSubscriptionMeta(sub) {
+  const parts = [];
+  if (sub.url_masked) parts.push(sub.url_masked);
+  parts.push(sub.interval_hours ? `每 ${sub.interval_hours} 小时更新` : '手动更新');
+  if (sub.last_updated_at) parts.push('上次更新 ' + sub.last_updated_at);
+  if (sub.last_error) parts.push('上次失败：' + sub.last_error);
+  return parts.join(' · ');
+}
+
+function egressNodeGroupCards(data, kernel) {
+  const searching = !!egressNodeSearch.trim();
+  const filtered = new Set(egressFilteredNodes(data).map(node => node.id));
+  const groups = egressNodeGroups(data)
+    .map(group => ({ ...group, visible: group.nodes.filter(node => filtered.has(node.id)) }))
+    .filter(group => searching ? group.visible.length : (group.sub || group.nodes.length));
+  if (!groups.length) {
+    return searching
+      ? '<p class="access-empty">没有匹配的节点，换个关键词试试。</p>'
+      : '<p class="access-empty">还没有代理节点，添加订阅或在「手动导入」里粘贴节点链接。</p>';
+  }
+  return groups.map((group, index) => {
+    const expanded = egressGroupExpanded(group.key, index, searching);
+    const title = group.sub ? group.sub.name : '手动导入';
+    const count = searching ? group.visible.length : group.nodes.length;
+    const footer = group.sub
+      ? `<div class="egress-group-actions">
+          <button type="button" class="access-unblock-btn" data-egress-sub-refresh="${group.sub.id}">立即更新</button>
+          <button type="button" class="access-unblock-btn" data-egress-sub-edit="${group.sub.id}">编辑链接</button>
+          <button type="button" class="access-unblock-btn danger" data-egress-sub-delete="${group.sub.id}">删除订阅</button>
+        </div>`
+      : `<label class="settings-field"><span>粘贴节点链接</span><div><textarea class="form-input" id="egress-node-import" rows="3" spellcheck="false" placeholder="socks5://… / ss://… / vmess://… 一行一个"></textarea></div></label>
+         <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-node-import-btn">导入节点</button></div>`;
+    return `<div class="egress-group-card${expanded ? ' is-open' : ''}">
+      <button type="button" class="egress-group-head" data-egress-group-toggle="${esc(group.key)}" aria-expanded="${expanded}">
+        <span class="egress-group-title">${esc(title)}</span>
+        <span class="egress-group-count">${count} <span class="egress-group-arrow">${expanded ? '⌄' : '›'}</span></span>
+      </button>
+      ${expanded ? `<div class="egress-group-body">
+        ${group.sub ? `<div class="egress-group-meta">${esc(egressSubscriptionMeta(group.sub))}</div>` : ''}
+        <div class="egress-group-nodes">${group.visible.length ? egressNodeRows(group.visible, kernel) : '<p class="access-empty">这个订阅还没有节点，点「立即更新」拉取。</p>'}</div>
+        ${footer}
+      </div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function openEgressSubscriptionEditor(page, sub) {
+  if (egressSubscriptionEditorOpen) return;
+  egressSubscriptionEditorOpen = true;
+  const overlay = document.createElement('div');
+  overlay.className = 'egress-picker-overlay egress-route-editor-overlay';
+  const intervalOptions = [0, 6, 12, 24, 72].map(hours =>
+    `<option value="${hours}" ${(sub ? sub.interval_hours : 24) === hours ? 'selected' : ''}>${hours === 0 ? '关闭（手动更新）' : '每 ' + hours + ' 小时'}</option>`).join('');
+  overlay.innerHTML = `<div class="egress-picker-sheet egress-route-editor-sheet" role="dialog" aria-modal="true" aria-label="${sub ? '编辑订阅' : '添加订阅'}">
+    <div class="egress-picker-handle" aria-hidden="true"></div>
+    <div class="egress-picker-head"><div class="egress-picker-title">${sub ? '编辑订阅' : '添加订阅'}</div>
+    <button type="button" class="egress-picker-close" aria-label="关闭">✕</button></div>
+    <div class="egress-route-editor-body">
+      <label class="settings-field"><span>订阅名称</span><div><input class="form-input" id="egress-sub-name" type="text" autocomplete="off" spellcheck="false" placeholder="订阅名称" value="${esc(sub ? sub.name : '')}"></div></label>
+      <label class="settings-field"><span>订阅地址</span><div><input class="form-input" id="egress-sub-url" type="password" autocomplete="off" spellcheck="false" placeholder="${sub ? '留空保持原链接：' + esc(sub.url_masked || '') : 'https://example.com/sub?token=…'}"></div>
+      <small>${sub ? '改了链接保存后会自动重新拉取，站点分配的节点保持不变。' : '保存后立即拉取节点。订阅地址含访问凭据，只存本机，列表里打码显示。'}</small></label>
+      <label class="settings-field"><span>定期更新</span><div><select class="form-select" id="egress-sub-interval">${intervalOptions}</select></div></label>
+    </div>
+    <button type="button" class="telegram-btn primary egress-route-editor-submit" id="egress-sub-save">${sub ? '保存订阅' : '添加并拉取节点'}</button>
+  </div>`;
+  const previousFocus = document.activeElement;
+  if (typeof window.lockBodyScroll === 'function') window.lockBodyScroll();
+  document.body.appendChild(overlay);
+  let settled = false;
+  const close = () => {
+    if (settled) return;
+    settled = true;
+    egressSubscriptionEditorOpen = false;
+    document.removeEventListener('keydown', onKey, true);
+    overlay.remove();
+    if (typeof window.unlockBodyScroll === 'function') window.unlockBodyScroll();
+    if (previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+  };
+  const onKey = event => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+  };
+  document.addEventListener('keydown', onKey, true);
+  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  overlay.querySelector('.egress-picker-close').onclick = close;
+  const saveButton = overlay.querySelector('#egress-sub-save');
+  saveButton.onclick = async () => {
+    const payload = {
+      name: overlay.querySelector('#egress-sub-name').value.trim(),
+      url: overlay.querySelector('#egress-sub-url').value.trim(),
+      interval_hours: Number(overlay.querySelector('#egress-sub-interval').value) || 0,
+    };
+    if (!payload.name) return Toast.error('请填写订阅名称');
+    if (!sub && !payload.url) return Toast.error('请填写订阅地址');
+    saveButton.disabled = true;
+    saveButton.textContent = '正在拉取订阅…';
+    try {
+      const result = sub
+        ? await API.updateEgressSubscription(sub.id, payload)
+        : await API.createEgressSubscription(payload);
+      egressOverviewCache = result;
+      close();
+      if (result.refresh_error) Toast.error('订阅已保存，但拉取失败：' + result.refresh_error);
+      else Toast.success(sub ? '订阅已保存' : `订阅已添加，导入 ${result.imported || 0} 个节点`);
+      paintEgress(page);
+    } catch (error) {
+      Toast.error(error.message);
+      saveButton.disabled = false;
+      saveButton.textContent = sub ? '保存订阅' : '添加并拉取节点';
+    }
+  };
+}
+
 function egressFilteredNodes(data) {
   const keyword = egressNodeSearch.trim().toLowerCase();
   let nodes = keyword
@@ -1574,27 +1709,17 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   let content = '';
   if (egressActiveTab === 'nodes') {
     content = `<div class="egress-block">
-    <p class="settings-panel-help">支持链接与 Surge / Loon / Quantumult X 格式，一行一个；也可拉取机场订阅。凭据只存本机。</p>
+    <div class="egress-route-head">
+      <div class="egress-route-head-title">代理节点 <span class="egress-route-head-count">共 ${data.nodes.length} 个</span></div>
+      <button type="button" class="telegram-btn primary egress-route-add-btn" id="egress-sub-add">＋ 添加订阅</button>
+    </div>
+    <p class="settings-panel-help">每个订阅一个分组，点标题展开折叠；凭据只存本机，订阅链接打码显示。</p>
     <div class="egress-node-toolbar">
       <input type="search" class="form-input egress-node-search" id="egress-node-search" placeholder="搜索节点（名称 / 协议 / 服务器）" value="${esc(egressNodeSearch)}" spellcheck="false">
       <button type="button" class="telegram-btn" id="egress-node-test-all">一键测速</button>
-      <button type="button" class="telegram-btn danger" id="egress-node-delete-subscription">一键删除订阅节点</button>
     </div>
     <p class="settings-panel-help" id="egress-node-test-progress" hidden></p>
-    <div class="access-block-list egress-list egress-node-list" id="egress-node-list">${egressNodeRows(egressFilteredNodes(data), kernel)}</div>
-    <label class="settings-field"><span>粘贴节点链接</span><div><textarea class="form-input" id="egress-node-import" rows="3" spellcheck="false" placeholder="socks5://… / ss://… / vmess://… 一行一个"></textarea></div></label>
-    <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-node-import-btn">导入节点</button></div>
-    <div class="access-add-grid egress-sub-form">
-      ${settingsSecretText('egress-subscription-url', '机场订阅地址', (data.subscription && data.subscription.url) || '', 'https://example.com/sub?token=xxxx', '订阅地址含访问凭据，默认遮罩显示。')}
-    </div>
-    <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-subscription-btn">拉取订阅并导入</button></div>
-    <div class="access-add-grid egress-sub-form">
-      <label class="settings-field"><span>定期更新订阅</span><div><select class="form-select" id="egress-subscription-interval">
-        ${[0, 6, 12, 24, 72].map(hours => `<option value="${hours}" ${(data.subscription && data.subscription.interval_hours) === hours ? 'selected' : ''}>${hours === 0 ? '关闭' : '每 ' + hours + ' 小时'}</option>`).join('')}
-      </select></div></label>
-    </div>
-    <p class="settings-panel-help">${data.subscription && data.subscription.last_updated_at ? '上次更新：' + esc(data.subscription.last_updated_at) : '还没有更新记录'}${data.subscription && data.subscription.last_error ? ' · 上次失败：' + esc(data.subscription.last_error) : ''}。定期更新原地刷新节点，站点分配不变。</p>
-    <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-subscription-settings-btn">保存定期更新设置</button></div>
+    <div class="egress-group-list" id="egress-node-list">${egressNodeGroupCards(data, kernel)}</div>
   </div>`;
   } else if (egressActiveTab === 'assign') {
     content = `<div class="egress-block">
@@ -1647,8 +1772,9 @@ function bindEgress(page) {
     egressNodeSearch = nodeSearch.value;
     const list = page.querySelector('#egress-node-list');
     if (list && egressOverviewCache) {
-      list.innerHTML = egressNodeRows(egressFilteredNodes(egressOverviewCache), egressOverviewCache.kernel || {});
+      list.innerHTML = egressNodeGroupCards(egressOverviewCache, egressOverviewCache.kernel || {});
       bindEgressNodeButtons(page, refresh);
+      bindEgressGroups(page, refresh);
     }
   };
   const kernelInstall = page.querySelector('#egress-kernel-install');
@@ -1737,42 +1863,6 @@ function bindEgress(page) {
     Toast.success(`测速完成：${okCount}/${nodes.length} 个节点可用，已按延迟排序`);
     paintEgress(page);
   };
-  const deleteSubscriptionButton = page.querySelector('#egress-node-delete-subscription');
-  if (deleteSubscriptionButton) deleteSubscriptionButton.onclick = async () => {
-    const nodes = ((egressOverviewCache && egressOverviewCache.nodes) || []).filter(node => node.source === 'subscription');
-    if (!nodes.length) return Toast.error('没有订阅节点');
-    const inUse = nodes.filter(node => node.site_count > 0);
-    const deletable = nodes.length - inUse.length;
-    const inUseNote = inUse.length
-      ? `\n\n其中 ${inUse.length} 个正在被站点使用，会被保留：${inUse.map(node => node.name).join('、')}`
-      : '';
-    if (!deletable) return Toast.error(`订阅节点都在被站点使用，没有可删除的${inUseNote}`);
-    if (!await confirmDialog({ title: '一键删除订阅节点', body: `一键删除 ${deletable} 个订阅节点？手动添加的节点不受影响，此操作不可撤销。${inUseNote}`, confirmText: '删除', danger: true })) return;
-    deleteSubscriptionButton.disabled = true;
-    try {
-      const result = await API.deleteEgressSubscriptionNodes();
-      const skipped = (result.skipped_in_use || []).length;
-      await refresh(`已删除 ${result.deleted} 个订阅节点${skipped ? `，${skipped} 个在用已保留` : ''}`);
-    } catch (error) {
-      Toast.error(error.message);
-      deleteSubscriptionButton.disabled = false;
-    }
-  };
-  const subscriptionSettingsButton = page.querySelector('#egress-subscription-settings-btn');
-  if (subscriptionSettingsButton) subscriptionSettingsButton.onclick = async () => {
-    subscriptionSettingsButton.disabled = true;
-    try {
-      egressOverviewCache = await API.saveEgressSubscriptionSettings({
-        url: page.querySelector('#egress-subscription-url').value.trim(),
-        interval_hours: Number(page.querySelector('#egress-subscription-interval').value) || 0,
-      });
-      Toast.success('定期更新设置已保存');
-      paintEgress(page);
-    } catch (error) {
-      Toast.error(error.message);
-      subscriptionSettingsButton.disabled = false;
-    }
-  };
   const importButton = page.querySelector('#egress-node-import-btn');
   if (importButton) importButton.onclick = async () => {
     const text = page.querySelector('#egress-node-import').value.trim();
@@ -1786,23 +1876,6 @@ function bindEgress(page) {
     } catch (error) {
       Toast.error(error.message);
       importButton.disabled = false;
-    }
-  };
-  const subscriptionButton = page.querySelector('#egress-subscription-btn');
-  if (subscriptionButton) subscriptionButton.onclick = async () => {
-    const url = page.querySelector('#egress-subscription-url').value.trim();
-    if (!url) return Toast.error('先填写订阅地址');
-    subscriptionButton.disabled = true;
-    subscriptionButton.textContent = '正在拉取订阅…';
-    try {
-      const result = await API.importEgressSubscription(url);
-      egressOverviewCache = result;
-      Toast.success(`订阅导入 ${result.imported} 个节点${result.skipped ? `，跳过重复 ${result.skipped} 个` : ''}${result.failed ? `，${result.failed} 个解析失败` : ''}${result.ignored ? `，跳过非节点 ${result.ignored} 个` : ''}`);
-      paintEgress(page);
-    } catch (error) {
-      Toast.error(error.message);
-      subscriptionButton.disabled = false;
-      subscriptionButton.textContent = '拉取订阅并导入';
     }
   };
   const assignSearch = page.querySelector('#egress-assign-search');
@@ -1820,8 +1893,72 @@ function bindEgress(page) {
         : `共 ${egressOverviewCache.assignments.length} 个站点`;
     }
   };
+  const subAdd = page.querySelector('#egress-sub-add');
+  if (subAdd) subAdd.onclick = () => openEgressSubscriptionEditor(page, null);
+  bindEgressGroups(page, refresh);
   bindEgressNodeButtons(page, refresh);
   bindEgressAssign(page);
+}
+
+function bindEgressGroups(page, refresh) {
+  page.querySelectorAll('[data-egress-group-toggle]').forEach(button => {
+    button.onclick = () => {
+      const key = button.dataset.egressGroupToggle;
+      const groups = egressNodeGroups(egressOverviewCache);
+      if (egressCollapsedGroups === null) {
+        egressCollapsedGroups = new Set(groups.filter((group, index) => index !== 0).map(group => group.key));
+      }
+      if (egressCollapsedGroups.has(key)) egressCollapsedGroups.delete(key);
+      else egressCollapsedGroups.add(key);
+      paintEgress(page);
+    };
+  });
+  page.querySelectorAll('[data-egress-sub-refresh]').forEach(button => {
+    button.onclick = async () => {
+      button.disabled = true;
+      button.textContent = '更新中…';
+      try {
+        const result = await API.refreshEgressSubscription(button.dataset.egressSubRefresh);
+        egressOverviewCache = result;
+        Toast.success(`订阅已更新：新增 ${result.imported || 0}，更新 ${result.skipped || 0}，移除 ${result.removed || 0}`);
+        paintEgress(page);
+      } catch (error) {
+        Toast.error(error.message);
+        button.disabled = false;
+        button.textContent = '立即更新';
+      }
+    };
+  });
+  page.querySelectorAll('[data-egress-sub-edit]').forEach(button => {
+    button.onclick = () => {
+      const sub = ((egressOverviewCache && egressOverviewCache.subscriptions) || [])
+        .find(item => item.id === Number(button.dataset.egressSubEdit));
+      if (sub) openEgressSubscriptionEditor(page, sub);
+    };
+  });
+  page.querySelectorAll('[data-egress-sub-delete]').forEach(button => {
+    button.onclick = async () => {
+      const sub = ((egressOverviewCache && egressOverviewCache.subscriptions) || [])
+        .find(item => item.id === Number(button.dataset.egressSubDelete));
+      const inUse = ((egressOverviewCache && egressOverviewCache.nodes) || [])
+        .filter(node => node.subscription_id === Number(button.dataset.egressSubDelete) && node.site_count > 0);
+      const note = inUse.length
+        ? `\n\n其中 ${inUse.length} 个节点正在被站点使用，会保留并移到「手动导入」：${inUse.map(node => node.name).join('、')}`
+        : '';
+      if (!await confirmDialog({ title: '删除订阅', body: `删除订阅「${sub ? sub.name : ''}」和它的 ${sub ? sub.node_count : 0} 个节点？此操作不可撤销。${note}`, confirmText: '删除', danger: true })) return;
+      button.disabled = true;
+      try {
+        const result = await API.deleteEgressSubscription(button.dataset.egressSubDelete);
+        egressOverviewCache = result;
+        const kept = (result.kept_in_use || []).length;
+        Toast.success(`订阅已删除${kept ? `，${kept} 个在用节点已保留到手动导入` : ''}`);
+        paintEgress(page);
+      } catch (error) {
+        Toast.error(error.message);
+        button.disabled = false;
+      }
+    };
+  });
 }
 
 function bindEgressNodeButtons(page, refresh) {

@@ -77,19 +77,20 @@ func egressRouteKind(template string) string {
 }
 
 type egressNode struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Protocol    string `json:"protocol"`
-	Server      string `json:"server"`
-	Port        int    `json:"port"`
-	Enabled     bool   `json:"enabled"`
-	Source      string `json:"source"`
-	SiteCount   int    `json:"site_count"`
-	NeedsKernel bool   `json:"needs_kernel"`
-	TrafficIn   int64  `json:"traffic_in"`
-	TrafficOut  int64  `json:"traffic_out"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	ID             int64  `json:"id"`
+	Name           string `json:"name"`
+	Protocol       string `json:"protocol"`
+	Server         string `json:"server"`
+	Port           int    `json:"port"`
+	Enabled        bool   `json:"enabled"`
+	Source         string `json:"source"`
+	SubscriptionID int64  `json:"subscription_id"`
+	SiteCount      int    `json:"site_count"`
+	NeedsKernel    bool   `json:"needs_kernel"`
+	TrafficIn      int64  `json:"traffic_in"`
+	TrafficOut     int64  `json:"traffic_out"`
+	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
 
 	// Stored only; never serialized.
 	link       string
@@ -166,7 +167,6 @@ func validateEgressRouteTemplate(raw string) (string, error) {
 	}
 	return strings.TrimSuffix(value, "/"), nil
 }
-
 
 // normalizeEgressRouteInput turns what the user pasted into the stored
 // template. Fixed routes store the full address as-is. Prefix routes store
@@ -324,7 +324,7 @@ func (d *DB) getEgressRoute(id int64) (*egressRoute, error) {
 }
 
 func (d *DB) listEgressNodes() ([]egressNode, error) {
-	rows, err := d.db.Query(`SELECT n.id, n.name, n.protocol, n.server, n.port, n.enabled, n.source, n.created_at, n.updated_at, n.traffic_in, n.traffic_out,
+	rows, err := d.db.Query(`SELECT n.id, n.name, n.protocol, n.server, n.port, n.enabled, n.source, n.subscription_id, n.created_at, n.updated_at, n.traffic_in, n.traffic_out,
 		(SELECT COUNT(*) FROM sites s WHERE s.egress_type='node' AND s.egress_id=n.id)
 		FROM egress_nodes n ORDER BY n.id`)
 	if err != nil {
@@ -335,7 +335,7 @@ func (d *DB) listEgressNodes() ([]egressNode, error) {
 	for rows.Next() {
 		var node egressNode
 		var enabled int
-		if err := rows.Scan(&node.ID, &node.Name, &node.Protocol, &node.Server, &node.Port, &enabled, &node.Source, &node.CreatedAt, &node.UpdatedAt, &node.TrafficIn, &node.TrafficOut, &node.SiteCount); err != nil {
+		if err := rows.Scan(&node.ID, &node.Name, &node.Protocol, &node.Server, &node.Port, &enabled, &node.Source, &node.SubscriptionID, &node.CreatedAt, &node.UpdatedAt, &node.TrafficIn, &node.TrafficOut, &node.SiteCount); err != nil {
 			return nil, err
 		}
 		node.Enabled = enabled == 1
@@ -351,10 +351,10 @@ func (d *DB) listEgressNodes() ([]egressNode, error) {
 func (d *DB) getEgressNode(id int64, withSecrets bool) (*egressNode, error) {
 	var node egressNode
 	var enabled int
-	err := d.db.QueryRow(`SELECT n.id, n.name, n.protocol, n.server, n.port, n.enabled, n.source, n.created_at, n.updated_at, n.link, n.config_json, n.traffic_in, n.traffic_out,
+	err := d.db.QueryRow(`SELECT n.id, n.name, n.protocol, n.server, n.port, n.enabled, n.source, n.subscription_id, n.created_at, n.updated_at, n.link, n.config_json, n.traffic_in, n.traffic_out,
 		(SELECT COUNT(*) FROM sites s WHERE s.egress_type='node' AND s.egress_id=n.id)
 		FROM egress_nodes n WHERE n.id=?`, id).
-		Scan(&node.ID, &node.Name, &node.Protocol, &node.Server, &node.Port, &enabled, &node.Source, &node.CreatedAt, &node.UpdatedAt, &node.link, &node.configJSON, &node.TrafficIn, &node.TrafficOut, &node.SiteCount)
+		Scan(&node.ID, &node.Name, &node.Protocol, &node.Server, &node.Port, &enabled, &node.Source, &node.SubscriptionID, &node.CreatedAt, &node.UpdatedAt, &node.link, &node.configJSON, &node.TrafficIn, &node.TrafficOut, &node.SiteCount)
 	if err != nil {
 		return nil, err
 	}
@@ -545,13 +545,13 @@ func (a *App) egressOverview() (map[string]interface{}, error) {
 		}
 		assignments = append(assignments, assignment)
 	}
-	subscription, _ := a.db.getEgressSubscription()
+	subscriptions, _ := a.db.listEgressSubscriptions()
 	return map[string]interface{}{
-		"routes":       routes,
-		"nodes":        nodes,
-		"assignments":  assignments,
-		"kernel":       egressKernelStatus(a.db),
-		"subscription": subscription,
+		"routes":        routes,
+		"nodes":         nodes,
+		"assignments":   assignments,
+		"kernel":        egressKernelStatus(a.db),
+		"subscriptions": subscriptions,
 	}, nil
 }
 
@@ -610,6 +610,20 @@ func (a *App) handleEgress(w http.ResponseWriter, r *http.Request) {
 		a.handleEgressSubscriptionNodesDelete(w, r)
 	case len(parts) == 1 && parts[0] == "subscription-settings" && r.Method == http.MethodPut:
 		a.handleEgressSubscriptionSettings(w, r)
+	case len(parts) == 1 && parts[0] == "subscriptions" && r.Method == http.MethodPost:
+		a.handleEgressSubscriptionCreate(w, r)
+	case len(parts) == 2 && parts[0] == "subscriptions" && r.Method == http.MethodPut:
+		if id, ok := egressPathID(w, a, parts[1]); ok {
+			a.handleEgressSubscriptionUpdate(w, r, id)
+		}
+	case len(parts) == 2 && parts[0] == "subscriptions" && r.Method == http.MethodDelete:
+		if id, ok := egressPathID(w, a, parts[1]); ok {
+			a.handleEgressSubscriptionDelete(w, r, id)
+		}
+	case len(parts) == 3 && parts[0] == "subscriptions" && parts[2] == "refresh" && r.Method == http.MethodPost:
+		if id, ok := egressPathID(w, a, parts[1]); ok {
+			a.handleEgressSubscriptionRefresh(w, r, id)
+		}
 	case len(parts) == 2 && parts[0] == "nodes" && r.Method == http.MethodPut:
 		id, ok := egressPathID(w, a, parts[1])
 		if ok {
