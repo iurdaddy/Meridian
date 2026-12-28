@@ -6047,3 +6047,45 @@ body.is-site-dragging {
   .confirm-dialog { padding: 20px 18px; border-radius: 18px 18px 14px 14px; }
   .confirm-dialog-actions .btn-modal { flex: 1; }
 }
+
+/* 站点出口分配改版 (.87): site cards + bottom-sheet picker.
+   No blur anywhere (iPhone modal freeze, .86); near-opaque sheet. */
+.egress-kernel-detail { display: inline-flex; gap: 6px; align-items: baseline; }
+.egress-kernel-detail summary { cursor: pointer; color: var(--blue); }
+.egress-assign-list { display: flex; flex-direction: column; gap: 10px; max-height: min(640px, 68dvh); overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+.egress-site-card { background: var(--panel); border: 1px solid var(--glass-border); border-radius: 14px; padding: 12px; }
+.egress-site-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.egress-site-card-main { display: flex; flex-direction: column; min-width: 0; }
+.egress-site-card-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.egress-site-card-addr { font-size: 12px; color: var(--white-38); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.egress-health-badge { flex: none; font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--glass-border); color: var(--white-60); white-space: nowrap; }
+.egress-health-badge.is-ok { color: #3ddc97; border-color: rgba(61,220,151,.4); }
+.egress-health-badge.is-bad { color: #ff6b6b; border-color: rgba(255,107,107,.45); }
+.egress-health-badge.is-off { color: var(--white-38); }
+.egress-picker-open { width: 100%; margin-top: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--surface); color: var(--white); border: 1px solid var(--glass-border); border-radius: 10px; padding: 11px 12px; font-size: 15px; text-align: left; min-height: 44px; touch-action: manipulation; }
+.egress-picker-open-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.egress-picker-open-arrow { color: var(--white-38); flex: none; }
+.egress-picker-overlay { pointer-events: auto; position: fixed; inset: 0; z-index: 1250; display: flex; align-items: flex-end; justify-content: center; background: rgba(0,0,0,.5); overscroll-behavior: contain; }
+.egress-picker-sheet { width: min(560px, 100%); max-height: 86dvh; display: flex; flex-direction: column; background: rgb(16,20,30); border: 1px solid var(--glass-border); border-bottom: 0; border-radius: 18px 18px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); touch-action: manipulation; }
+@media (min-width: 769px) {
+  .egress-picker-overlay { align-items: center; padding: 20px; }
+  .egress-picker-sheet { border-radius: 18px; border-bottom: 1px solid var(--glass-border); }
+}
+.egress-picker-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+.egress-picker-title { font-weight: 600; font-size: 16px; }
+.egress-picker-sub { font-size: 12px; color: var(--white-38); margin-top: 2px; }
+.egress-picker-close { flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--surface); color: var(--white-60); }
+.egress-picker-search { width: 100%; margin-bottom: 10px; font-size: 16px; }
+.egress-picker-list { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.egress-picker-group-title { font-size: 12px; color: var(--white-38); margin: 12px 0 6px; }
+.egress-picker-group-title:first-child { margin-top: 2px; }
+.egress-picker-item { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--surface); color: var(--white); border: 1px solid transparent; border-radius: 10px; padding: 10px 12px; margin-bottom: 6px; text-align: left; min-height: 48px; touch-action: manipulation; }
+.egress-picker-item.is-current { background: var(--blue-dim); border-color: rgba(106,166,255,.4); }
+.egress-picker-item-main { display: flex; flex-direction: column; min-width: 0; }
+.egress-picker-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.egress-picker-item-meta { font-size: 12px; color: var(--white-38); }
+.egress-picker-item-side { flex: none; display: inline-flex; align-items: center; gap: 8px; }
+.egress-picker-check { color: var(--blue); font-weight: 700; }
+.egress-picker-latency { font-size: 12.5px; color: var(--white-60); }
+.egress-picker-latency.is-ok { color: #3ddc97; }
+.egress-picker-latency.is-bad { color: #ff6b6b; }

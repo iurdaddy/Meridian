@@ -45,9 +45,9 @@ test('settings dirty state marks save button and guards navigation', () => {
 });
 
 test('egress assignment confirms and reverts on cancel', () => {
-  assert.match(globalSettings, /data-egress-current=/);
+  assert.match(globalSettings, /data-egress-picker=/);
   assert.match(globalSettings, /切换立即生效，站点会自动重启/);
-  assert.match(globalSettings, /select\.value = previous;/);
+  assert.match(globalSettings, /if \(value === previous\)/);
 });
 
 test('danger actions are red with impact-aware confirmation', () => {

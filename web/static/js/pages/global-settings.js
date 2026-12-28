@@ -1122,6 +1122,8 @@ let egressEditingRouteID = 0;
 let egressActiveTab = 'routes';
 let egressNodeSearch = '';
 let egressNodeLatency = {}; // node id -> {ok, latency_ms, error}
+let egressRouteLatency = {}; // route id -> {ok, latency_ms, error}
+let egressPickerSiteID = 0;
 let egressNodeSortByLatency = false;
 let egressAssignSearch = '';
 
@@ -1194,22 +1196,150 @@ function egressFilteredAssignments(data) {
     .some(value => String(value || '').toLowerCase().includes(keyword)));
 }
 
+function egressLatencyOf(type, id) {
+  if (type === 'node') return egressNodeLatency[id];
+  if (type === 'route') return egressRouteLatency[id];
+  return null;
+}
+function egressLatencyRank(result) {
+  if (!result) return Number.MAX_SAFE_INTEGER - 1;
+  return result.ok ? result.latency_ms : Number.MAX_SAFE_INTEGER;
+}
+function egressLatencyText(result) {
+  if (!result) return '未测速';
+  return result.ok ? `${result.latency_ms}ms` : '不通';
+}
+function egressSiteBadge(site) {
+  if (!site.enabled) return '<span class="egress-health-badge is-off">站点已停用</span>';
+  if (site.egress_type === 'direct') return '<span class="egress-health-badge is-ok">正常 · 直连</span>';
+  const result = egressLatencyOf(site.egress_type, site.egress_id);
+  if (!result) return '<span class="egress-health-badge">未测速</span>';
+  if (!result.ok) return '<span class="egress-health-badge is-bad">出口不通</span>';
+  return `<span class="egress-health-badge is-ok">正常 · ${result.latency_ms}ms</span>`;
+}
+function egressCurrentLabel(data, site) {
+  if (site.egress_type === 'route') {
+    const route = data.routes.find(r => r.id === site.egress_id);
+    return route ? `反代线路 · ${route.name}` : '反代线路 · （已删除）';
+  }
+  if (site.egress_type === 'node') {
+    const node = data.nodes.find(n => n.id === site.egress_id);
+    return node ? node.name : '节点 · （已删除）';
+  }
+  return '本机直连';
+}
 function egressAssignmentRows(data) {
-  const options = site => {
-    const current = `${site.egress_type}:${site.egress_id}`;
-    const option = (value, label) => `<option value="${value}" ${value === current ? 'selected' : ''}>${esc(label)}</option>`;
-    return option('direct:0', '本机直连')
-      + data.routes.map(route => option(`route:${route.id}`, `反代线路 · ${route.name}${route.enabled ? '' : '（已停用）'}`)).join('')
-      + data.nodes.map(node => option(`node:${node.id}`, `节点 · ${node.name}${node.enabled ? '' : '（已停用）'}`)).join('');
-  };
   if (!data.assignments.length) return '<p class="access-empty">还没有站点。</p>';
   const visible = egressFilteredAssignments(data);
   if (!visible.length) return `<p class="access-empty">没有匹配「${esc(egressAssignSearch.trim())}」的站点。</p>`;
-  return visible.map(site => `<div class="access-block-row egress-row egress-assign-row">
-    <span class="access-block-main"><span class="access-block-ip">${esc(site.site_name)}${site.enabled ? '' : '（站点已停用）'}</span>
-    <span class="access-block-note">${esc(site.path_prefix || site.public_host || '')}</span></span>
-    <select class="form-select egress-assign-select" data-egress-assign="${site.site_id}" data-egress-current="${site.egress_type}:${site.egress_id}" data-egress-site-name="${esc(site.site_name)}" aria-label="${esc(site.site_name)} 的出口线路">${options(site)}</select>
+  return visible.map(site => `<div class="egress-site-card">
+    <div class="egress-site-card-head">
+      <span class="egress-site-card-main"><span class="egress-site-card-name">${esc(site.site_name)}</span>
+      <span class="egress-site-card-addr">${esc(site.public_host || site.path_prefix || '')}</span></span>
+      ${egressSiteBadge(site)}
+    </div>
+    <button type="button" class="egress-picker-open" data-egress-picker="${site.site_id}" aria-label="为${esc(site.site_name)}选择出口">
+      <span class="egress-picker-open-label">${esc(egressCurrentLabel(data, site))}</span>
+      <span class="egress-picker-open-arrow" aria-hidden="true">›</span>
+    </button>
   </div>`).join('');
+}
+
+function egressPickerItems(data, site) {
+  const current = `${site.egress_type}:${site.egress_id}`;
+  const item = (value, label, meta, result) => ({ value, label, meta, result, current: value === current });
+  const routes = data.routes.map(route => item(`route:${route.id}`, route.name,
+    route.enabled ? '反代线路' : '反代线路 · 已停用', egressRouteLatency[route.id]))
+    .sort((a, b) => egressLatencyRank(a.result) - egressLatencyRank(b.result));
+  const nodes = data.nodes.map(node => item(`node:${node.id}`, node.name,
+    node.protocol || '代理节点', egressNodeLatency[node.id]))
+    .sort((a, b) => egressLatencyRank(a.result) - egressLatencyRank(b.result));
+  return [
+    { title: '本机直连', items: [item('direct:0', '本机直连', '不走代理', null)] },
+    { title: '反代线路', items: routes },
+    { title: '代理节点', items: nodes },
+  ];
+}
+function egressPickerListHTML(data, site, keyword) {
+  const kw = keyword.trim().toLowerCase();
+  const groups = egressPickerItems(data, site).map(group => ({
+    title: group.title,
+    items: kw ? group.items.filter(it => `${it.label} ${it.meta}`.toLowerCase().includes(kw)) : group.items,
+  })).filter(group => group.items.length);
+  if (!groups.length) return '<p class="access-empty">没有匹配的线路或节点。</p>';
+  return groups.map(group => `<div class="egress-picker-group-title">${esc(group.title)}</div>` +
+    group.items.map(it => `<button type="button" class="egress-picker-item${it.current ? ' is-current' : ''}" data-egress-pick="${it.value}">
+      <span class="egress-picker-item-main"><span class="egress-picker-item-name">${esc(it.label)}</span>
+      <span class="egress-picker-item-meta">${esc(it.meta)}</span></span>
+      <span class="egress-picker-item-side">${it.current ? '<span class="egress-picker-check">✓</span>' : ''}<span class="egress-picker-latency${it.result ? (it.result.ok ? ' is-ok' : ' is-bad') : ''}">${it.value === 'direct:0' ? '' : esc(egressLatencyText(it.result))}</span></span>
+    </button>`).join('')).join('');
+}
+let egressPickerOpen = false;
+function openEgressPicker(page, siteID) {
+  const data = egressOverviewCache;
+  const site = data && data.assignments.find(item => item.site_id === siteID);
+  if (!site || egressPickerOpen) return;
+  egressPickerOpen = true;
+  egressPickerSiteID = siteID;
+  const overlay = document.createElement('div');
+  overlay.className = 'egress-picker-overlay';
+  overlay.innerHTML = `<div class="egress-picker-sheet" role="dialog" aria-modal="true" aria-label="为${esc(site.site_name)}选择出口">
+    <div class="egress-picker-head"><div><div class="egress-picker-title">为「${esc(site.site_name)}」选择出口</div>
+    <div class="egress-picker-sub">可搜索 · 按延迟排序 · 切换立即生效</div></div>
+    <button type="button" class="egress-picker-close" aria-label="关闭">✕</button></div>
+    <input type="search" class="form-input egress-picker-search" placeholder="搜索线路或节点" spellcheck="false">
+    <div class="egress-picker-list">${egressPickerListHTML(data, site, '')}</div>
+  </div>`;
+  const previousFocus = document.activeElement;
+  if (typeof window.lockBodyScroll === 'function') window.lockBodyScroll();
+  document.body.appendChild(overlay);
+  let settled = false;
+  const close = () => {
+    if (settled) return;
+    settled = true;
+    egressPickerOpen = false;
+    egressPickerSiteID = 0;
+    document.removeEventListener('keydown', onKey, true);
+    overlay.remove();
+    if (typeof window.unlockBodyScroll === 'function') window.unlockBodyScroll();
+    if (previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+  };
+  const onKey = event => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+  };
+  document.addEventListener('keydown', onKey, true);
+  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  overlay.querySelector('.egress-picker-close').onclick = close;
+  const search = overlay.querySelector('.egress-picker-search');
+  const list = overlay.querySelector('.egress-picker-list');
+  const bindItems = () => list.querySelectorAll('[data-egress-pick]').forEach(button => {
+    button.onclick = async () => {
+      const value = button.dataset.egressPick;
+      const previous = `${site.egress_type}:${site.egress_id}`;
+      if (value === previous) { close(); return; }
+      const labelOf = v => {
+        if (v === 'direct:0') return '本机直连';
+        const [t, id] = v.split(':');
+        const found = t === 'route' ? data.routes.find(r => r.id === Number(id)) : data.nodes.find(n => n.id === Number(id));
+        return found ? found.name : v;
+      };
+      close();
+      if (!await confirmDialog({ title: '切换出口', body: `把「${site.site_name}」的出口从「${labelOf(previous)}」切换为「${labelOf(value)}」？\n\n切换立即生效，站点会自动重启，正在播放的连接会中断。`, confirmText: '切换' })) return;
+      const [type, id] = value.split(':');
+      try {
+        egressOverviewCache = await API.assignSiteEgress(site.site_id, {
+          egress_type: type, egress_id: Number(id) || 0,
+        });
+        Toast.success('出口已切换，站点已重启');
+        paintEgress(page);
+      } catch (error) {
+        Toast.error(error.message);
+        await loadEgress(page);
+      }
+    };
+  });
+  search.oninput = () => { list.innerHTML = egressPickerListHTML(data, site, search.value); bindItems(); };
+  bindItems();
 }
 
 function egressFilteredNodes(data) {
@@ -1237,7 +1367,8 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   const tab = (id, label) => `<button type="button" class="egress-subtab${egressActiveTab === id ? ' active' : ''}" data-egress-tab="${id}">${label}</button>`;
   const status = `<div class="egress-status">
     <span>默认出口：本机直连</span>
-    <span>xray 内核：${kernel.installed ? '已就绪' + (kernel.version ? ' · ' + esc(kernel.version) : '') : '未安装（ss / vmess / vless / trojan / hysteria2 节点需要）'}</span>
+    <span>内核：${kernel.installed ? '已就绪' : '未安装'}</span>
+    ${kernel.installed && kernel.version ? `<details class="egress-kernel-detail"><summary>版本</summary><span>${esc(kernel.version)}</span></details>` : ''}
     ${kernel.installed ? '' : '<button type="button" class="telegram-btn" id="egress-kernel-install">安装 xray 内核</button>'}
   </div>`;
   const tabs = `<div class="egress-subtabs">${tab('routes', '反代线路')}${tab('nodes', '代理节点')}${tab('assign', '站点出口分配')}</div>`;
@@ -1273,7 +1404,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
       <input type="search" class="form-input egress-node-search" id="egress-assign-search" placeholder="搜索站点或当前出口" value="${esc(egressAssignSearch)}" spellcheck="false" aria-label="搜索站点出口分配">
       <span class="settings-count-line" id="egress-assign-count">${egressAssignSearch.trim() ? `匹配 ${egressFilteredAssignments(data).length} / 共 ${data.assignments.length} 个站点` : `共 ${data.assignments.length} 个站点`}</span>
     </div>
-    <div class="access-block-list egress-list egress-assign-list" id="egress-assign-list">${egressAssignmentRows(data)}</div>
+    <div class="egress-assign-list" id="egress-assign-list">${egressAssignmentRows(data)}</div>
   </div>`;
   } else {
     content = `<div class="egress-block">
@@ -1412,8 +1543,10 @@ function bindEgress(page) {
       if (result) result.textContent = '测速中…';
       try {
         const probe = await API.testEgressRoute(button.dataset.egressRouteTest);
+        egressRouteLatency[button.dataset.egressRouteTest] = probe;
         if (result) result.textContent = egressTestLabel(probe);
       } catch (error) {
+        egressRouteLatency[button.dataset.egressRouteTest] = { ok: false, error: error.message };
         if (result) result.textContent = '不通：' + error.message;
       } finally { button.disabled = false; }
     };
@@ -1563,29 +1696,7 @@ function bindEgressNodeButtons(page, refresh) {
 }
 
 function bindEgressAssign(page) {
-  page.querySelectorAll('[data-egress-assign]').forEach(select => {
-    select.onchange = async () => {
-      const previous = select.dataset.egressCurrent || select.value;
-      if (select.value === previous) return;
-      const labelOf = value => [...select.options].find(option => option.value === value)?.textContent || value;
-      const siteName = select.dataset.egressSiteName || '该站点';
-      if (!await confirmDialog({ title: '切换出口', body: `把「${siteName}」的出口从「${labelOf(previous)}」切换为「${labelOf(select.value)}」？\n\n切换立即生效，站点会自动重启，正在播放的连接会中断。`, confirmText: '切换' })) {
-        select.value = previous;
-        return;
-      }
-      const [type, id] = select.value.split(':');
-      select.disabled = true;
-      setDisabledReason(select, '正在切换出口，站点重启中…');
-      try {
-        egressOverviewCache = await API.assignSiteEgress(select.dataset.egressAssign, {
-          egress_type: type, egress_id: Number(id) || 0,
-        });
-        Toast.success('出口已切换，站点已重启');
-        paintEgress(page);
-      } catch (error) {
-        Toast.error(error.message);
-        await loadEgress(page);
-      }
-    };
+  page.querySelectorAll('[data-egress-picker]').forEach(button => {
+    button.onclick = () => openEgressPicker(page, Number(button.dataset.egressPicker));
   });
 }

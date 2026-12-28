@@ -7,11 +7,11 @@ const js = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/globa
 
 test('mobile audit: egress rows two-line, toolbar wraps, assign stacks', () => {
   assert.match(js, /egress-route-row/);
-  assert.match(js, /egress-assign-row/);
+  assert.match(js, /egress-site-card/);
   assert.match(css, /\.egress-row-meta \{/);
   assert.match(css, /\.egress-node-toolbar \.egress-node-search \{ flex: 1 1 100%; \}/);
-  assert.match(css, /\.egress-assign-row \{ grid-template-columns: minmax\(0, 1fr\);/);
-  assert.match(css, /\.egress-assign-select \{ max-width: none; width: 100%; \}/);
+  assert.match(css, /\.egress-picker-sheet \{/);
+  assert.match(css, /\.egress-picker-open \{[^}]*min-height: 44px;/);
 });
 
 test('mobile audit: touch targets and iOS zoom inputs', () => {
