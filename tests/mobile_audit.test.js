@@ -21,3 +21,8 @@ test('mobile audit: touch targets and iOS zoom inputs', () => {
   assert.match(css, /\.site-drag-handle \{ width: 28px; height: 40px; \}/);
   assert.match(css, /body:has\(\.sidebar-expanded\) \.back-to-top/);
 });
+
+test('nested scroll fix: mobile page lists grow, page scrolls only', () => {
+  assert.match(css, /@media \(max-width: 768px\) \{\s*\.egress-route-list, \.egress-assign-list, \.egress-node-list,\s*\.access-block-list, \.request-log-table-scroll,[\s\S]*?max-height: none;\s*overflow-y: visible;/);
+  assert.match(css, /\.egress-route-list, \.egress-assign-list, \.egress-node-list,[\s\S]*?overscroll-behavior: auto;/);
+});

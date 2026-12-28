@@ -6216,3 +6216,20 @@ button.egress-picker-summary-card { cursor: pointer; touch-action: manipulation;
 .egress-group-actions .access-unblock-btn { flex: 1 1 0; min-height: 40px; touch-action: manipulation; }
 .egress-group-body .settings-field { margin-top: 10px; }
 .egress-group-body textarea.form-input { font-size: 16px; width: 100%; box-sizing: border-box; }
+
+/* Nested-scroll fix (.103): page lists must not trap touch scrolling.
+   On mobile they grow to full height and only the page scrolls;
+   on desktop the capped lists chain overscroll to the page at edges.
+   Modal/picker bodies keep their own scroll (page is locked there). */
+.egress-route-list, .egress-assign-list, .egress-node-list,
+.access-block-list, .request-log-table-scroll,
+.update-release-notes { overscroll-behavior: auto; }
+@media (max-width: 768px) {
+  .egress-route-list, .egress-assign-list, .egress-node-list,
+  .access-block-list, .request-log-table-scroll,
+  .update-release-notes, .site-import-list,
+  .account-reminder-history {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
