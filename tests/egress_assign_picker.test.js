@@ -122,3 +122,20 @@ test('nodes page .94: top import button/modal, group actions on top, collapse pe
   assert.match(css, /\.egress-node-top-actions \{ display: flex;/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
+test('assign scheme B + picker merged .95: double-column cards, summary cards, grouped list', () => {
+  assert.match(css, /\.egress-assign-list \{ display: grid; grid-template-columns: 1fr 1fr;/);
+  assert.match(js, /egress-site-dot/);
+  assert.match(js, /egress-site-exit-label">出口</);
+  assert.match(js, /链路延迟/);
+  assert.match(js, /event\.stopPropagation\(\)/);
+  assert.match(js, /为\$\{esc\(site\.site_name\)\}选择出口/);
+  assert.match(js, /egressPickerSummaryHTML/);
+  assert.match(js, /当前出口/);
+  assert.match(js, /测速最快/);
+  assert.match(js, /点一键测速后显示/);
+  // group order routes -> nodes -> 本机
+  const groups = js.slice(js.indexOf("title: '反代线路', items: routes"));
+  assert.ok(groups.indexOf("title: '代理节点'") < groups.indexOf("title: '本机'"));
+  assert.match(css, /\.egress-picker-summary \{ display: grid; grid-template-columns: 1fr 1fr;/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});
