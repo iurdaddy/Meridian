@@ -5543,15 +5543,20 @@ body.is-site-dragging {
 /* 出口线路 (egress routing) */
 .egress-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 6px; color: var(--white-60); font-size: 12.5px; }
 .egress-subtabs { display: flex; gap: 6px; }
-.egress-footer-note { margin-top: 18px; padding: 14px; background: #1d1a12; border: 1px solid #5a4a1f; border-left: 4px solid #e8c15a; border-radius: 16px; color: var(--white-60); font-size: 12.5px; }
-.egress-footer-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; }
-.egress-footer-summary::-webkit-details-marker { display: none; }
-.egress-footer-summary-text strong { display: block; color: #e8c15a; font-size: 15px; }
-.egress-footer-summary-sub { display: block; margin-top: 2px; color: #a89a7a; font-size: 12px; }
-.egress-footer-toggle { flex: none; padding: 6px 14px; border-radius: 999px; background: #e8c15a; color: #1d1a12; font-size: 13px; font-weight: 600; }
-.egress-footer-toggle::before { content: '展开'; }
-.egress-footer-note[open] .egress-footer-toggle::before { content: '收起'; }
-.egress-footer-body p { margin: 10px 0 0; line-height: 1.6; }
+.egress-header { margin-bottom: 12px; }
+.egress-header-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.egress-header-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; }
+.egress-help-btn { flex: none; width: 22px; height: 22px; padding: 0; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--surface); color: var(--white-60); font-size: 13px; line-height: 1; cursor: pointer; }
+.egress-header-status { flex: none; color: var(--white-60); font-size: 12px; white-space: nowrap; }
+.egress-header-status.is-missing { color: #ff8a8a; }
+.egress-header-desc { margin: 8px 0; color: var(--white-60); font-size: 13px; }
+.egress-header-warning { padding: 8px 10px; background: #1d1a12; border-left: 4px solid #e8c15a; border-radius: 8px; color: #e8c15a; font-size: 12px; }
+.egress-kernel-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 12px 14px; background: #2a1414; border: 1px solid #7c2c2c; border-radius: 14px; }
+.egress-kernel-banner-text strong { display: block; color: #ff8a8a; font-size: 14px; }
+.egress-kernel-banner-text small { display: block; margin-top: 2px; color: #c9a3a3; font-size: 12px; }
+.egress-kernel-install-btn { flex: none; padding: 9px 16px; border: 0; border-radius: 10px; background: #e5484d; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+.egress-kernel-install-btn:disabled { opacity: .6; cursor: default; }
+.egress-tab-hint { margin: 0 0 10px; color: var(--white-60); font-size: 12.5px; }
 .egress-subtab { flex: 1; min-height: 38px; padding: 8px 4px; border-radius: 9px; background: var(--surface); color: var(--white-60); font-size: 13px; white-space: nowrap; }
 .egress-subtab.active { background: var(--blue-dim); color: var(--blue); font-weight: 600; }
 @media (hover: hover) and (pointer: fine) {

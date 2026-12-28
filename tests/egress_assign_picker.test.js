@@ -24,9 +24,9 @@ test('assign redesign: picker grouped, searchable, latency sorted', () => {
   assert.doesNotMatch(css, /backdrop-filter/);
 });
 
-test('assign redesign: compact top status, kernel version collapsed', () => {
-  assert.match(js, /默认出口：本机直连/);
-  assert.match(js, /egress-footer-note/);
+test('assign redesign: compact top status in header', () => {
+  assert.match(js, /默认直连 · 内核/);
+  assert.match(js, /egress-header-status/);
   assert.doesNotMatch(js, /xray 内核：/);
 });
 

@@ -5,21 +5,30 @@ const path = require('node:path');
 const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
 const js = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/global-settings.js'), 'utf8');
 
-test('egress header plan B: sub-tabs only, notes in expandable footer', () => {
-  assert.doesNotMatch(js, /<h2>出口线路<\/h2>/);
-  assert.match(js, /egress-footer-note/);
-  assert.match(js, /body\.innerHTML = tabs \+ content \+ footer/);
-  assert.match(js, /出口不通时直接报错，不会回落本机直连/);
-  assert.match(css, /\.egress-footer-note/);
+test('egress header is the compressed original, no bottom notes card', () => {
+  assert.match(js, /egress-header-title">出口线路/);
+  assert.match(js, /默认直连 · 内核已就绪/);
+  assert.match(js, /每个站点可选反代线路或代理节点出口。/);
+  assert.match(js, /egress-header-warning">出口不通直接报错，不回落直连，避免暴露服务器 IP。/);
+  assert.match(js, /body\.innerHTML = header \+ tabs \+ content/);
+  assert.doesNotMatch(js, /egress-footer-note/);
+  assert.doesNotMatch(css, /\.egress-footer-note/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
 
-test('egress footer note is a yellow full-row card', () => {
-  assert.match(js, /egress-footer-summary/);
-  assert.match(js, /默认直连 · 出口不通不回落 · 内核状态/);
-  assert.match(css, /\.egress-footer-note \{[^}]*border-left: 4px solid #e8c15a/);
-  assert.match(css, /\.egress-footer-summary-text strong \{[^}]*color: #e8c15a/);
-  assert.match(css, /\.egress-footer-toggle \{[^}]*background: #e8c15a/);
-  assert.match(css, /content: '展开'/);
-  assert.match(css, /content: '收起'/);
+test('kernel not installed shows a prominent red install banner', () => {
+  assert.match(js, /egress-kernel-banner/);
+  assert.match(js, /代理内核未安装/);
+  assert.match(js, /id="egress-kernel-install"/);
+  assert.match(js, /安装内核/);
+  assert.match(css, /\.egress-kernel-banner \{[^}]*background: #2a1414/);
+  assert.match(css, /\.egress-kernel-install-btn \{[^}]*background: #e5484d/);
+});
+
+test('detailed notes live behind the ? help dialog, per-tab hints stay', () => {
+  assert.match(js, /id="egress-help"/);
+  assert.match(js, /title: '出口线路说明'/);
+  assert.match(js, /这里测速只测线路本身/);
+  assert.match(js, /节点需内核才能使用/);
+  assert.match(js, /切换立即生效，正在播放的连接会中断/);
 });

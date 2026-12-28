@@ -1144,8 +1144,9 @@ function egressSaveCollapsedGroups() {
 }
 
 function renderEgressShell() {
-  // Plan B: no page title/description/warning header — sub-tabs only,
-  // explanations live in the expandable footer (see paintEgress).
+  // Compressed original header (title/status/description/warning) is
+  // painted with the data in paintEgress; detailed notes live behind
+  // the ? help dialog.
   return `<section class="settings-panel egress-panel">
     <div id="egress-body">${loadingSkeletonHTML('正在读取出口线路…')}</div>
   </section>`;
@@ -1813,23 +1814,23 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   const data = egressOverviewCache;
   const kernel = data.kernel || {};
   const tab = (id, label) => `<button type="button" class="egress-subtab${egressActiveTab === id ? ' active' : ''}" data-egress-tab="${id}">${label}</button>`;
-  const footer = `<details class="egress-footer-note">
-    <summary class="egress-footer-summary"><span class="egress-footer-summary-text"><strong>说明</strong><span class="egress-footer-summary-sub">默认直连 · 出口不通不回落 · 内核状态</span></span><span class="egress-footer-toggle" aria-hidden="true"></span></summary>
-    <div class="egress-footer-body">
-      <p>每个站点可选反代线路或代理节点出口，默认本机直连。出口不通时直接报错，不会回落本机直连，避免暴露服务器 IP。</p>
-      <p>反代线路页的测速只测线路本身；完整链路延迟在「站点出口分配」里测，改完立即生效（站点会自动重启）。每个订阅一个分组，点标题展开折叠；凭据只存本机，订阅链接打码显示。</p>
-      <div class="egress-status">
-        <span>默认出口：本机直连</span>
-        <span>内核：${kernel.installed ? '已就绪' : '未安装'}</span>
-        ${kernel.installed && kernel.version ? `<span>版本 ${esc(kernel.version)}</span>` : ''}
-        ${kernel.installed ? '' : '<button type="button" class="telegram-btn" id="egress-kernel-install">安装 xray 内核</button>'}
-      </div>
+  const kernelStatus = kernel.installed
+    ? `默认直连 · 内核已就绪${kernel.version ? ' ' + esc(kernel.version) : ''}`
+    : '默认直连 · 内核未安装';
+  const header = `<div class="egress-header">
+    <div class="egress-header-row">
+      <h2 class="egress-header-title">出口线路<button type="button" class="egress-help-btn" id="egress-help" aria-label="出口线路详细说明" title="详细说明">?</button></h2>
+      <span class="egress-header-status${kernel.installed ? '' : ' is-missing'}">${kernelStatus}</span>
     </div>
-  </details>`;
+    <p class="egress-header-desc">每个站点可选反代线路或代理节点出口。</p>
+    <div class="egress-header-warning">出口不通直接报错，不回落直连，避免暴露服务器 IP。</div>
+    ${kernel.installed ? '' : `<div class="egress-kernel-banner"><span class="egress-kernel-banner-text"><strong>代理内核未安装</strong><small>代理节点出口需要内核才能使用</small></span><button type="button" class="egress-kernel-install-btn" id="egress-kernel-install"${kernel.installing ? ' disabled' : ''}>${kernel.installing ? '正在安装…' : '安装内核'}</button></div>`}
+  </div>`;
   const tabs = `<div class="egress-subtabs">${tab('routes', '反代线路')}${tab('nodes', '代理节点')}${tab('assign', '站点出口分配')}</div>`;
   let content = '';
   if (egressActiveTab === 'nodes') {
     content = `<div class="egress-block">
+    <p class="egress-tab-hint">节点需内核才能使用，未安装时上方会提示安装。</p>
     <div class="egress-route-head">
       <div class="egress-route-head-title">代理节点 <span class="egress-route-head-count">共 ${data.nodes.length} 个</span></div>
     </div>
@@ -1846,6 +1847,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   </div>`;
   } else if (egressActiveTab === 'assign') {
     content = `<div class="egress-block">
+    <p class="egress-tab-hint">切换立即生效，正在播放的连接会中断。</p>
     <div class="egress-node-toolbar">
       <input type="search" class="form-input egress-node-search" id="egress-assign-search" placeholder="搜索站点或当前出口" value="${esc(egressAssignSearch)}" spellcheck="false" aria-label="搜索站点出口分配">
       <span class="settings-count-line" id="egress-assign-count">${egressAssignSearch.trim() ? `匹配 ${egressFilteredAssignments(data).length} / 共 ${data.assignments.length} 个站点` : `共 ${data.assignments.length} 个站点`}</span>
@@ -1854,6 +1856,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   </div>`;
   } else {
     content = `<div class="egress-block">
+    <p class="egress-tab-hint">这里测速只测线路本身，完整链路延迟在站点出口分配里测。</p>
     <div class="egress-route-head">
       <div class="egress-route-head-title">反代线路 <span class="egress-route-head-count">共 ${data.routes.length} 条</span></div>
       <button type="button" class="telegram-btn primary egress-route-add-btn" id="egress-route-add">＋ 新增线路</button>
@@ -1861,7 +1864,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
     <div class="egress-route-list">${egressRouteRows(data.routes)}</div>
   </div>`;
   }
-  body.innerHTML = tabs + content + footer;
+  body.innerHTML = header + tabs + content;
   bindSecretToggles(page);
   bindEgress(page);
 }
@@ -1887,6 +1890,12 @@ function bindEgress(page) {
       egressRouteType = 'fixed';
       Router.navigate(settingsHashFor('egress', button.dataset.egressTab));
     };
+  });
+  const egressHelp = page.querySelector('#egress-help');
+  if (egressHelp) egressHelp.onclick = () => confirmDialog({
+    title: '出口线路说明',
+    body: '每个站点可选反代线路或代理节点出口，默认本机直连。出口不通时直接报错，不会回落本机直连，避免暴露服务器 IP。\n\n反代线路页的测速只测线路本身；完整链路延迟在「站点出口分配」里测，改完立即生效（站点会自动重启，正在播放的连接会中断）。\n\n代理节点需要 xray 内核，未安装时页面顶部会出现红色安装提示。每个订阅一个分组，点标题展开折叠；凭据只存本机，订阅链接打码显示。',
+    confirmText: '知道了', cancelText: '关闭', centered: true,
   });
   const nodeSearch = page.querySelector('#egress-node-search');
   if (nodeSearch) nodeSearch.oninput = () => {
@@ -1924,7 +1933,7 @@ function bindEgress(page) {
     } catch (error) {
       Toast.error(error.message);
       kernelInstall.disabled = false;
-      kernelInstall.textContent = '安装 xray 内核';
+      kernelInstall.textContent = '安装内核';
     }
   };
   const routeAdd = page.querySelector('#egress-route-add');
