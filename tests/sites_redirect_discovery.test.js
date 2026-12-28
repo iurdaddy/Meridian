@@ -391,7 +391,7 @@ test('structured-discovery status reports delivered sources and only unavailable
   assert.doesNotMatch(status, /raw-secret-must-not-render|target-must-not-render/);
 });
 
-test('profile risk notices and transition confirmations match the approved product gates', () => {
+test('profile risk notices and transition confirmations match the approved product gates', async () => {
   const sandbox = loadScripts('api.js', 'pages/sites.js');
   assert.equal(discoveryProfile('extreme').limits.max_body_bytes, 64 * 1024 * 1024);
 
@@ -419,27 +419,27 @@ test('profile risk notices and transition confirmations match the approved produ
   assert.equal(sandbox.dynamicProfileConfirmationRequirement(enabledExtreme, enabledExtreme), 'none');
 
   const prompts = [];
-  sandbox.window.confirm = message => {
-    prompts.push(message);
+  sandbox.confirmDialog = async options => {
+    prompts.push(options.body);
     return true;
   };
-  const compatibleAccepted = sandbox.confirmDynamicProfileChange(enabledSafe, enabledCompatible, 'media-site', false, '');
+  const compatibleAccepted = await sandbox.confirmDynamicProfileChange(enabledSafe, enabledCompatible, 'media-site', false, '');
   assert.equal(compatibleAccepted.ok, true);
   assert.equal(compatibleAccepted.requirement, 'none');
   assert.equal(prompts.length, 0);
 
-  const missingAcknowledgement = sandbox.confirmDynamicProfileChange(enabledSafe, enabledExtreme, 'media-site', false, 'media-site');
+  const missingAcknowledgement = await sandbox.confirmDynamicProfileChange(enabledSafe, enabledExtreme, 'media-site', false, 'media-site');
   assert.equal(missingAcknowledgement.ok, false);
   assert.match(missingAcknowledgement.error, /勾选/);
-  const wrongName = sandbox.confirmDynamicProfileChange(enabledSafe, enabledExtreme, 'media-site', true, 'other-site');
+  const wrongName = await sandbox.confirmDynamicProfileChange(enabledSafe, enabledExtreme, 'media-site', true, 'other-site');
   assert.equal(wrongName.ok, false);
   assert.match(wrongName.error, /准确输入站点名称/);
-  const extremeAccepted = sandbox.confirmDynamicProfileChange(enabledSafe, enabledExtreme, 'media-site', true, 'media-site');
+  const extremeAccepted = await sandbox.confirmDynamicProfileChange(enabledSafe, enabledExtreme, 'media-site', true, 'media-site');
   assert.equal(extremeAccepted.ok, true);
   assert.equal(extremeAccepted.requirement, 'extreme');
   assert.match(prompts.at(-1), /显著放大公网发现/);
 
-  const unchangedExtreme = sandbox.confirmDynamicProfileChange(enabledExtreme, enabledExtreme, 'media-site', false, '');
+  const unchangedExtreme = await sandbox.confirmDynamicProfileChange(enabledExtreme, enabledExtreme, 'media-site', false, '');
   assert.equal(unchangedExtreme.ok, true);
   assert.equal(unchangedExtreme.requirement, 'none');
 });

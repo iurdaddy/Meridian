@@ -964,7 +964,7 @@ function renderRequestLogRows(logs) {
 }
 
 async function clearRequestLogs() {
-  if (!confirm('确认清空全部请求日志？该操作不可撤销。')) return;
+  if (!await confirmDialog({ title: '清空请求日志', body: '确认清空全部请求日志？该操作不可撤销。', confirmText: '清空', danger: true })) return;
   try {
     await API.clearRequestLogs();
     Toast.success('请求日志已清空');
@@ -975,7 +975,7 @@ async function clearRequestLogs() {
 }
 
 async function clearAssetCache() {
-  if (!confirm('确认清除所有站点的图片与静态资源缓存？站点配置和请求日志不会受到影响。')) return;
+  if (!await confirmDialog({ title: '清除资产缓存', body: '确认清除所有站点的图片与静态资源缓存？站点配置和请求日志不会受到影响。', confirmText: '清除' })) return;
   try {
     await API.clearAssetCache();
     Toast.success('资产缓存已清除');

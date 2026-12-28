@@ -222,7 +222,7 @@ async function renderTLSSettings() {
     };
     const restart = get('cert-restart');
     if (restart) restart.onclick = async () => {
-      if (!window.confirm('重启会短暂中断面板与站点连接，确定继续吗？')) return;
+      if (!await confirmDialog({ title: '应用设置并重启', body: '重启会短暂中断面板与站点连接，确定继续吗？', confirmText: '重启' })) return;
       busy = true; checkSequence++; syncActions(); restart.textContent = '重启中…';
       try { const result = await API.restartSystem(); await waitForPanelRestart(result.redirect_url); }
       catch (error) { if(restart.isConnected){busy=false;showError(error);restart.textContent='应用设置并重启';} }

@@ -15,3 +15,66 @@ const Toast = {
   error(msg) { this.show(msg, 'error', 5000); },
   info(msg) { this.show(msg, 'info'); },
 };
+
+// In-panel confirmation dialog replacing native confirm(): same glass
+// look as the rest of the panel, but deliberately lightweight like the
+// log ban dialog (near-opaque fill, no backdrop-filter, no animation)
+// so iOS compositing never freezes taps. Returns Promise<boolean>.
+let confirmDialogOpen = false;
+window.confirmDialog = function(options) {
+  const opts = options || {};
+  if (confirmDialogOpen) return Promise.resolve(false);
+  confirmDialogOpen = true;
+  return new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.className = 'confirm-dialog-overlay';
+    const dialog = document.createElement('div');
+    dialog.className = 'confirm-dialog';
+    dialog.setAttribute('role', 'alertdialog');
+    dialog.setAttribute('aria-modal', 'true');
+    const title = document.createElement('h3');
+    title.textContent = opts.title || '请确认';
+    dialog.appendChild(title);
+    String(opts.body || '').split(/\n\n+/).filter(Boolean).forEach(text => {
+      const para = document.createElement('p');
+      para.textContent = text;
+      dialog.appendChild(para);
+    });
+    const actions = document.createElement('div');
+    actions.className = 'confirm-dialog-actions';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn-modal secondary';
+    cancel.textContent = opts.cancelText || '取消';
+    const confirm = document.createElement('button');
+    confirm.type = 'button';
+    confirm.className = 'btn-modal primary' + (opts.danger ? ' danger-filled' : '');
+    confirm.textContent = opts.confirmText || '确认';
+    actions.append(cancel, confirm);
+    dialog.appendChild(actions);
+    overlay.appendChild(dialog);
+    const previousFocus = document.activeElement;
+    if (typeof window.lockBodyScroll === 'function') window.lockBodyScroll();
+    document.body.appendChild(overlay);
+    let settled = false;
+    const finish = value => {
+      if (settled) return;
+      settled = true;
+      confirmDialogOpen = false;
+      document.removeEventListener('keydown', onKey, true);
+      overlay.remove();
+      if (typeof window.unlockBodyScroll === 'function') window.unlockBodyScroll();
+      if (previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+      resolve(value);
+    };
+    const onKey = event => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(false); }
+      if (event.key === 'Enter' && document.activeElement !== cancel) { event.preventDefault(); finish(true); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    cancel.onclick = () => finish(false);
+    confirm.onclick = () => finish(true);
+    overlay.addEventListener('click', event => { if (event.target === overlay) finish(false); });
+    cancel.focus({ preventScroll: true });
+  });
+};

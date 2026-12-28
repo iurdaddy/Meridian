@@ -104,7 +104,7 @@ function makeTrafficHarness(options) {
     clearInterval(id) { cleared.push(id); },
     setTimeout() { return 0; },
     clearTimeout() {},
-    confirm: () => true,
+    confirmDialog: async () => true,
     Router: { current: 'traffic' },
   };
   vm.createContext(sandbox);
@@ -319,7 +319,7 @@ test('logout tears down the traffic refresh timer', async () => {
     document: makeDocument(elements),
     Toast: { error() {}, success() {}, info() {} },
     console,
-    confirm: () => true,
+    confirmDialog: async () => true,
     // app.js assigns window.closeModal but reads the bare global at load time
     // (modal-close click handler), which this sandbox must provide up front.
     closeModal() {},

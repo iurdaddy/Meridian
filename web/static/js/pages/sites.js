@@ -1137,12 +1137,12 @@ function dynamicProfileConfirmationRequirement(initialPolicy, nextPolicy) {
 	return 'none';
 }
 
-function confirmDynamicProfileChange(initialPolicy, nextPolicy, siteName, extremeAcknowledged, extremeTypedName) {
+async function confirmDynamicProfileChange(initialPolicy, nextPolicy, siteName, extremeAcknowledged, extremeTypedName) {
 	const requirement = dynamicProfileConfirmationRequirement(initialPolicy, nextPolicy);
 	if (requirement === 'extreme') {
 		if (!extremeAcknowledged) return { ok: false, requirement, error: '启用 Extreme 前必须勾选高风险确认' };
 		if (String(extremeTypedName || '').trim() !== String(siteName || '').trim()) return { ok: false, requirement, error: '启用 Extreme 时必须准确输入站点名称' };
-		const accepted = window.confirm('Extreme（极限）会启用全数据面 30x/303、受限请求体重放和更宽的 PlaybackInfo/HLS/DASH 兼容，并显著放大公网发现与并发上限。请求体可能被重放到上游指定且通过安全校验的公网目标；仍不启用私网、自定义 CA、原始地址回退或未签名 target。确定继续吗？');
+		const accepted = await confirmDialog({ title: '启用 Extreme（极限）', body: 'Extreme（极限）会启用全数据面 30x/303、受限请求体重放和更宽的 PlaybackInfo/HLS/DASH 兼容，并显著放大公网发现与并发上限。请求体可能被重放到上游指定且通过安全校验的公网目标；仍不启用私网、自定义 CA、原始地址回退或未签名 target。确定继续吗？', confirmText: '继续', danger: true });
 		return { ok: accepted, requirement, error: '' };
 	}
 	return { ok: true, requirement, error: '' };
@@ -1822,10 +1822,10 @@ async function showSiteModal(site) {
       <div class="site-account-row-meta"><span>登录密码：<code>${esc(account.password || '未填写')}</code> · 安全密码：<code>${esc(account.security_password || '未填写')}</code>${account.expires_at ? ` · 到期日：${esc(formatAccountExpiryDate(account.expires_at))}` : ''}${account.reminder_days != null ? ` · 提前 ${esc(String(account.reminder_days))} 天提醒` : ''}${account.lifecycle ? ` · ${esc({active:'正常', expiring:'即将到期', expired:'已到期', unknown:'日期无效'}[account.lifecycle] || account.lifecycle)}` : ''}</span><div class="site-account-row-actions"><button type="button" class="icon-button" data-modal-account-edit="${account.id || ''}" title="编辑账号">编辑</button>${isEdit && Number(account.id) > 0 ? `<button type="button" class="icon-button" data-modal-account-renew="${account.id}" title="选择续期时长">续期</button>` : ''}<button type="button" class="icon-button danger" data-modal-account-delete="${account.id || ''}" title="删除账号">删除</button></div></div>${isEdit && Number(account.id) > 0 ? `<div class="account-renewal-picker" data-renewal-picker="${account.id}" hidden><span class="form-help">选择续期时长</span><div class="account-renewal-presets"><button type="button" class="btn-ghost" data-renewal-account="${account.id}" data-renewal-days="30">一月</button><button type="button" class="btn-ghost" data-renewal-account="${account.id}" data-renewal-days="90">一季度</button><button type="button" class="btn-ghost" data-renewal-account="${account.id}" data-renewal-days="365">一年</button><button type="button" class="btn-ghost" data-renewal-account="${account.id}" data-renewal-custom-toggle>自定义</button></div><div class="account-renewal-custom" data-renewal-custom hidden><label>自定义天数<input class="form-input" type="number" min="1" max="3650" step="1" inputmode="numeric" data-renewal-custom-input placeholder="1–3650"></label><button type="button" class="btn-ghost" data-renewal-account="${account.id}" data-renewal-custom-submit>确认续期</button></div></div>` : ''}
     </div>`).join('');
     accountList.querySelectorAll('[data-modal-account-edit]').forEach(button => {
-      button.onclick = () => {
+      button.onclick = async () => {
         const account = modalAccounts.find(row => String(row.id || '') === String(button.dataset.modalAccountEdit));
         if (!account) return;
-        if ((accountFormDirty() || (!isEdit && accountFormOriginal && !accountFormOriginal.id)) && !confirm('当前账号有未保存的修改，放弃后切换账号？')) return;
+        if ((accountFormDirty() || (!isEdit && accountFormOriginal && !accountFormOriginal.id)) && !await confirmDialog({ title: '未保存的修改', body: '当前账号有未保存的修改，放弃后切换账号？', confirmText: '放弃并切换', danger: true })) return;
         fillModalAccountForm(account);
       };
     });
@@ -1834,7 +1834,7 @@ async function showSiteModal(site) {
         const accountID = Number(button.dataset.modalAccountDelete);
         const index = modalAccounts.findIndex(row => Number(row.id) === accountID);
         if (index < 0) return;
-        if (!confirm('确认删除这个账号？')) return;
+        if (!await confirmDialog({ title: '删除账号', body: '确认删除这个账号？', confirmText: '删除', danger: true })) return;
         try {
           if (isEdit && accountID > 0) await API.deleteSiteAccount(site.id, accountID);
           if (document.getElementById('m-account-list') !== accountList) return;
@@ -2374,7 +2374,7 @@ async function showSiteModal(site) {
 				dynamic_domain_rules: dynamicRules,
 				dynamic_allow_https_downgrade: nextDynamicProfile !== 'safe',
 		};
-		const dynamicConfirmation = confirmDynamicProfileChange(
+		const dynamicConfirmation = await confirmDynamicProfileChange(
 			dynamicInitialPolicy,
 			nextDynamicPolicy,
 			document.getElementById('m-name').value.trim(),

@@ -641,7 +641,7 @@
   }
 
   async function logoutApp() {
-    if (!confirm('确认退出登录？')) return;
+    if (!await confirmDialog({ title: '退出登录', body: '确认退出登录？', confirmText: '退出' })) return;
 
     teardownAppRuntime();
     await API.logout();

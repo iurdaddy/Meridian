@@ -60,12 +60,25 @@ const Router = {
     const leavingSettings = previous === 'global-settings'
       && (hash !== 'global-settings'
         || (segments[1] && previousHash.split('/')[1] && segments[1] !== previousHash.split('/')[1]));
-    if (leavingSettings
-      && typeof confirmLeaveSettings === 'function' && !confirmLeaveSettings()) {
+    if (leavingSettings && typeof confirmLeaveSettings === 'function'
+      && !this._leaveSettingsApproved) {
+      // Custom dialog is async: stay on the settings hash until the
+      // user decides, then replay the navigation if approved.
       this._suppressNext = true;
       location.hash = previousHash || previous;
+      if (!this._leaveSettingsPending) {
+        this._leaveSettingsPending = true;
+        Promise.resolve(confirmLeaveSettings()).then(approved => {
+          this._leaveSettingsPending = false;
+          if (approved) {
+            this._leaveSettingsApproved = true;
+            location.hash = fullHash;
+          }
+        });
+      }
       return;
     }
+    this._leaveSettingsApproved = false;
 
     if (previous === 'dashboard' && hash !== 'dashboard' && typeof stopDashSSE === 'function') {
       stopDashSSE();

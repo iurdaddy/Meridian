@@ -69,9 +69,9 @@ function bindSettingsDirty(page) {
   }
 }
 
-function confirmLeaveSettings() {
-  return !settingsDirty
-    || window.confirm('当前设置有未保存的修改，离开将丢失这些修改。确定离开吗？');
+async function confirmLeaveSettings() {
+  if (!settingsDirty) return true;
+  return confirmDialog({ title: '未保存的修改', body: '当前设置有未保存的修改，离开将丢失这些修改。确定离开吗？', confirmText: '离开', danger: true });
 }
 
 function applySystemUISettings(settings) {
@@ -1103,7 +1103,8 @@ function bindUpdateSettings(page) {
     finally { if (check.isConnected) { check.disabled = false; check.textContent = '检查更新'; setDisabledReason(check, ''); } }
   };
   install.onclick = async () => {
-    if (!release || install.disabled || !window.confirm(`更新到 ${release.latest_version}？面板与站点会短暂重启，现有配置会保留。`)) return;
+    if (!release || install.disabled) return;
+    if (!await confirmDialog({ title: '更新面板', body: `更新到 ${release.latest_version}？面板与站点会短暂重启，现有配置会保留。`, confirmText: '更新' })) return;
     install.disabled = true; check.disabled = true;
     try { await API.startSystemUpdate(release.latest_version); await poll(); }
     catch (error) { summary.textContent = error.message; install.disabled = false; check.disabled = false; }
@@ -1399,7 +1400,7 @@ function bindEgress(page) {
       const routeImpact = route && route.site_count
         ? `\n\n注意：还有 ${route.site_count} 个站点在使用这条线路，删除会被拒绝，请先把它们改成直连或其他出口。`
         : '\n\n当前没有站点在使用这条线路。';
-      if (!window.confirm(`删除反代线路「${route ? route.name : ''}」？此操作不可撤销。${routeImpact}`)) return;
+      if (!await confirmDialog({ title: '删除反代线路', body: `删除反代线路「${route ? route.name : ''}」？此操作不可撤销。${routeImpact}`, confirmText: '删除', danger: true })) return;
       try { await API.deleteEgressRoute(button.dataset.egressRouteDelete); await refresh('线路已删除'); }
       catch (error) { Toast.error(error.message); }
     };
@@ -1450,7 +1451,7 @@ function bindEgress(page) {
       ? `\n\n其中 ${inUse.length} 个正在被站点使用，会被保留：${inUse.map(node => node.name).join('、')}`
       : '';
     if (!deletable) return Toast.error(`订阅节点都在被站点使用，没有可删除的${inUseNote}`);
-    if (!window.confirm(`一键删除 ${deletable} 个订阅节点？手动添加的节点不受影响，此操作不可撤销。${inUseNote}`)) return;
+    if (!await confirmDialog({ title: '一键删除订阅节点', body: `一键删除 ${deletable} 个订阅节点？手动添加的节点不受影响，此操作不可撤销。${inUseNote}`, confirmText: '删除', danger: true })) return;
     deleteSubscriptionButton.disabled = true;
     try {
       const result = await API.deleteEgressSubscriptionNodes();
@@ -1554,7 +1555,7 @@ function bindEgressNodeButtons(page, refresh) {
       const nodeImpact = node && node.site_count
         ? `\n\n注意：还有 ${node.site_count} 个站点在使用这个节点，删除会被拒绝，请先把它们改成直连或其他出口。`
         : '\n\n当前没有站点在使用这个节点。';
-      if (!window.confirm(`删除代理节点「${node ? node.name : ''}」？节点凭据将一并删除，此操作不可撤销。${nodeImpact}`)) return;
+      if (!await confirmDialog({ title: '删除代理节点', body: `删除代理节点「${node ? node.name : ''}」？节点凭据将一并删除，此操作不可撤销。${nodeImpact}`, confirmText: '删除', danger: true })) return;
       try { await API.deleteEgressNode(button.dataset.egressNodeDelete); await refresh('节点已删除'); }
       catch (error) { Toast.error(error.message); }
     };
@@ -1568,7 +1569,7 @@ function bindEgressAssign(page) {
       if (select.value === previous) return;
       const labelOf = value => [...select.options].find(option => option.value === value)?.textContent || value;
       const siteName = select.dataset.egressSiteName || '该站点';
-      if (!window.confirm(`把「${siteName}」的出口从「${labelOf(previous)}」切换为「${labelOf(select.value)}」？\n\n切换立即生效，站点会自动重启，正在播放的连接会中断。`)) {
+      if (!await confirmDialog({ title: '切换出口', body: `把「${siteName}」的出口从「${labelOf(previous)}」切换为「${labelOf(select.value)}」？\n\n切换立即生效，站点会自动重启，正在播放的连接会中断。`, confirmText: '切换' })) {
         select.value = previous;
         return;
       }
