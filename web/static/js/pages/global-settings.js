@@ -1539,7 +1539,7 @@ function openEgressPicker(page, siteID) {
         return found ? found.name : v;
       };
       close();
-      if (!await confirmDialog({ title: '切换出口', body: `把「${site.site_name}」的出口从「${labelOf(previous)}」切换为「${labelOf(value)}」？\n\n切换立即生效，站点会自动重启，正在播放的连接会中断。`, confirmText: '切换' })) return;
+      if (!await confirmDialog({ title: '切换出口', centered: true, detail: { caption: site.site_name, from: labelOf(previous), to: labelOf(value) }, body: '切换立即生效，站点会自动重启，正在播放的连接会中断。', confirmText: '确认切换' })) return;
       const [type, id] = value.split(':');
       try {
         egressOverviewCache = await API.assignSiteEgress(site.site_id, {

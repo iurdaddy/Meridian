@@ -38,3 +38,16 @@ test('no blur compositing anywhere and light scroll lock (iPhone freeze)', () =>
   assert.doesNotMatch(app, /body\.style\.top = `-/);
   assert.match(app, /classList\.remove\('modal-open'\)/);
 });
+
+test('confirmDialog .97: screen-centered on mobile with detail card', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'web/static/css/style.css'), 'utf8');
+  assert.match(css, /\.confirm-dialog-overlay \{ padding: 24px; align-items: center; \}/);
+  assert.doesNotMatch(css, /\.confirm-dialog-overlay \{[^}]*align-items: flex-end/);
+  assert.match(css, /\.confirm-dialog-detail-flow/);
+  const toast = fs.readFileSync(path.join(ROOT, 'web/static/js/toast.js'), 'utf8');
+  assert.match(toast, /opts\.detail/);
+  assert.match(toast, /confirm-dialog-detail-arrow/);
+  const settings = fs.readFileSync(path.join(ROOT, 'web/static/js/pages/global-settings.js'), 'utf8');
+  assert.match(settings, /centered: true, detail: \{ caption: site\.site_name, from: labelOf\(previous\), to: labelOf\(value\) \}/);
+  assert.match(settings, /confirmText: '确认切换'/);
+});

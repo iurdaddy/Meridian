@@ -29,12 +29,32 @@ window.confirmDialog = function(options) {
     const overlay = document.createElement('div');
     overlay.className = 'confirm-dialog-overlay';
     const dialog = document.createElement('div');
-    dialog.className = 'confirm-dialog';
+    dialog.className = 'confirm-dialog' + (opts.centered ? ' is-centered' : '');
     dialog.setAttribute('role', 'alertdialog');
     dialog.setAttribute('aria-modal', 'true');
     const title = document.createElement('h3');
     title.textContent = opts.title || '请确认';
     dialog.appendChild(title);
+    if (opts.detail) {
+      const detail = document.createElement('div');
+      detail.className = 'confirm-dialog-detail';
+      const caption = document.createElement('div');
+      caption.className = 'confirm-dialog-detail-caption';
+      caption.textContent = opts.detail.caption || '';
+      const flow = document.createElement('div');
+      flow.className = 'confirm-dialog-detail-flow';
+      const from = document.createElement('span');
+      from.textContent = opts.detail.from || '';
+      const arrow = document.createElement('span');
+      arrow.className = 'confirm-dialog-detail-arrow';
+      arrow.textContent = '→';
+      const to = document.createElement('span');
+      to.className = 'confirm-dialog-detail-to';
+      to.textContent = opts.detail.to || '';
+      flow.append(from, arrow, to);
+      detail.append(caption, flow);
+      dialog.appendChild(detail);
+    }
     String(opts.body || '').split(/\n\n+/).filter(Boolean).forEach(text => {
       const para = document.createElement('p');
       para.textContent = text;

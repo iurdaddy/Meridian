@@ -144,3 +144,10 @@ test('assign .96: card switch footer, picker centered with 8px side margins', ()
   assert.doesNotMatch(js, /egress-picker-handle/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
+
+test('assign .97: equal-height cards, footer divider aligned at bottom', () => {
+  assert.match(css, /\.egress-assign-list \{[^}]*align-items: stretch;/);
+  assert.match(css, /\.egress-site-card \{ display: flex; flex-direction: column; height: 100%;/);
+  assert.match(css, /\.egress-site-card-foot \{[^}]*margin-top: auto;/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});

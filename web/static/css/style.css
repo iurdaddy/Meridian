@@ -6043,10 +6043,16 @@ body.is-site-dragging {
 }
 .confirm-dialog-actions .btn-modal { min-width: 90px; min-height: 44px; touch-action: manipulation; }
 @media (max-width: 768px) {
-  .confirm-dialog-overlay { padding: 14px; align-items: flex-end; }
-  .confirm-dialog { padding: 20px 18px; border-radius: 18px 18px 14px 14px; }
+  .confirm-dialog-overlay { padding: 24px; align-items: center; }
+  .confirm-dialog { padding: 20px 18px; border-radius: 20px; }
   .confirm-dialog-actions .btn-modal { flex: 1; }
 }
+.confirm-dialog.is-centered { text-align: center; }
+.confirm-dialog-detail { background: var(--surface); border: 1px solid var(--glass-border); border-radius: 12px; padding: 12px; margin: 0 0 12px; }
+.confirm-dialog-detail-caption { font-size: 12px; color: var(--white-38); overflow-wrap: anywhere; }
+.confirm-dialog-detail-flow { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 6px; overflow-wrap: anywhere; }
+.confirm-dialog-detail-arrow { color: var(--blue); flex: none; }
+.confirm-dialog-detail-to { font-weight: 600; }
 
 /* 站点出口分配改版 (.87): site cards + bottom-sheet picker.
    No blur anywhere (iPhone modal freeze, .86); near-opaque sheet. */
@@ -6106,8 +6112,8 @@ body.is-site-dragging {
 
 /* 站点出口分配方案B + 选择器合并版 (.95): double-column site cards,
    picker top current/fastest cards, grouped single-column list. */
-.egress-assign-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start; }
-.egress-site-card { border-radius: 16px; cursor: pointer; touch-action: manipulation; min-width: 0; }
+.egress-assign-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start; align-items: stretch; }
+.egress-site-card { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; border-radius: 16px; cursor: pointer; touch-action: manipulation; min-width: 0; }
 .egress-site-card:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .egress-site-dot { flex: none; width: 9px; height: 9px; border-radius: 99px; margin-top: 5px; background: var(--white-38); }
 .egress-site-dot.is-ok { background: #3ddc97; }
@@ -6135,7 +6141,9 @@ button.egress-picker-summary-card { cursor: pointer; touch-action: manipulation;
 .egress-picker-summary-latency.is-bad { color: #ff6b6b; }
 .egress-picker-group-title { color: var(--blue); font-weight: 700; }
 /* 卡片可点击提示 + 选择器居中 (.96) */
-.egress-site-card-foot { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--glass-border); margin-top: 10px; padding-top: 8px; color: var(--blue); font-size: 13px; }
+.egress-site-card-foot { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--glass-border); margin-top: auto; padding-top: 8px; color: var(--blue); font-size: 13px; }
+.egress-site-card .egress-site-status { margin-bottom: 10px; min-height: 28px; display: inline-flex; align-items: center; }
+.egress-site-exit-name { line-height: 20px; min-height: 20px; }
 
 /* 反代线路简化 (.91): two route types only, plain-language cards. */
 .egress-route-type { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
