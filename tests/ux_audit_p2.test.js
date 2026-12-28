@@ -88,7 +88,7 @@ test('blacklist search, node latency column and in-use badges', () => {
   assert.match(globalSettings, /匹配 \$\{rows\.querySelectorAll\('\.access-block-row'\)\.length\} \/ 共/);
   assert.match(globalSettings, /class="egress-node-latency/);
   assert.match(globalSettings, /未测速/);
-  assert.match(globalSettings, /被 \$\{node\.site_count\} 个站点引用/);
+  assert.match(globalSettings, /使用中·\$\{node\.site_count\}个站点/);
   assert.match(globalSettings, /被 \$\{route\.site_count\} 个站点引用/);
   // Delete-in-use warning retained.
   assert.match(globalSettings, /个站点在使用这个节点，删除会被拒绝/);

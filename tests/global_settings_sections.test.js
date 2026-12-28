@@ -74,6 +74,10 @@ test('egress settings page exposes routes, nodes and assignments', () => {
   assert.doesNotMatch(js, /\$\{esc\(node\.protocol\)\} · \$\{esc\(node\.server\)\}:\$\{node\.port\}/);
   assert.match(js, /node\.traffic_in \|\| 0\) > 0/);
   assert.match(js, /\[node\.name, node\.protocol, node\.server\]/);
+  // No enabled-flag badge on nodes (停用 removed); only assigned nodes
+  // show 使用中·N个站点, unassigned nodes show no badge.
+  assert.doesNotMatch(js, /node\.enabled \? '启用中'/);
+  assert.match(js, /node\.site_count \? `<span class="egress-inuse-badge">使用中·\$\{node\.site_count\}个站点<\/span>` : ''/);
 });
 
 test('nav tab hover highlight does not stick on touch devices', () => {
