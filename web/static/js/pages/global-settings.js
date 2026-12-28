@@ -1509,8 +1509,9 @@ function openEgressPicker(page, siteID) {
   if (typeof window.lockBodyScroll === 'function') window.lockBodyScroll();
   document.body.appendChild(overlay);
   let settled = false;
+  let confirming = false;
   const close = () => {
-    if (settled) return;
+    if (settled || confirming) return;
     settled = true;
     egressPickerOpen = false;
     egressPickerSiteID = 0;
@@ -1520,16 +1521,20 @@ function openEgressPicker(page, siteID) {
     if (previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
   };
   const onKey = event => {
+    // While the switch confirmation is open it owns Escape/backdrop:
+    // cancelling it returns here instead of closing the picker too.
+    if (confirming) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
   };
   document.addEventListener('keydown', onKey, true);
-  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  overlay.addEventListener('click', event => { if (!confirming && event.target === overlay) close(); });
   overlay.querySelector('.egress-picker-close').onclick = close;
   const search = overlay.querySelector('.egress-picker-search');
   const list = overlay.querySelector('.egress-picker-list');
   const summaryWrap = overlay.querySelector('.egress-picker-summary-wrap');
   const bindItems = () => overlay.querySelectorAll('[data-egress-pick]').forEach(button => {
     button.onclick = async () => {
+      if (settled || confirming) return;
       const value = button.dataset.egressPick;
       const previous = `${site.egress_type}:${site.egress_id}`;
       if (value === previous) { close(); return; }
@@ -1539,8 +1544,18 @@ function openEgressPicker(page, siteID) {
         const found = t === 'route' ? data.routes.find(r => r.id === Number(id)) : data.nodes.find(n => n.id === Number(id));
         return found ? found.name : v;
       };
+      // Keep the picker open underneath the confirmation: cancel/Esc/
+      // backdrop only dismisses the confirmation, so a mis-tap can pick
+      // another exit without reopening the picker.
+      confirming = true;
+      let accepted = false;
+      try {
+        accepted = await confirmDialog({ title: '切换出口', centered: true, detail: { caption: site.site_name, from: labelOf(previous), to: labelOf(value) }, body: '切换立即生效，站点会自动重启，正在播放的连接会中断。', confirmText: '确认切换' });
+      } finally {
+        confirming = false;
+      }
+      if (!accepted) return;
       close();
-      if (!await confirmDialog({ title: '切换出口', centered: true, detail: { caption: site.site_name, from: labelOf(previous), to: labelOf(value) }, body: '切换立即生效，站点会自动重启，正在播放的连接会中断。', confirmText: '确认切换' })) return;
       const [type, id] = value.split(':');
       try {
         egressOverviewCache = await API.assignSiteEgress(site.site_id, {

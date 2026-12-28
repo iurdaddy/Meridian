@@ -151,3 +151,15 @@ test('assign .97: equal-height cards, footer divider aligned at bottom', () => {
   assert.match(css, /\.egress-site-card-foot \{[^}]*margin-top: auto;/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
+
+test('assign .103: cancel switch confirmation returns to picker', () => {
+  assert.match(js, /let confirming = false;/);
+  assert.match(js, /if \(settled \|\| confirming\) return;/);
+  assert.match(js, /if \(confirming\) return;/);
+  assert.match(js, /if \(!confirming && event\.target === overlay\) close\(\);/);
+  const pick = js.slice(js.indexOf('confirming = true;'));
+  assert.ok(pick.indexOf('confirming = true;') < pick.indexOf('await confirmDialog'));
+  assert.ok(pick.indexOf('await confirmDialog') < pick.indexOf('if (!accepted) return;'));
+  assert.ok(pick.indexOf('if (!accepted) return;') < pick.indexOf('close();'));
+  assert.doesNotMatch(css, /backdrop-filter/);
+});

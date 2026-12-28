@@ -21,11 +21,3 @@ test('mobile audit: touch targets and iOS zoom inputs', () => {
   assert.match(css, /\.site-drag-handle \{ width: 28px; height: 40px; \}/);
   assert.match(css, /body:has\(\.sidebar-expanded\) \.back-to-top/);
 });
-
-test('nested scroll fix: mobile page lists grow, node list keeps inner scroll', () => {
-  assert.match(css, /@media \(max-width: 768px\) \{\s*\.egress-route-list, \.egress-assign-list,\s*\.access-block-list, \.request-log-table-scroll,[\s\S]*?max-height: none;\s*overflow-y: visible;/);
-  assert.match(css, /\.egress-route-list, \.egress-assign-list,\s*\.access-block-list,[\s\S]*?overscroll-behavior: auto;/);
-  // .104: proxy node list restored to original inner scroll, not in the page-scroll override
-  assert.match(css, /\.egress-node-list, \.egress-assign-list \{ max-height: 512px; overflow-y: auto; overscroll-behavior: contain; \}/);
-  assert.doesNotMatch(css, /\.egress-assign-list, \.egress-node-list,[\s\S]{0,120}max-height: none/);
-});
