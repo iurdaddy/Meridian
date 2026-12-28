@@ -190,3 +190,13 @@ test('egress .104: group switches, per-group test, persisted results, picker gro
   assert.match(css, /\.egress-node-actions \{ flex: none; \}/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
+
+test('egress .105: per-group small test button in picker title row', () => {
+  assert.match(js, /data-egress-picker-group-test=/);
+  assert.match(js, /egress-picker-group-head/);
+  assert.match(js, /egressPickerGroupTesting/);
+  assert.match(js, /测速中 \$\{egressPickerGroupTesting\.done\}/);
+  assert.match(css, /\.egress-picker-group-head \{ display: flex; justify-content: space-between;/);
+  assert.match(css, /\.egress-picker-group-test \{[^}]*font-size: 12\.5px;/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});

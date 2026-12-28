@@ -9,6 +9,8 @@ package main
 // in egress_nodes.link; neither is ever returned by the API or logged.
 
 import (
+	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -130,10 +132,49 @@ func parseEgressNodeLink(link string) (*egressNodeConfig, error) {
 	}
 }
 
+// parseBase64ProxyAuthority decodes the ss-style whole-link form some
+// clients emit for socks5/http: socks5://base64(user:pass@host:port).
+// Returns ok=false when the payload is not that shape.
+func parseBase64ProxyAuthority(payload string) (username, password, hostport string, ok bool) {
+	decoded, err := decodeBase64Loose(payload)
+	if err != nil {
+		return "", "", "", false
+	}
+	text := string(decoded)
+	at := strings.LastIndex(text, "@")
+	if at < 0 {
+		return "", "", "", false
+	}
+	userinfo, hostport := text[:at], text[at+1:]
+	colon := strings.Index(userinfo, ":")
+	if colon < 0 {
+		return "", "", "", false
+	}
+	if _, port, err := splitHostPortDefault(hostport, 0); err != nil || port == 0 {
+		return "", "", "", false
+	}
+	return userinfo[:colon], userinfo[colon+1:], hostport, true
+}
+
 func parseSimpleProxyLink(link, protocol string, defaultPort int) (*egressNodeConfig, error) {
 	parsed, err := url.Parse(link)
 	if err != nil || parsed.Host == "" {
 		return nil, fmt.Errorf("节点链接格式有误")
+	}
+	if parsed.User == nil {
+		// Whole-link base64 form: the blob lands in Host with no
+		// userinfo and no port. A real hostname never decodes to
+		// user:pass@host:port, so this cannot misfire.
+		if username, password, hostport, ok := parseBase64ProxyAuthority(parsed.Host); ok {
+			server, port, err := splitHostPortDefault(hostport, defaultPort)
+			if err != nil {
+				return nil, err
+			}
+			config := &egressNodeConfig{Protocol: protocol, Server: server, Port: port,
+				Username: username, Password: password}
+			config.Name = nodeNameFromFragment(parsed, fmt.Sprintf("%s %s:%d", protocol, server, port))
+			return config, nil
+		}
 	}
 	server, port, err := splitHostPortDefault(parsed.Host, defaultPort)
 	if err != nil {
@@ -938,4 +979,66 @@ func (a *App) handleEgressNodeSubscription(w http.ResponseWriter, r *http.Reques
 	a.egressSubscriptionOverview(w, map[string]interface{}{
 		"imported": imported, "skipped": updated, "removed": removed,
 	})
+}
+
+// repairBase64ProxyNodes fixes socks5/http nodes imported before the
+// whole-link base64 form was understood: their server field holds the
+// base64 blob itself. Idempotent; runs inside the migration.
+func repairBase64ProxyNodes(ctx context.Context, conn *sql.Conn) error {
+	rows, err := conn.QueryContext(ctx,
+		"SELECT id, name, protocol, server, config_json FROM egress_nodes WHERE protocol IN ('socks5','http','https')")
+	if err != nil {
+		return err
+	}
+	type broken struct {
+		id     int64
+		config egressNodeConfig
+	}
+	var fixes []broken
+	for rows.Next() {
+		var id int64
+		var name, protocol, server, configJSON string
+		if err := rows.Scan(&id, &name, &protocol, &server, &configJSON); err != nil {
+			rows.Close()
+			return err
+		}
+		username, password, hostport, ok := parseBase64ProxyAuthority(server)
+		if !ok {
+			continue
+		}
+		host, port, err := splitHostPortDefault(hostport, 0)
+		if err != nil || port == 0 {
+			continue
+		}
+		var config egressNodeConfig
+		_ = json.Unmarshal([]byte(configJSON), &config)
+		config.Protocol = protocol
+		config.Server = host
+		config.Port = port
+		config.Username = username
+		config.Password = password
+		if strings.Contains(name, server) {
+			config.Name = fmt.Sprintf("%s %s:%d", protocol, host, port)
+		} else {
+			config.Name = name
+		}
+		fixes = append(fixes, broken{id: id, config: config})
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, fix := range fixes {
+		encoded, err := json.Marshal(fix.config)
+		if err != nil {
+			return err
+		}
+		if _, err := conn.ExecContext(ctx,
+			"UPDATE egress_nodes SET name=?, server=?, port=?, config_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+			fix.config.Name, fix.config.Server, fix.config.Port, string(encoded), fix.id); err != nil {
+			return err
+		}
+	}
+	return nil
 }

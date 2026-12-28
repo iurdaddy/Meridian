@@ -345,7 +345,13 @@ func xrayStreamSettings(config egressNodeConfig, legacy bool) map[string]interfa
 		if config.Fingerprint != "" {
 			tlsSettings["fingerprint"] = config.Fingerprint
 		}
-		if config.ALPN != "" {
+		if network == "ws" || network == "httpupgrade" {
+			// WebSocket upgrade only works over HTTP/1.1; a link that
+			// advertises h2 first (alpn=h2,http/1.1) gets h2 negotiated
+			// and the upgrade is reset. Local clients force http/1.1
+			// for ws, so do the same here.
+			tlsSettings["alpn"] = []string{"http/1.1"}
+		} else if config.ALPN != "" {
 			tlsSettings["alpn"] = strings.Split(config.ALPN, ",")
 		} else if config.Protocol == "hysteria2" {
 			tlsSettings["alpn"] = []string{"h3"}
@@ -703,9 +709,12 @@ func sanitizeKernelOutput(output string, config egressNodeConfig) string {
 	}
 	lines := []string{}
 	for _, line := range strings.Split(output, "\n") {
-		if trimmed := strings.TrimSpace(line); trimmed != "" {
-			lines = append(lines, trimmed)
+		trimmed := strings.TrimSpace(line)
+		// Deprecation warnings/info bury the real failure line.
+		if trimmed == "" || strings.Contains(trimmed, "[Warning]") || strings.Contains(trimmed, "[Info]") {
+			continue
 		}
+		lines = append(lines, trimmed)
 	}
 	if len(lines) > 3 {
 		lines = lines[len(lines)-3:]

@@ -132,3 +132,57 @@ func TestEgressGroupToggleAndTestResults(t *testing.T) {
 		t.Fatalf("after re-probe records=%+v err=%v", records, err)
 	}
 }
+
+// .105: base64 whole-link socks5 form, ws ALPN forced to http/1.1,
+// and repair of nodes imported with the blob as server.
+func TestEgressBase64Socks5AndWSALPN(t *testing.T) {
+	// socks5://base64(user:pass@host:port)
+	config, err := parseEgressNodeLink("socks5://dXNlcjpwYXNzQGV4YW1wbGUuY29tOjIwOTU=#my-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.Server != "example.com" || config.Port != 2095 || config.Username != "user" || config.Password != "pass" || config.Name != "my-node" {
+		t.Fatalf("base64 socks5 parsed wrong: %+v", config)
+	}
+	// Plain hostname must not be mistaken for the base64 form.
+	config, err = parseEgressNodeLink("socks5://proxy.example.com:1080")
+	if err != nil || config.Server != "proxy.example.com" || config.Port != 1080 {
+		t.Fatalf("plain socks5 parsed wrong: %+v err=%v", config, err)
+	}
+
+	stream := xrayStreamSettings(egressNodeConfig{
+		Protocol: "vless", Server: "example.com", Port: 2087,
+		Security: "tls", Network: "ws", Host: "example.com", Path: "/vm",
+		ALPN: "h2,http/1.1",
+	}, false)
+	tlsSettings := stream["tlsSettings"].(map[string]interface{})
+	alpn := tlsSettings["alpn"].([]string)
+	if len(alpn) != 1 || alpn[0] != "http/1.1" {
+		t.Fatalf("ws alpn = %v, want [http/1.1]", alpn)
+	}
+
+	// Repair: a node stored with the blob as server gets fixed by
+	// reopening the database (migration).
+	app := newTestApp(t)
+	if _, err := app.db.db.Exec(`INSERT INTO egress_nodes (name, protocol, server, port, source, config_json)
+		VALUES ('socks5 dXNlcjpwYXNzQGV4YW1wbGUuY29tOjIwOTU=:1080','socks5','dXNlcjpwYXNzQGV4YW1wbGUuY29tOjIwOTU=',1080,'manual','{"protocol":"socks5","server":"dXNlcjpwYXNzQGV4YW1wbGUuY29tOjIwOTU=","port":1080}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.db.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := app.db.listEgressNodes()
+	if err != nil || len(nodes) != 1 {
+		t.Fatalf("nodes=%v err=%v", nodes, err)
+	}
+	if nodes[0].Server != "example.com" || nodes[0].Port != 2095 {
+		t.Fatalf("repaired node wrong: %+v", nodes[0])
+	}
+	full, err := app.db.getEgressNode(nodes[0].ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(full.configJSON, `"username":"user"`) {
+		t.Fatalf("repaired config missing username: %s", full.configJSON)
+	}
+}

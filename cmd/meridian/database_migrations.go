@@ -362,6 +362,9 @@ func (d *DB) migrateOnce() error {
 	if err := migrateEgressSubscriptions(ctx, conn); err != nil {
 		return err
 	}
+	if err := repairBase64ProxyNodes(ctx, conn); err != nil {
+		return err
+	}
 	var reminderColumn int
 	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('site_accounts') WHERE name='reminder_days'").Scan(&reminderColumn); err != nil {
 		return err

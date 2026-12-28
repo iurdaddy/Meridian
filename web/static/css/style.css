@@ -6248,3 +6248,11 @@ button.egress-picker-summary-card { cursor: pointer; touch-action: manipulation;
 .egress-picker-item-name { flex: 0 1 auto; min-width: 0; }
 .egress-picker-check { flex: none; font-size: 11px; font-weight: 600; line-height: 1; color: var(--blue); background: var(--blue-dim); border: 1px solid rgba(106,166,255,.45); border-radius: 999px; padding: 3px 7px; white-space: nowrap; }
 .egress-picker-item-side .egress-tested-at { text-align: right; }
+
+/* Picker per-group small test button (.105): right of group title,
+   above the latency column. No blur. */
+.egress-picker-group-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 12px 0 6px; }
+.egress-picker-group-head:first-child { margin-top: 2px; }
+.egress-picker-group-head .egress-picker-group-title { margin: 0; }
+.egress-picker-group-test { flex: none; background: none; border: 0; color: var(--blue); font-size: 12.5px; padding: 4px 2px; min-height: 28px; touch-action: manipulation; cursor: pointer; white-space: nowrap; }
+.egress-picker-group-test:disabled { color: var(--white-38); cursor: default; }

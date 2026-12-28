@@ -1465,15 +1465,15 @@ function egressPickerItems(data, site) {
   const nodeItem = node => item(`node:${node.id}`, node.name,
     (node.protocol || '代理节点') + (egressNodeGroupEnabled(data, node) ? '' : ' · 分组已关闭'),
     egressLatencyOf('node', node.id, site.site_id));
-  const groups = [{ title: '本机', items: [item('direct:0', '本机直连', '不走代理', null)] }];
-  if (routes.length) groups.push({ title: '反代线路', items: routes });
+  const groups = [{ key: 'direct', title: '本机', items: [item('direct:0', '本机直连', '不走代理', null)] }];
+  if (routes.length) groups.push({ key: 'routes', title: '反代线路', items: routes });
   egressNodeGroups(data).forEach(group => {
     const enabled = egressGroupEnabled(data, group);
     const items = group.nodes
       .filter(node => enabled || `node:${node.id}` === current)
       .map(nodeItem)
       .sort((a, b) => egressLatencyRank(a.result) - egressLatencyRank(b.result));
-    if (items.length) groups.push({ title: '代理节点 · ' + (group.sub ? group.sub.name : '手动导入'), items });
+    if (items.length) groups.push({ key: group.key, title: '代理节点 · ' + (group.sub ? group.sub.name : '手动导入'), items });
   });
   return groups;
 }
@@ -1508,21 +1508,28 @@ function egressPickerSummaryHTML(data, site) {
     ${fastestCard}
   </div>`;
 }
+let egressPickerGroupTesting = null; // {key, done, total} while a group test runs
 function egressPickerListHTML(data, site, keyword, filter = 'all') {
   const kw = keyword.trim().toLowerCase();
   const groups = egressPickerItems(data, site).map(group => ({
+    key: group.key,
     title: group.title,
     items: group.items.filter(it =>
       (filter === 'all' || it.kind === filter || it.kind === 'direct') &&
       (!kw || `${it.label} ${it.meta}`.toLowerCase().includes(kw))),
   })).filter(group => group.items.length);
   if (!groups.length) return '<p class="access-empty">没有匹配的线路或节点。</p>';
-  return groups.map(group => `<div class="egress-picker-group-title">${esc(group.title)}</div>` +
+  return groups.map(group => {
+    const testing = egressPickerGroupTesting && egressPickerGroupTesting.key === group.key;
+    const testButton = group.key === 'direct' ? '' :
+      `<button type="button" class="egress-picker-group-test" data-egress-picker-group-test="${esc(group.key)}"${egressPickerGroupTesting ? ' disabled' : ''}>${testing ? `测速中 ${egressPickerGroupTesting.done}/${egressPickerGroupTesting.total}` : '一键测速'}</button>`;
+    return `<div class="egress-picker-group-head"><span class="egress-picker-group-title">${esc(group.title)}</span>${testButton}</div>` +
     group.items.map(it => `<button type="button" class="egress-picker-item${it.current ? ' is-current' : ''}${it.result && !it.result.ok ? ' is-unreachable' : ''}" data-egress-pick="${it.value}">
       <span class="egress-picker-item-main"><span class="egress-picker-item-name-line"><span class="egress-picker-item-name">${esc(it.label)}</span>${it.current ? '<span class="egress-picker-check">✓ 当前</span>' : ''}</span>
       <span class="egress-picker-item-meta">${esc(it.meta)}</span></span>
       <span class="egress-picker-item-side">${it.value === 'direct:0' ? '' : `<span class="egress-picker-latency${egressLatencyClass(it.result)}">${esc(egressLatencyText(it.result))}</span>${egressTestedAtLabel(it.result) ? `<span class="egress-tested-at">${esc(egressTestedAtLabel(it.result))}</span>` : ''}`}</span>
-    </button>`).join('')).join('');
+    </button>`).join('');
+  }).join('');
 }
 let egressPickerOpen = false;
 function openEgressPicker(page, siteID) {
@@ -1558,6 +1565,7 @@ function openEgressPicker(page, siteID) {
   const close = () => {
     if (settled || confirming) return;
     settled = true;
+    egressPickerGroupTesting = null;
     egressPickerOpen = false;
     egressPickerSiteID = 0;
     document.removeEventListener('keydown', onKey, true);
@@ -1615,7 +1623,36 @@ function openEgressPicker(page, siteID) {
     };
   });
   let pickerFilter = 'all';
-  const repaintList = () => { if (!settled) { summaryWrap.innerHTML = egressPickerSummaryHTML(data, site); list.innerHTML = egressPickerListHTML(data, site, search.value, pickerFilter); bindItems(); } };
+  let testing = false;
+  // Per-group 一键测速 (.105): small text button at the right of each
+  // group title, above the latency column; tests only that group.
+  const bindGroupTests = () => overlay.querySelectorAll('[data-egress-picker-group-test]').forEach(button => {
+    button.onclick = async () => {
+      if (testing || settled) return;
+      const group = egressPickerItems(data, site).find(item => item.key === button.dataset.egressPickerGroupTest);
+      if (!group) return;
+      const targets = group.items.filter(it => it.kind !== 'direct')
+        .map(it => { const [type, id] = it.value.split(':'); return { type, id: Number(id) }; });
+      if (!targets.length) return;
+      testing = true;
+      egressPickerGroupTesting = { key: group.key, done: 0, total: targets.length };
+      repaintList();
+      const queue = [...targets];
+      const worker = async () => {
+        while (queue.length) {
+          const target = queue.shift();
+          await egressTestOne(target.type, target.id, site.site_id);
+          egressPickerGroupTesting.done++;
+          repaintList();
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(8, targets.length) }, worker));
+      testing = false;
+      egressPickerGroupTesting = null;
+      if (!settled) { repaintList(); paintEgress(page); }
+    };
+  });
+  const repaintList = () => { if (!settled) { summaryWrap.innerHTML = egressPickerSummaryHTML(data, site); list.innerHTML = egressPickerListHTML(data, site, search.value, pickerFilter); bindItems(); bindGroupTests(); } };
   search.oninput = repaintList;
   overlay.querySelectorAll('[data-egress-picker-filter]').forEach(chip => {
     chip.onclick = () => {
@@ -1625,12 +1662,12 @@ function openEgressPicker(page, siteID) {
     };
   });
   bindItems();
+  bindGroupTests();
   // Manual speed test only: the 一键测速 button tests every route +
   // node (concurrent, cached in the latency maps), repainting as
   // results land so sorting settles. Nothing runs on open.
   const testAllButton = overlay.querySelector('.egress-picker-test-all');
   const progress = overlay.querySelector('.egress-picker-progress');
-  let testing = false;
   testAllButton.onclick = async () => {
     if (testing || settled) return;
     const targets = [
