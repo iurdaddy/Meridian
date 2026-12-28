@@ -1367,9 +1367,7 @@ function openEgressRouteEditor(page, route) {
   // iOS: after the keyboard dismisses the sheet shifts, and the tap's
   // click can land on the overlay instead of the button. pointerup on
   // the button itself still fires, so save from there too.
-  let savePointerDown = false;
-  saveButton.addEventListener('pointerdown', () => { savePointerDown = true; });
-  saveButton.addEventListener('pointerup', () => { if (savePointerDown) { savePointerDown = false; doSaveRoute(); } });
+  saveButton.addEventListener('pointerup', () => doSaveRoute());
 }
 
 function egressNodeRows(nodes, kernel) {

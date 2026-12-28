@@ -23,10 +23,17 @@ const Toast = {
 // ends on the backdrop itself.
 window.bindBackdropClose = function(overlay, close) {
   let downOnBackdrop = false;
-  overlay.addEventListener('pointerdown', event => { downOnBackdrop = event.target === overlay; });
+  let upOnBackdrop = false;
+  overlay.addEventListener('pointerdown', event => { downOnBackdrop = event.target === overlay; upOnBackdrop = false; });
+  overlay.addEventListener('pointerup', event => { upOnBackdrop = event.target === overlay; });
   overlay.addEventListener('click', event => {
-    if (downOnBackdrop && event.target === overlay) close();
+    // The sheet moves while the keyboard dismisses: a tap aimed at a
+    // button can start on the backdrop and end on the button (click
+    // target is then the overlay). Only a press that both starts and
+    // ends on the backdrop counts as tap-outside-to-close.
+    if (downOnBackdrop && upOnBackdrop && event.target === overlay) close();
     downOnBackdrop = false;
+    upOnBackdrop = false;
   });
 };
 
