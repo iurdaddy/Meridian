@@ -222,6 +222,8 @@ const API = {
   updateEgressSubscription(id, data) { return this.request('PUT', '/api/egress/subscriptions/' + encodeURIComponent(id), data); },
   deleteEgressSubscription(id) { return this.request('DELETE', '/api/egress/subscriptions/' + encodeURIComponent(id)); },
   refreshEgressSubscription(id) { return this.request('POST', '/api/egress/subscriptions/' + encodeURIComponent(id) + '/refresh', {}); },
+  setEgressSubscriptionEnabled(id, enabled) { return this.request('PUT', '/api/egress/subscriptions/' + encodeURIComponent(id) + '/enabled', { enabled }); },
+  setEgressManualGroupEnabled(enabled) { return this.request('PUT', '/api/egress/manual-group', { enabled }); },
   updateEgressNode(id, data) { return this.request('PUT', '/api/egress/nodes/' + encodeURIComponent(id), data); },
   deleteEgressNode(id) { return this.request('DELETE', '/api/egress/nodes/' + encodeURIComponent(id)); },
   deleteEgressSubscriptionNodes() { return this.request('DELETE', '/api/egress/nodes/subscription'); },

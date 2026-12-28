@@ -546,12 +546,15 @@ func (a *App) egressOverview() (map[string]interface{}, error) {
 		assignments = append(assignments, assignment)
 	}
 	subscriptions, _ := a.db.listEgressSubscriptions()
+	testResults, _ := a.db.listEgressTestResults()
 	return map[string]interface{}{
-		"routes":        routes,
-		"nodes":         nodes,
-		"assignments":   assignments,
-		"kernel":        egressKernelStatus(a.db),
-		"subscriptions": subscriptions,
+		"routes":               routes,
+		"nodes":                nodes,
+		"assignments":          assignments,
+		"kernel":               egressKernelStatus(a.db),
+		"subscriptions":        subscriptions,
+		"manual_group_enabled": a.db.egressManualGroupEnabled(),
+		"test_results":         testResults,
 	}, nil
 }
 
@@ -620,6 +623,12 @@ func (a *App) handleEgress(w http.ResponseWriter, r *http.Request) {
 		if id, ok := egressPathID(w, a, parts[1]); ok {
 			a.handleEgressSubscriptionDelete(w, r, id)
 		}
+	case len(parts) == 3 && parts[0] == "subscriptions" && parts[2] == "enabled" && r.Method == http.MethodPut:
+		if id, ok := egressPathID(w, a, parts[1]); ok {
+			a.handleEgressSubscriptionEnabled(w, r, id)
+		}
+	case len(parts) == 1 && parts[0] == "manual-group" && r.Method == http.MethodPut:
+		a.handleEgressManualGroupEnabled(w, r)
 	case len(parts) == 3 && parts[0] == "subscriptions" && parts[2] == "refresh" && r.Method == http.MethodPost:
 		if id, ok := egressPathID(w, a, parts[1]); ok {
 			a.handleEgressSubscriptionRefresh(w, r, id)
@@ -750,6 +759,70 @@ func (a *App) handleEgressRouteDelete(w http.ResponseWriter, r *http.Request, id
 	a.jsonOK(w, map[string]bool{"deleted": true})
 }
 
+
+// --- persisted speed-test results (.104): probes run server-side, so
+// the last result + time are stored and shown after refresh/page
+// switch. mode=host is the route/node itself, mode=chain is the full
+// path to a site's upstream (site_id set). ---
+
+type egressTestResult struct {
+	EgressType string `json:"egress_type"`
+	EgressID   int64  `json:"egress_id"`
+	SiteID     int64  `json:"site_id"`
+	Mode       string `json:"mode"`
+	OK         bool   `json:"ok"`
+	LatencyMS  int64  `json:"latency_ms"`
+	Error      string `json:"error"`
+	TestedAt   string `json:"tested_at"`
+}
+
+func (d *DB) listEgressTestResults() ([]egressTestResult, error) {
+	rows, err := d.db.Query(`SELECT egress_type, egress_id, site_id, mode, ok, latency_ms, error, tested_at
+		FROM egress_test_results ORDER BY tested_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	results := []egressTestResult{}
+	for rows.Next() {
+		var result egressTestResult
+		var ok int
+		if err := rows.Scan(&result.EgressType, &result.EgressID, &result.SiteID, &result.Mode,
+			&ok, &result.LatencyMS, &result.Error, &result.TestedAt); err != nil {
+			return nil, err
+		}
+		result.OK = ok == 1
+		results = append(results, result)
+	}
+	return results, rows.Err()
+}
+
+// saveEgressTestResult records one probe outcome and stamps tested_at
+// (UTC RFC3339; the panel formats it in local time) into the response.
+func (a *App) saveEgressTestResult(egressType string, egressID, siteID int64, mode string, result map[string]interface{}) {
+	testedAt := time.Now().UTC().Format(time.RFC3339)
+	result["tested_at"] = testedAt
+	ok, _ := result["ok"].(bool)
+	var latency int64
+	switch value := result["latency_ms"].(type) {
+	case int64:
+		latency = value
+	case int:
+		latency = int64(value)
+	case float64:
+		latency = int64(value)
+	}
+	errText, _ := result["error"].(string)
+	if len(errText) > 300 {
+		errText = errText[:300]
+	}
+	_, _ = a.db.db.Exec(`INSERT INTO egress_test_results (egress_type, egress_id, site_id, mode, ok, latency_ms, error, tested_at)
+		VALUES (?,?,?,?,?,?,?,?)
+		ON CONFLICT(egress_type, egress_id, site_id, mode) DO UPDATE SET
+			ok=excluded.ok, latency_ms=excluded.latency_ms, error=excluded.error, tested_at=excluded.tested_at`,
+		egressType, egressID, siteID, mode, sqliteBool(ok), latency, errText, testedAt)
+}
+
 // handleEgressRouteTest has two modes. Host mode (反代线路 page, no site)
 // probes only the route service itself: any HTTP answer from the route host
 // proves the line is up, no upstream expansion and no site assignment
@@ -785,6 +858,7 @@ func (a *App) handleEgressRouteTest(w http.ResponseWriter, r *http.Request, id i
 		result := probeEgressURLAnyStatus(r.Context(), origin, nil)
 		result["mode"] = "host"
 		result["url"] = origin
+		a.saveEgressTestResult(egressTypeRoute, id, 0, "host", result)
 		a.jsonOK(w, result)
 		return
 	}
@@ -822,6 +896,7 @@ func (a *App) handleEgressRouteTest(w http.ResponseWriter, r *http.Request, id i
 	result := probeEgressURL(r.Context(), probe.String(), nil)
 	result["mode"] = "chain"
 	result["url"] = probe.String()
+	a.saveEgressTestResult(egressTypeRoute, id, req.SiteID, "chain", result)
 	a.jsonOK(w, result)
 }
 
@@ -989,7 +1064,14 @@ func (a *App) handleEgressNodeTest(w http.ResponseWriter, r *http.Request, id in
 	}
 	dial, err := egressNodeDialer(a.db, *node)
 	if err != nil {
-		a.jsonOK(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		result := map[string]interface{}{"ok": false, "error": err.Error()}
+		mode := "host"
+		if req.SiteID > 0 {
+			mode = "chain"
+		}
+		result["mode"] = mode
+		a.saveEgressTestResult(egressTypeNode, id, req.SiteID, mode, result)
+		a.jsonOK(w, result)
 		return
 	}
 	if req.SiteID > 0 {
@@ -1011,11 +1093,13 @@ func (a *App) handleEgressNodeTest(w http.ResponseWriter, r *http.Request, id in
 		result := probeEgressURL(r.Context(), probeURLs[0], dial)
 		result["mode"] = "chain"
 		result["url"] = probeURLs[0]
+		a.saveEgressTestResult(egressTypeNode, id, req.SiteID, "chain", result)
 		a.jsonOK(w, result)
 		return
 	}
 	result := probeEgressURL(r.Context(), "https://cp.cloudflare.com/generate_204", dial)
 	result["mode"] = "host"
+	a.saveEgressTestResult(egressTypeNode, id, 0, "host", result)
 	a.jsonOK(w, result)
 }
 
@@ -1043,6 +1127,12 @@ func (a *App) handleEgressAssignment(w http.ResponseWriter, r *http.Request, sit
 	if err := a.db.validateEgressAssignment(egressType, egressID, site.PathPrefix); err != nil {
 		a.jsonErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if egressType == egressTypeNode && !(site.EgressType == egressTypeNode && site.EgressID == egressID) {
+		if node, err := a.db.getEgressNode(egressID, false); err == nil && !a.db.egressNodeGroupEnabled(*node) {
+			a.jsonErr(w, http.StatusBadRequest, "这个节点所在的分组已关闭，先打开分组开关再选择")
+			return
+		}
 	}
 	site.EgressType = egressType
 	site.EgressID = egressID

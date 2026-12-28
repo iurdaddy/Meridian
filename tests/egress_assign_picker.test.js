@@ -129,9 +129,9 @@ test('assign scheme B + picker merged .95: double-column cards, summary cards, g
   assert.match(js, /当前出口/);
   assert.match(js, /测速最快/);
   assert.match(js, /点一键测速后显示/);
-  // group order routes -> nodes -> 本机
-  const groups = js.slice(js.indexOf("title: '反代线路', items: routes"));
-  assert.ok(groups.indexOf("title: '代理节点'") < groups.indexOf("title: '本机'"));
+  // group order since .104: 本机直连 first, then routes, then proxy
+  // groups by subscription/manual (asserted in the .104 test below)
+  assert.match(js, /title: '本机', items: \[item\('direct:0', '本机直连'/);
   assert.match(css, /\.egress-picker-summary \{ display: grid; grid-template-columns: 1fr 1fr;/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
@@ -161,5 +161,32 @@ test('assign .103: cancel switch confirmation returns to picker', () => {
   assert.ok(pick.indexOf('confirming = true;') < pick.indexOf('await confirmDialog'));
   assert.ok(pick.indexOf('await confirmDialog') < pick.indexOf('if (!accepted) return;'));
   assert.ok(pick.indexOf('if (!accepted) return;') < pick.indexOf('close();'));
+  assert.doesNotMatch(css, /backdrop-filter/);
+});
+
+test('egress .104: group switches, per-group test, persisted results, picker grouping', () => {
+  // green iOS-style switch on every group header, disabled greyed + note
+  assert.match(js, /data-egress-group-enabled=/);
+  assert.match(js, /已关闭 · 节点不在站点分配里显示/);
+  assert.match(css, /\.egress-group-switch input:checked \+ span \{ background: #34c759; \}/);
+  assert.match(css, /\.egress-group-card\.is-disabled/);
+  // per-group 一键测速, disabled groups skipped everywhere
+  assert.match(js, /data-egress-group-test=/);
+  assert.match(js, /egressNodeGroupEnabled\(data, node\)/);
+  assert.match(js, /所有分组都已关闭/);
+  // persisted results seeded from overview, 上次测速时间 shown
+  assert.match(js, /function egressSeedTestResults\(data\)/);
+  assert.match(js, /上次测速 /);
+  assert.match(js, /egressTestedAtLabel/);
+  // picker: 本机直连 first, routes, proxy nodes grouped by subscription
+  const items = js.slice(js.indexOf('function egressPickerItems'));
+  assert.ok(items.indexOf("title: '本机'") < items.indexOf("title: '反代线路'"));
+  assert.ok(items.indexOf("title: '反代线路'") < items.indexOf("'代理节点 · '"));
+  assert.match(js, /'代理节点 · ' \+ \(group\.sub \? group\.sub\.name : '手动导入'\)/);
+  // small current pill after the name
+  assert.match(css, /\.egress-picker-check \{[^}]*font-size: 11px;[^}]*border-radius: 999px;/);
+  // long node names ellipsize, buttons never squeeze
+  assert.match(css, /\.egress-node-name-line \{ overflow: hidden; min-width: 0; \}/);
+  assert.match(css, /\.egress-node-actions \{ flex: none; \}/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });

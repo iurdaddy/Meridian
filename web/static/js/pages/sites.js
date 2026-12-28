@@ -1476,9 +1476,17 @@ async function showSiteModal(site) {
   const primaryTarget = splitUpstreamTargetAddress(isEdit ? site.target_url : '', 'https');
   const egressCurrent = isEdit ? `${site.egress_type || 'direct'}:${site.egress_id || 0}` : 'direct:0';
   const egressOption = (value, label) => `<option value="${value}" ${value === egressCurrent ? 'selected' : ''}>${esc(label)}</option>`;
+  // Nodes in a switched-off group are hidden here too (.104), except
+  // the site's current node so editing other fields keeps its exit.
+  const egressNodeVisible = node => {
+    if (`node:${node.id}` === egressCurrent) return true;
+    if (!node.subscription_id) return egressOverview.manual_group_enabled !== false;
+    const sub = (egressOverview.subscriptions || []).find(item => item.id === node.subscription_id);
+    return !sub || sub.enabled !== false;
+  };
   const egressOptions = egressOption('direct:0', '本机直连')
     + (egressOverview.routes || []).map(route => egressOption(`route:${route.id}`, `反代线路 · ${route.name}${route.enabled ? '' : '（已停用）'}`)).join('')
-    + (egressOverview.nodes || []).map(node => egressOption(`node:${node.id}`, `节点 · ${node.name}${node.enabled ? '' : '（已停用）'}`)).join('');
+    + (egressOverview.nodes || []).filter(egressNodeVisible).map(node => egressOption(`node:${node.id}`, `节点 · ${node.name}${node.enabled ? '' : '（已停用）'}`)).join('');
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-body').innerHTML = `
     <div class="site-modal-tabs" id="site-modal-tabs" role="tablist">

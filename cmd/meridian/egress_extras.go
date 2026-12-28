@@ -102,6 +102,7 @@ type egressSubscription struct {
 	ID            int64  `json:"id"`
 	Name          string `json:"name"`
 	URLMasked     string `json:"url_masked"`
+	Enabled       bool   `json:"enabled"`
 	IntervalHours int    `json:"interval_hours"`
 	LastUpdatedAt string `json:"last_updated_at"`
 	LastError     string `json:"last_error"`
@@ -127,7 +128,9 @@ func scanEgressSubscription(rows interface {
 }) (egressSubscription, error) {
 	var sub egressSubscription
 	var lastUpdated *string
-	err := rows.Scan(&sub.ID, &sub.Name, &sub.url, &sub.IntervalHours, &lastUpdated, &sub.LastError, &sub.NodeCount)
+	var enabled int
+	err := rows.Scan(&sub.ID, &sub.Name, &sub.url, &enabled, &sub.IntervalHours, &lastUpdated, &sub.LastError, &sub.NodeCount)
+	sub.Enabled = enabled == 1
 	if lastUpdated != nil {
 		sub.LastUpdatedAt = *lastUpdated
 	}
@@ -135,7 +138,7 @@ func scanEgressSubscription(rows interface {
 	return sub, err
 }
 
-const egressSubscriptionColumns = `s.id, s.name, s.url, s.interval_hours, s.last_updated_at, s.last_error,
+const egressSubscriptionColumns = `s.id, s.name, s.url, s.enabled, s.interval_hours, s.last_updated_at, s.last_error,
 	(SELECT COUNT(*) FROM egress_nodes n WHERE n.subscription_id=s.id)`
 
 func (d *DB) listEgressSubscriptions() ([]egressSubscription, error) {
@@ -537,4 +540,66 @@ func (a *App) runEgressSubscriptionScheduler(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// --- group visibility toggles (.104): a disabled subscription/manual
+// group hides its nodes from the exit picker and speed tests. Sites
+// already using a node in a disabled group keep working; only new
+// assignments to those nodes are refused. ---
+
+func (d *DB) egressManualGroupEnabled() bool {
+	var enabled int
+	if err := d.db.QueryRow("SELECT egress_manual_group_enabled FROM system_settings WHERE id=1").Scan(&enabled); err != nil {
+		return true
+	}
+	return enabled == 1
+}
+
+// egressNodeGroupEnabled reports whether the node's group (its
+// subscription, or the manual group) is switched on.
+func (d *DB) egressNodeGroupEnabled(node egressNode) bool {
+	if node.SubscriptionID == 0 {
+		return d.egressManualGroupEnabled()
+	}
+	var enabled int
+	if err := d.db.QueryRow("SELECT enabled FROM egress_subscriptions WHERE id=?", node.SubscriptionID).Scan(&enabled); err != nil {
+		return true
+	}
+	return enabled == 1
+}
+
+func (a *App) handleEgressSubscriptionEnabled(w http.ResponseWriter, r *http.Request, id int64) {
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := decodeJSONBody(w, r, &req); err != nil || req.Enabled == nil {
+		a.jsonErr(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	if _, err := a.db.getEgressSubscriptionByID(id); err != nil {
+		a.jsonErr(w, http.StatusNotFound, "订阅不存在")
+		return
+	}
+	if _, err := a.db.db.Exec("UPDATE egress_subscriptions SET enabled=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+		sqliteBool(*req.Enabled), id); err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	a.egressSubscriptionOverview(w, map[string]interface{}{"subscription_id": id, "enabled": *req.Enabled})
+}
+
+func (a *App) handleEgressManualGroupEnabled(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := decodeJSONBody(w, r, &req); err != nil || req.Enabled == nil {
+		a.jsonErr(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	if _, err := a.db.db.Exec("UPDATE system_settings SET egress_manual_group_enabled=?, updated_at=CURRENT_TIMESTAMP WHERE id=1",
+		sqliteBool(*req.Enabled)); err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	a.egressSubscriptionOverview(w, map[string]interface{}{"manual_group_enabled": *req.Enabled})
 }

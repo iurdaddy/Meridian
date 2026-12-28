@@ -6216,3 +6216,35 @@ button.egress-picker-summary-card { cursor: pointer; touch-action: manipulation;
 .egress-group-actions .access-unblock-btn { flex: 1 1 0; min-height: 40px; touch-action: manipulation; }
 .egress-group-body .settings-field { margin-top: 10px; }
 .egress-group-body textarea.form-input { font-size: 16px; width: 100%; box-sizing: border-box; }
+
+/* 分组开关 + 每组测速 + 测速结果保存 (.104). No blur. */
+.egress-group-head { cursor: default; }
+.egress-group-toggle { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; background: none; border: 0; color: var(--white); padding: 0; text-align: left; min-height: 48px; touch-action: manipulation; cursor: pointer; }
+.egress-group-count-btn { flex: none; background: none; border: 0; color: inherit; padding: 0 0 0 4px; min-height: 48px; touch-action: manipulation; cursor: pointer; }
+.egress-group-switch { position: relative; flex: none; display: inline-flex; align-items: center; cursor: pointer; padding: 6px 2px; touch-action: manipulation; }
+.egress-group-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.egress-group-switch span { position: relative; display: block; width: 46px; height: 28px; border-radius: 999px; background: #3a3f47; transition: background .18s ease; }
+.egress-group-switch span::after { content: ""; position: absolute; left: 2px; top: 2px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .18s ease; }
+.egress-group-switch input:checked + span { background: #34c759; }
+.egress-group-switch input:checked + span::after { transform: translateX(18px); }
+.egress-group-switch input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 3px; }
+.egress-group-card.is-disabled .egress-group-title,
+.egress-group-card.is-disabled .egress-group-count { color: var(--white-38); }
+.egress-group-card.is-disabled .egress-group-nodes { opacity: .55; }
+.egress-group-disabled-note { font-size: 12px; color: var(--white-38); padding: 0 0 10px; }
+.egress-group-actions.is-single .access-unblock-btn { flex: 0 1 auto; min-width: 132px; padding-left: 18px; padding-right: 18px; }
+.egress-group-actions .access-unblock-btn:disabled { opacity: .45; }
+.egress-tested-at { font-size: 11px; color: var(--white-38); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.egress-tested-at:empty { display: none; }
+.egress-route-card-probe { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.egress-route-card-probe.is-bad { align-items: flex-end; }
+/* Long node names ellipsize; protocol/buttons never squeeze (.104) */
+.egress-node-name-line { overflow: hidden; min-width: 0; }
+.egress-node-name { flex: 0 1 auto; }
+.egress-node-actions { flex: none; }
+.egress-node-actions .access-unblock-btn { flex: none; white-space: nowrap; }
+/* Picker: name + small current pill, latency + tested time (.104) */
+.egress-picker-item-name-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.egress-picker-item-name { flex: 0 1 auto; min-width: 0; }
+.egress-picker-check { flex: none; font-size: 11px; font-weight: 600; line-height: 1; color: var(--blue); background: var(--blue-dim); border: 1px solid rgba(106,166,255,.45); border-radius: 999px; padding: 3px 7px; white-space: nowrap; }
+.egress-picker-item-side .egress-tested-at { text-align: right; }

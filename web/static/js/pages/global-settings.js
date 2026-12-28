@@ -1143,6 +1143,42 @@ function egressSaveCollapsedGroups() {
   try { localStorage.setItem(EGRESS_COLLAPSED_GROUPS_KEY, JSON.stringify([...(egressCollapsedGroups || [])])); } catch (e) {}
 }
 
+// Persisted speed-test results (.104): probes run on the server, the
+// overview carries the last result + time for every route/node/chain.
+// Merge by tested_at so a just-finished local probe is never rolled
+// back by a stale overview paint.
+function egressSeedTestResults(data) {
+  (data.test_results || []).forEach(record => {
+    const probe = { ok: !!record.ok, latency_ms: record.latency_ms, error: record.error || '', tested_at: record.tested_at, mode: record.mode };
+    let map, key;
+    if (record.mode === 'chain') { map = egressChainLatency; key = egressChainKey(record.egress_type, record.egress_id, record.site_id); }
+    else if (record.egress_type === 'route') { map = egressRouteLatency; key = record.egress_id; }
+    else { map = egressNodeLatency; key = record.egress_id; }
+    const current = map[key];
+    if (!current || String(probe.tested_at || '') >= String(current.tested_at || '')) map[key] = probe;
+  });
+}
+function egressTestedAtLabel(result) {
+  if (!result || !result.tested_at) return '';
+  const when = new Date(result.tested_at);
+  if (Number.isNaN(when.getTime())) return '';
+  const pad = value => String(value).padStart(2, '0');
+  const now = new Date();
+  const sameDay = when.getFullYear() === now.getFullYear() && when.getMonth() === now.getMonth() && when.getDate() === now.getDate();
+  return '上次测速 ' + (sameDay ? '' : `${when.getMonth() + 1}-${when.getDate()} `) + `${pad(when.getHours())}:${pad(when.getMinutes())}`;
+}
+// Group switch state (.104): subscription groups carry enabled from
+// the server; the manual group uses manual_group_enabled.
+function egressGroupEnabled(data, group) {
+  if (group.sub) return group.sub.enabled !== false;
+  return data.manual_group_enabled !== false;
+}
+function egressNodeGroupEnabled(data, node) {
+  if (!node.subscription_id) return data.manual_group_enabled !== false;
+  const sub = (data.subscriptions || []).find(item => item.id === node.subscription_id);
+  return !sub || sub.enabled !== false;
+}
+
 function renderEgressShell() {
   // Compressed original header (title/status/description/warning) is
   // painted with the data in paintEgress; detailed notes live behind
@@ -1190,7 +1226,7 @@ function egressRouteRows(routes) {
     return `<div class="egress-route-card">
     <div class="egress-route-card-head">
       <span class="egress-route-card-name" title="${esc(route.name)}">${esc(route.name)}</span>
-      <span class="egress-route-card-probe${probeCls}" data-egress-route-result="${route.id}">${esc(probeLabel)}</span>
+      <span class="egress-route-card-probe${probeCls}" data-egress-route-result="${route.id}">${esc(probeLabel)}${probe && egressTestedAtLabel(probe) ? `<span class="egress-tested-at">${esc(egressTestedAtLabel(probe))}</span>` : ''}</span>
     </div>
     <div class="egress-route-card-addr mono" title="${esc(egressRouteDisplayAddress(route))}">${esc(egressRouteDisplayAddress(route))}</div>
     <div class="egress-row-meta"><span class="egress-inuse-badge">${esc(egressRouteKindLabel(route))}</span><span class="egress-inuse-badge">${route.site_count ? `被 ${route.site_count} 个站点引用` : '未被引用'}</span>${route.enabled ? '' : '<span class="egress-status-badge is-off">已停用</span>'}</div>
@@ -1311,7 +1347,7 @@ function egressNodeRows(nodes, kernel) {
       : latency.ok ? `${latency.latency_ms} ms` : '不通';
     return `<div class="access-block-row egress-row egress-node-row">
     <span class="access-block-main"><span class="access-block-ip egress-node-name-line"><span class="egress-node-name" title="${esc(node.name)}">${esc(node.name)}</span><span class="egress-node-protocol">${esc(node.protocol)}</span></span>
-    <span class="egress-row-meta">${node.site_count ? `<span class="egress-inuse-badge">使用中·${node.site_count}个站点</span>` : ''}${meta.length ? `<span class="access-block-note">${esc(meta.join(' · '))}</span>` : ''}<span class="egress-node-latency${latency ? (latency.ok ? ' is-ok' : ' is-bad') : ''}" title="延迟（点测速更新）">${esc(latencyLabel)}</span></span></span>
+    <span class="egress-row-meta">${node.site_count ? `<span class="egress-inuse-badge">使用中·${node.site_count}个站点</span>` : ''}${meta.length ? `<span class="access-block-note">${esc(meta.join(' · '))}</span>` : ''}<span class="egress-node-latency${latency ? (latency.ok ? ' is-ok' : ' is-bad') : ''}" title="延迟（点测速更新）">${esc(latencyLabel)}</span><span class="egress-tested-at" data-egress-node-tested="${node.id}">${latency ? esc(egressTestedAtLabel(latency)) : ''}</span></span></span>
     <span class="egress-actions egress-node-actions">
       <button type="button" class="access-unblock-btn" data-egress-node-test="${node.id}">测速</button>
       <button type="button" class="access-unblock-btn danger" data-egress-node-delete="${node.id}">删除</button>
@@ -1373,8 +1409,9 @@ function egressSiteStatus(site) {
   if (site.egress_type === 'direct') return { dot: 'is-ok', html: '<span class="egress-site-status is-ok">状态 <b>正常</b></span>' };
   const result = egressLatencyOf(site.egress_type, site.egress_id, site.site_id);
   if (!result) return { dot: 'is-untested', html: `<button type="button" class="egress-site-status egress-health-badge-btn is-untested" data-egress-badge-test="${site.site_id}" title="点一下测当前出口">状态 <b>点我测速</b></button>` };
-  if (!result.ok) return { dot: 'is-bad', html: `<button type="button" class="egress-site-status egress-health-badge-btn is-bad" data-egress-badge-test="${site.site_id}" title="点一下重测当前出口">状态 <b>出口不通</b></button>` };
-  return { dot: 'is-ok', html: `<button type="button" class="egress-site-status egress-health-badge-btn is-ok" data-egress-badge-test="${site.site_id}" title="点一下重测当前出口">链路延迟 <b>${result.latency_ms}ms</b></button>` };
+  const tested = egressTestedAtLabel(result) ? ` <small class="egress-tested-at">${esc(egressTestedAtLabel(result))}</small>` : '';
+  if (!result.ok) return { dot: 'is-bad', html: `<button type="button" class="egress-site-status egress-health-badge-btn is-bad" data-egress-badge-test="${site.site_id}" title="点一下重测当前出口">状态 <b>出口不通</b>${tested}</button>` };
+  return { dot: 'is-ok', html: `<button type="button" class="egress-site-status egress-health-badge-btn is-ok" data-egress-badge-test="${site.site_id}" title="点一下重测当前出口">链路延迟 <b>${result.latency_ms}ms</b>${tested}</button>` };
 }
 function egressExitName(data, site) {
   if (site.egress_type === 'route') {
@@ -1423,14 +1460,22 @@ function egressPickerItems(data, site) {
   const routes = data.routes.map(route => item(`route:${route.id}`, route.name,
     egressRouteKindLabel(route) + (route.enabled ? '' : ' · 已停用'), egressLatencyOf('route', route.id, site.site_id)))
     .sort((a, b) => egressLatencyRank(a.result) - egressLatencyRank(b.result));
-  const nodes = data.nodes.map(node => item(`node:${node.id}`, node.name,
-    node.protocol || '代理节点', egressLatencyOf('node', node.id, site.site_id)))
-    .sort((a, b) => egressLatencyRank(a.result) - egressLatencyRank(b.result));
-  return [
-    { title: '反代线路', items: routes },
-    { title: '代理节点', items: nodes },
-    { title: '本机', items: [item('direct:0', '本机直连', '不走代理', null)] },
-  ];
+  // Proxy nodes grouped by subscription / manual import; a switched-off
+  // group is hidden, except the site's current node stays visible.
+  const nodeItem = node => item(`node:${node.id}`, node.name,
+    (node.protocol || '代理节点') + (egressNodeGroupEnabled(data, node) ? '' : ' · 分组已关闭'),
+    egressLatencyOf('node', node.id, site.site_id));
+  const groups = [{ title: '本机', items: [item('direct:0', '本机直连', '不走代理', null)] }];
+  if (routes.length) groups.push({ title: '反代线路', items: routes });
+  egressNodeGroups(data).forEach(group => {
+    const enabled = egressGroupEnabled(data, group);
+    const items = group.nodes
+      .filter(node => enabled || `node:${node.id}` === current)
+      .map(nodeItem)
+      .sort((a, b) => egressLatencyRank(a.result) - egressLatencyRank(b.result));
+    if (items.length) groups.push({ title: '代理节点 · ' + (group.sub ? group.sub.name : '手动导入'), items });
+  });
+  return groups;
 }
 // Picker top cards (.95): current exit + fastest from cached chain
 // tests. Fastest card carries data-egress-pick so tapping it goes
@@ -1447,7 +1492,7 @@ function egressPickerSummaryHTML(data, site) {
     ? `<button type="button" class="egress-picker-summary-card is-fastest" data-egress-pick="${fastest.value}">
         <span class="egress-picker-summary-label">测速最快</span>
         <span class="egress-picker-summary-name">${esc(fastest.label)}</span>
-        <span class="egress-picker-summary-latency is-ok">${fastest.result.latency_ms}ms${fastest.current ? ' · 已是当前' : ' · 点选切换'}</span>
+        <span class="egress-picker-summary-latency is-ok">${fastest.result.latency_ms}ms${fastest.current ? ' · 已是当前' : ' · 点选切换'}${egressTestedAtLabel(fastest.result) ? ` <small class="egress-tested-at">${esc(egressTestedAtLabel(fastest.result))}</small>` : ''}</span>
       </button>`
     : `<div class="egress-picker-summary-card is-fastest is-empty">
         <span class="egress-picker-summary-label">测速最快</span>
@@ -1458,7 +1503,7 @@ function egressPickerSummaryHTML(data, site) {
     <div class="egress-picker-summary-card is-current">
       <span class="egress-picker-summary-label">当前出口</span>
       <span class="egress-picker-summary-name">${esc(current ? current.label : egressExitName(data, site))}</span>
-      <span class="egress-picker-summary-latency${current && current.result ? egressLatencyClass(current.result) : ''}">${esc(currentLatency)}</span>
+      <span class="egress-picker-summary-latency${current && current.result ? egressLatencyClass(current.result) : ''}">${esc(currentLatency)}${current && egressTestedAtLabel(current.result) ? ` <small class="egress-tested-at">${esc(egressTestedAtLabel(current.result))}</small>` : ''}</span>
     </div>
     ${fastestCard}
   </div>`;
@@ -1474,9 +1519,9 @@ function egressPickerListHTML(data, site, keyword, filter = 'all') {
   if (!groups.length) return '<p class="access-empty">没有匹配的线路或节点。</p>';
   return groups.map(group => `<div class="egress-picker-group-title">${esc(group.title)}</div>` +
     group.items.map(it => `<button type="button" class="egress-picker-item${it.current ? ' is-current' : ''}${it.result && !it.result.ok ? ' is-unreachable' : ''}" data-egress-pick="${it.value}">
-      <span class="egress-picker-item-main"><span class="egress-picker-item-name">${esc(it.label)}</span>
+      <span class="egress-picker-item-main"><span class="egress-picker-item-name-line"><span class="egress-picker-item-name">${esc(it.label)}</span>${it.current ? '<span class="egress-picker-check">✓ 当前</span>' : ''}</span>
       <span class="egress-picker-item-meta">${esc(it.meta)}</span></span>
-      <span class="egress-picker-item-side">${it.current ? '<span class="egress-picker-check">✓ 当前</span>' : ''}<span class="egress-picker-latency${egressLatencyClass(it.result)}">${it.value === 'direct:0' ? '' : esc(egressLatencyText(it.result))}</span></span>
+      <span class="egress-picker-item-side">${it.value === 'direct:0' ? '' : `<span class="egress-picker-latency${egressLatencyClass(it.result)}">${esc(egressLatencyText(it.result))}</span>${egressTestedAtLabel(it.result) ? `<span class="egress-tested-at">${esc(egressTestedAtLabel(it.result))}</span>` : ''}`}</span>
     </button>`).join('')).join('');
 }
 let egressPickerOpen = false;
@@ -1590,7 +1635,7 @@ function openEgressPicker(page, siteID) {
     if (testing || settled) return;
     const targets = [
       ...data.routes.map(route => ({ type: 'route', id: route.id })),
-      ...data.nodes.map(node => ({ type: 'node', id: node.id })),
+      ...data.nodes.filter(node => egressNodeGroupEnabled(data, node)).map(node => ({ type: 'node', id: node.id })),
     ];
     if (!targets.length) return;
     testing = true;
@@ -1664,18 +1709,30 @@ function egressNodeGroupCards(data, kernel) {
     const expanded = egressGroupExpanded(group.key, index, searching);
     const title = group.sub ? group.sub.name : '手动导入';
     const count = searching ? group.visible.length : group.nodes.length;
+    const enabled = egressGroupEnabled(data, group);
+    const testButton = `<button type="button" class="access-unblock-btn" data-egress-group-test="${esc(group.key)}"${enabled ? '' : ' disabled title="分组已关闭，打开开关后再测速"'}>一键测速</button>`;
     const actions = group.sub
       ? `<div class="egress-group-actions">
+          ${testButton}
           <button type="button" class="access-unblock-btn" data-egress-sub-refresh="${group.sub.id}">立即更新</button>
           <button type="button" class="access-unblock-btn" data-egress-sub-edit="${group.sub.id}">编辑链接</button>
           <button type="button" class="access-unblock-btn danger" data-egress-sub-delete="${group.sub.id}">删除订阅</button>
         </div>`
-      : '';
-    return `<div class="egress-group-card${expanded ? ' is-open' : ''}">
-      <button type="button" class="egress-group-head" data-egress-group-toggle="${esc(group.key)}" aria-expanded="${expanded}">
-        <span class="egress-group-title">${esc(title)}</span>
-        <span class="egress-group-count">${count} <span class="egress-group-arrow">${expanded ? '⌄' : '›'}</span></span>
-      </button>
+      : `<div class="egress-group-actions is-single">${testButton}</div>`;
+    return `<div class="egress-group-card${expanded ? ' is-open' : ''}${enabled ? '' : ' is-disabled'}">
+      <div class="egress-group-head">
+        <button type="button" class="egress-group-toggle" data-egress-group-toggle="${esc(group.key)}" aria-expanded="${expanded}">
+          <span class="egress-group-title">${esc(title)}</span>
+        </button>
+        <label class="egress-group-switch" title="${enabled ? '关闭后这个分组的节点不在站点分配里显示' : '打开后这个分组的节点恢复显示'}">
+          <input type="checkbox" data-egress-group-enabled="${esc(group.key)}" aria-label="${esc(title)}分组开关"${enabled ? ' checked' : ''}>
+          <span></span>
+        </label>
+        <button type="button" class="egress-group-count-btn" data-egress-group-toggle="${esc(group.key)}" aria-expanded="${expanded}" aria-label="展开或折叠${esc(title)}">
+          <span class="egress-group-count">${count} <span class="egress-group-arrow">${expanded ? '⌄' : '›'}</span></span>
+        </button>
+      </div>
+      ${enabled ? '' : '<div class="egress-group-disabled-note">已关闭 · 节点不在站点分配里显示</div>'}
       ${expanded ? `<div class="egress-group-body">
         ${group.sub ? `<div class="egress-group-meta">${esc(egressSubscriptionMeta(group.sub))}</div>` : ''}
         ${actions}
@@ -1827,6 +1884,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   const body = page && page.querySelector('#egress-body');
   if (!body || !egressOverviewCache) return;
   const data = egressOverviewCache;
+  egressSeedTestResults(data);
   const kernel = data.kernel || {};
   const tab = (id, label) => `<button type="button" class="egress-subtab${egressActiveTab === id ? ' active' : ''}" data-egress-tab="${id}">${label}</button>`;
   const kernelShortVersion = (() => {
@@ -1981,7 +2039,7 @@ function bindEgress(page) {
       try {
         const probe = await API.testEgressRoute(button.dataset.egressRouteTest);
         egressRouteLatency[button.dataset.egressRouteTest] = probe;
-        if (result) { result.textContent = egressRouteHostLabel(probe); result.classList.toggle('is-ok', !!probe.ok); result.classList.toggle('is-bad', !probe.ok); }
+        if (result) { result.innerHTML = esc(egressRouteHostLabel(probe)) + (egressTestedAtLabel(probe) ? `<span class="egress-tested-at">${esc(egressTestedAtLabel(probe))}</span>` : ''); result.classList.toggle('is-ok', !!probe.ok); result.classList.toggle('is-bad', !probe.ok); }
       } catch (error) {
         egressRouteLatency[button.dataset.egressRouteTest] = { ok: false, error: error.message };
         if (result) { result.textContent = '线路不通：' + error.message; result.classList.remove('is-ok'); result.classList.add('is-bad'); }
@@ -1990,8 +2048,10 @@ function bindEgress(page) {
   });
   const testAllButton = page.querySelector('#egress-node-test-all');
   if (testAllButton) testAllButton.onclick = async () => {
-    const nodes = (egressOverviewCache && egressOverviewCache.nodes) || [];
-    if (!nodes.length) return Toast.error('还没有代理节点');
+    const allNodes = (egressOverviewCache && egressOverviewCache.nodes) || [];
+    const nodes = allNodes.filter(node => egressNodeGroupEnabled(egressOverviewCache, node));
+    if (!allNodes.length) return Toast.error('还没有代理节点');
+    if (!nodes.length) return Toast.error('所有分组都已关闭，先打开分组开关再测速');
     const progress = page.querySelector('#egress-node-test-progress');
     testAllButton.disabled = true;
     let done = 0;
@@ -2036,6 +2096,66 @@ function bindEgress(page) {
 }
 
 function bindEgressGroups(page, refresh) {
+  // Group switch (.104): off hides the group's nodes from the exit
+  // picker and speed tests; sites already using one keep working.
+  page.querySelectorAll('[data-egress-group-enabled]').forEach(input => {
+    input.onchange = async () => {
+      const key = input.dataset.egressGroupEnabled;
+      const enabled = input.checked;
+      const group = egressNodeGroups(egressOverviewCache).find(item => item.key === key);
+      const title = group && group.sub ? group.sub.name : '手动导入';
+      if (!enabled && group) {
+        const inUse = group.nodes.filter(node => node.site_count > 0);
+        if (inUse.length && !await confirmDialog({
+          title: '关闭分组', centered: true,
+          body: `「${title}」里有 ${inUse.length} 个节点正在被站点使用：${inUse.map(node => node.name).join('、')}。\n\n关闭后这些站点照常使用该节点，但分组的节点不再出现在站点分配里，也不会参与一键测速。`,
+          confirmText: '确认关闭',
+        })) { input.checked = true; return; }
+      }
+      input.disabled = true;
+      try {
+        egressOverviewCache = key === 'manual'
+          ? await API.setEgressManualGroupEnabled(enabled)
+          : await API.setEgressSubscriptionEnabled(Number(key.slice(4)), enabled);
+        Toast.success(enabled ? `「${title}」已打开` : `「${title}」已关闭，节点不在站点分配里显示`);
+        paintEgress(page);
+      } catch (error) {
+        Toast.error(error.message);
+        input.checked = !enabled;
+        input.disabled = false;
+      }
+    };
+  });
+  // Per-group 一键测速 (.104): only this group's nodes (visible ones
+  // while searching), concurrent, results persisted server-side.
+  page.querySelectorAll('[data-egress-group-test]').forEach(button => {
+    button.onclick = async () => {
+      const key = button.dataset.egressGroupTest;
+      const group = egressNodeGroups(egressOverviewCache).find(item => item.key === key);
+      if (!group || button.disabled) return;
+      const visibleIDs = new Set(egressFilteredNodes(egressOverviewCache).map(node => node.id));
+      const nodes = egressNodeSearch.trim() ? group.nodes.filter(node => visibleIDs.has(node.id)) : group.nodes;
+      if (!nodes.length) return Toast.error('这个分组还没有节点');
+      button.disabled = true;
+      let done = 0;
+      button.textContent = `测速中 0/${nodes.length}`;
+      const queue = [...nodes];
+      const worker = async () => {
+        while (queue.length) {
+          const node = queue.shift();
+          try { egressNodeLatency[node.id] = await API.testEgressNode(node.id); }
+          catch (error) { egressNodeLatency[node.id] = { ok: false, error: error.message }; }
+          done++;
+          button.textContent = `测速中 ${done}/${nodes.length}`;
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(8, nodes.length) }, worker));
+      egressNodeSortByLatency = true;
+      const okCount = nodes.filter(node => egressNodeLatency[node.id] && egressNodeLatency[node.id].ok).length;
+      Toast.success(`测速完成：${okCount}/${nodes.length} 个节点可用，已按延迟排序`);
+      paintEgress(page);
+    };
+  });
   page.querySelectorAll('[data-egress-group-toggle]').forEach(button => {
     button.onclick = () => {
       const key = button.dataset.egressGroupToggle;
@@ -2114,6 +2234,8 @@ function bindEgressNodeButtons(page, refresh) {
           latencyCell.textContent = probe.ok ? `${probe.latency_ms} ms` : '不通';
           latencyCell.className = 'egress-node-latency ' + (probe.ok ? 'is-ok' : 'is-bad');
         }
+        const testedCell = row && row.querySelector('[data-egress-node-tested]');
+        if (testedCell) testedCell.textContent = egressTestedAtLabel(probe);
       } catch (error) {
         if (result) result.textContent = '不通：' + error.message;
       } finally { button.disabled = false; }

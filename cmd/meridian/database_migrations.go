@@ -334,10 +334,22 @@ func (d *DB) migrateOnce() error {
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 	INSERT OR IGNORE INTO egress_subscription (id) VALUES (1);
+	CREATE TABLE IF NOT EXISTS egress_test_results (
+		egress_type TEXT NOT NULL,
+		egress_id INTEGER NOT NULL,
+		site_id INTEGER NOT NULL DEFAULT 0,
+		mode TEXT NOT NULL DEFAULT 'host',
+		ok INTEGER NOT NULL DEFAULT 0,
+		latency_ms INTEGER NOT NULL DEFAULT 0,
+		error TEXT NOT NULL DEFAULT '',
+		tested_at TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (egress_type, egress_id, site_id, mode)
+	);
 	CREATE TABLE IF NOT EXISTS egress_subscriptions (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name TEXT NOT NULL,
 		url TEXT NOT NULL DEFAULT '',
+		enabled INTEGER NOT NULL DEFAULT 1,
 		interval_hours INTEGER NOT NULL DEFAULT 0,
 		last_updated_at DATETIME,
 		last_error TEXT NOT NULL DEFAULT '',
@@ -459,6 +471,7 @@ func (d *DB) migrateOnce() error {
 		{"log_display_upstream_ua", "ALTER TABLE system_settings ADD COLUMN log_display_upstream_ua INTEGER NOT NULL DEFAULT 1"},
 		{"log_display_backend_address", "ALTER TABLE system_settings ADD COLUMN log_display_backend_address INTEGER NOT NULL DEFAULT 1"},
 		{"session_epoch", "ALTER TABLE system_settings ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 1"},
+		{"egress_manual_group_enabled", "ALTER TABLE system_settings ADD COLUMN egress_manual_group_enabled INTEGER NOT NULL DEFAULT 1"},
 	} {
 		var exists int
 		if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('system_settings') WHERE name=?", migration.column).Scan(&exists); err != nil {
@@ -516,12 +529,13 @@ func (d *DB) migrateOnce() error {
 	if err := ensurePanelSettingsListenPortSchema(ctx, conn); err != nil {
 		return err
 	}
-	for _, migration := range []struct{ column, sql string }{
-		{"traffic_in", "ALTER TABLE egress_nodes ADD COLUMN traffic_in BIGINT NOT NULL DEFAULT 0"},
-		{"traffic_out", "ALTER TABLE egress_nodes ADD COLUMN traffic_out BIGINT NOT NULL DEFAULT 0"},
+	for _, migration := range []struct{ table, column, sql string }{
+		{"egress_nodes", "traffic_in", "ALTER TABLE egress_nodes ADD COLUMN traffic_in BIGINT NOT NULL DEFAULT 0"},
+		{"egress_nodes", "traffic_out", "ALTER TABLE egress_nodes ADD COLUMN traffic_out BIGINT NOT NULL DEFAULT 0"},
+		{"egress_subscriptions", "enabled", "ALTER TABLE egress_subscriptions ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1"},
 	} {
 		var exists int
-		if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('egress_nodes') WHERE name=?", migration.column).Scan(&exists); err != nil {
+		if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('"+migration.table+"') WHERE name=?", migration.column).Scan(&exists); err != nil {
 			return err
 		}
 		if exists == 0 {
