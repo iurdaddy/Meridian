@@ -29,3 +29,15 @@ test('assign redesign: compact top status, kernel version collapsed', () => {
   assert.match(js, /egress-kernel-detail/);
   assert.doesNotMatch(js, /xray 内核：/);
 });
+
+test('assign v2: no path line, tappable badge, auto-test picker, chips', () => {
+  assert.doesNotMatch(js, /egress-site-card-addr/);
+  assert.match(js, /点我测速/);
+  assert.match(js, /data-egress-badge-test/);
+  assert.match(js, /egressTestOne/);
+  assert.match(js, /data-egress-picker-filter/);
+  assert.match(js, /✓ 当前/);
+  assert.match(js, /is-unreachable/);
+  assert.match(css, /egress-picker-chip/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});

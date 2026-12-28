@@ -1209,13 +1209,31 @@ function egressLatencyText(result) {
   if (!result) return '未测速';
   return result.ok ? `${result.latency_ms}ms` : '不通';
 }
+function egressLatencyClass(result) {
+  if (!result) return '';
+  if (!result.ok) return ' is-bad';
+  if (result.latency_ms <= 150) return ' is-ok';
+  if (result.latency_ms <= 400) return ' is-mid';
+  return ' is-slow';
+}
+async function egressTestOne(type, id) {
+  try {
+    const probe = type === 'route' ? await API.testEgressRoute(id) : await API.testEgressNode(id);
+    if (type === 'route') egressRouteLatency[id] = probe; else egressNodeLatency[id] = probe;
+    return probe;
+  } catch (error) {
+    const probe = { ok: false, error: error.message };
+    if (type === 'route') egressRouteLatency[id] = probe; else egressNodeLatency[id] = probe;
+    return probe;
+  }
+}
 function egressSiteBadge(site) {
   if (!site.enabled) return '<span class="egress-health-badge is-off">站点已停用</span>';
   if (site.egress_type === 'direct') return '<span class="egress-health-badge is-ok">正常 · 直连</span>';
   const result = egressLatencyOf(site.egress_type, site.egress_id);
-  if (!result) return '<span class="egress-health-badge">未测速</span>';
-  if (!result.ok) return '<span class="egress-health-badge is-bad">出口不通</span>';
-  return `<span class="egress-health-badge is-ok">正常 · ${result.latency_ms}ms</span>`;
+  const label = !result ? '点我测速' : (!result.ok ? '出口不通' : `正常 · ${result.latency_ms}ms`);
+  const cls = !result ? ' is-untested' : (result.ok ? ' is-ok' : ' is-bad');
+  return `<button type="button" class="egress-health-badge egress-health-badge-btn${cls}" data-egress-badge-test="${site.site_id}" title="点一下测当前出口">${label}</button>`;
 }
 function egressCurrentLabel(data, site) {
   if (site.egress_type === 'route') {
@@ -1234,8 +1252,7 @@ function egressAssignmentRows(data) {
   if (!visible.length) return `<p class="access-empty">没有匹配「${esc(egressAssignSearch.trim())}」的站点。</p>`;
   return visible.map(site => `<div class="egress-site-card">
     <div class="egress-site-card-head">
-      <span class="egress-site-card-main"><span class="egress-site-card-name">${esc(site.site_name)}</span>
-      <span class="egress-site-card-addr">${esc(site.public_host || site.path_prefix || '')}</span></span>
+      <span class="egress-site-card-name">${esc(site.site_name)}</span>
       ${egressSiteBadge(site)}
     </div>
     <button type="button" class="egress-picker-open" data-egress-picker="${site.site_id}" aria-label="为${esc(site.site_name)}选择出口">
@@ -1247,7 +1264,7 @@ function egressAssignmentRows(data) {
 
 function egressPickerItems(data, site) {
   const current = `${site.egress_type}:${site.egress_id}`;
-  const item = (value, label, meta, result) => ({ value, label, meta, result, current: value === current });
+  const item = (value, label, meta, result) => ({ value, label, meta, result, current: value === current, kind: value.split(':')[0] });
   const routes = data.routes.map(route => item(`route:${route.id}`, route.name,
     route.enabled ? '反代线路' : '反代线路 · 已停用', egressRouteLatency[route.id]))
     .sort((a, b) => egressLatencyRank(a.result) - egressLatencyRank(b.result));
@@ -1260,18 +1277,20 @@ function egressPickerItems(data, site) {
     { title: '代理节点', items: nodes },
   ];
 }
-function egressPickerListHTML(data, site, keyword) {
+function egressPickerListHTML(data, site, keyword, filter = 'all') {
   const kw = keyword.trim().toLowerCase();
   const groups = egressPickerItems(data, site).map(group => ({
     title: group.title,
-    items: kw ? group.items.filter(it => `${it.label} ${it.meta}`.toLowerCase().includes(kw)) : group.items,
+    items: group.items.filter(it =>
+      (filter === 'all' || it.kind === filter || it.kind === 'direct') &&
+      (!kw || `${it.label} ${it.meta}`.toLowerCase().includes(kw))),
   })).filter(group => group.items.length);
   if (!groups.length) return '<p class="access-empty">没有匹配的线路或节点。</p>';
   return groups.map(group => `<div class="egress-picker-group-title">${esc(group.title)}</div>` +
-    group.items.map(it => `<button type="button" class="egress-picker-item${it.current ? ' is-current' : ''}" data-egress-pick="${it.value}">
+    group.items.map(it => `<button type="button" class="egress-picker-item${it.current ? ' is-current' : ''}${it.result && !it.result.ok ? ' is-unreachable' : ''}" data-egress-pick="${it.value}">
       <span class="egress-picker-item-main"><span class="egress-picker-item-name">${esc(it.label)}</span>
       <span class="egress-picker-item-meta">${esc(it.meta)}</span></span>
-      <span class="egress-picker-item-side">${it.current ? '<span class="egress-picker-check">✓</span>' : ''}<span class="egress-picker-latency${it.result ? (it.result.ok ? ' is-ok' : ' is-bad') : ''}">${it.value === 'direct:0' ? '' : esc(egressLatencyText(it.result))}</span></span>
+      <span class="egress-picker-item-side">${it.current ? '<span class="egress-picker-check">✓ 当前</span>' : ''}<span class="egress-picker-latency${egressLatencyClass(it.result)}">${it.value === 'direct:0' ? '' : esc(egressLatencyText(it.result))}</span></span>
     </button>`).join('')).join('');
 }
 let egressPickerOpen = false;
@@ -1284,10 +1303,16 @@ function openEgressPicker(page, siteID) {
   const overlay = document.createElement('div');
   overlay.className = 'egress-picker-overlay';
   overlay.innerHTML = `<div class="egress-picker-sheet" role="dialog" aria-modal="true" aria-label="为${esc(site.site_name)}选择出口">
-    <div class="egress-picker-head"><div><div class="egress-picker-title">为「${esc(site.site_name)}」选择出口</div>
-    <div class="egress-picker-sub">可搜索 · 按延迟排序 · 切换立即生效</div></div>
+    <div class="egress-picker-head"><div><div class="egress-picker-title">选择出口</div>
+    <div class="egress-picker-sub">${esc(site.site_name)} · 打开自动测速 · 切换立即生效</div></div>
     <button type="button" class="egress-picker-close" aria-label="关闭">✕</button></div>
     <input type="search" class="form-input egress-picker-search" placeholder="搜索线路或节点" spellcheck="false">
+    <div class="egress-picker-chips" role="tablist">
+      <button type="button" class="egress-picker-chip is-active" data-egress-picker-filter="all">全部</button>
+      <button type="button" class="egress-picker-chip" data-egress-picker-filter="route">反代线路</button>
+      <button type="button" class="egress-picker-chip" data-egress-picker-filter="node">代理节点</button>
+      <span class="egress-picker-progress" aria-live="polite"></span>
+    </div>
     <div class="egress-picker-list">${egressPickerListHTML(data, site, '')}</div>
   </div>`;
   const previousFocus = document.activeElement;
@@ -1338,8 +1363,41 @@ function openEgressPicker(page, siteID) {
       }
     };
   });
-  search.oninput = () => { list.innerHTML = egressPickerListHTML(data, site, search.value); bindItems(); };
+  let pickerFilter = 'all';
+  const repaintList = () => { if (!settled) { list.innerHTML = egressPickerListHTML(data, site, search.value, pickerFilter); bindItems(); } };
+  search.oninput = repaintList;
+  overlay.querySelectorAll('[data-egress-picker-filter]').forEach(chip => {
+    chip.onclick = () => {
+      pickerFilter = chip.dataset.egressPickerFilter;
+      overlay.querySelectorAll('[data-egress-picker-filter]').forEach(c => c.classList.toggle('is-active', c === chip));
+      repaintList();
+    };
+  });
   bindItems();
+  // Auto-test every route + node on open (concurrent, cached in the
+  // latency maps), repainting as results land so sorting settles.
+  const targets = [
+    ...data.routes.map(route => ({ type: 'route', id: route.id })),
+    ...data.nodes.map(node => ({ type: 'node', id: node.id })),
+  ];
+  const progress = overlay.querySelector('.egress-picker-progress');
+  let done = 0;
+  const queue = [...targets];
+  const worker = async () => {
+    while (queue.length) {
+      const target = queue.shift();
+      await egressTestOne(target.type, target.id);
+      done++;
+      if (!settled && progress) progress.textContent = done < targets.length ? `测速中 ${done}/${targets.length}` : '测速完成';
+      repaintList();
+    }
+  };
+  if (targets.length) {
+    if (progress) progress.textContent = `测速中 0/${targets.length}`;
+    Promise.all(Array.from({ length: Math.min(8, targets.length) }, worker)).then(() => {
+      if (!settled) paintEgress(page);
+    });
+  }
 }
 
 function egressFilteredNodes(data) {
@@ -1698,5 +1756,19 @@ function bindEgressNodeButtons(page, refresh) {
 function bindEgressAssign(page) {
   page.querySelectorAll('[data-egress-picker]').forEach(button => {
     button.onclick = () => openEgressPicker(page, Number(button.dataset.egressPicker));
+  });
+  page.querySelectorAll('[data-egress-badge-test]').forEach(button => {
+    button.onclick = async () => {
+      const site = egressOverviewCache && egressOverviewCache.assignments.find(item => item.site_id === Number(button.dataset.egressBadgeTest));
+      if (!site || button.disabled) return;
+      button.disabled = true;
+      button.textContent = '测速中…';
+      await egressTestOne(site.egress_type, site.egress_id);
+      const list = page.querySelector('#egress-assign-list');
+      if (list && egressOverviewCache) {
+        list.innerHTML = egressAssignmentRows(egressOverviewCache);
+        bindEgressAssign(page);
+      }
+    };
   });
 }

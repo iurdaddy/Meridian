@@ -6057,7 +6057,6 @@ body.is-site-dragging {
 .egress-site-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .egress-site-card-main { display: flex; flex-direction: column; min-width: 0; }
 .egress-site-card-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.egress-site-card-addr { font-size: 12px; color: var(--white-38); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .egress-health-badge { flex: none; font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--glass-border); color: var(--white-60); white-space: nowrap; }
 .egress-health-badge.is-ok { color: #3ddc97; border-color: rgba(61,220,151,.4); }
 .egress-health-badge.is-bad { color: #ff6b6b; border-color: rgba(255,107,107,.45); }
@@ -6089,3 +6088,16 @@ body.is-site-dragging {
 .egress-picker-latency { font-size: 12.5px; color: var(--white-60); }
 .egress-picker-latency.is-ok { color: #3ddc97; }
 .egress-picker-latency.is-bad { color: #ff6b6b; }
+
+/* 出口分配 v2 (.88): tappable badge, picker chips, latency colors. */
+.egress-health-badge-btn { background: var(--surface); cursor: pointer; min-height: 28px; padding: 4px 12px; touch-action: manipulation; }
+.egress-health-badge-btn:disabled { opacity: .6; }
+.egress-health-badge.is-untested { color: var(--blue); border-color: rgba(106,166,255,.45); }
+.egress-picker-chips { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.egress-picker-chip { background: var(--surface); color: var(--white-60); border: 1px solid transparent; border-radius: 99px; padding: 6px 14px; font-size: 13px; min-height: 34px; touch-action: manipulation; }
+.egress-picker-chip.is-active { background: var(--blue-dim); color: var(--blue); border-color: rgba(106,166,255,.4); }
+.egress-picker-progress { margin-left: auto; font-size: 12px; color: var(--white-38); }
+.egress-picker-item.is-unreachable { opacity: .55; }
+.egress-picker-item-side { flex-direction: column; align-items: flex-end; gap: 2px; }
+.egress-picker-latency.is-mid { color: #f5c542; }
+.egress-picker-latency.is-slow { color: #ff9f43; }
