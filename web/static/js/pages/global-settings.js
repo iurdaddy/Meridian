@@ -1814,7 +1814,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   const kernel = data.kernel || {};
   const tab = (id, label) => `<button type="button" class="egress-subtab${egressActiveTab === id ? ' active' : ''}" data-egress-tab="${id}">${label}</button>`;
   const footer = `<details class="egress-footer-note">
-    <summary>说明</summary>
+    <summary class="egress-footer-summary"><span class="egress-footer-summary-text"><strong>说明</strong><span class="egress-footer-summary-sub">默认直连 · 出口不通不回落 · 内核状态</span></span><span class="egress-footer-toggle" aria-hidden="true"></span></summary>
     <div class="egress-footer-body">
       <p>每个站点可选反代线路或代理节点出口，默认本机直连。出口不通时直接报错，不会回落本机直连，避免暴露服务器 IP。</p>
       <p>反代线路页的测速只测线路本身；完整链路延迟在「站点出口分配」里测，改完立即生效（站点会自动重启）。每个订阅一个分组，点标题展开折叠；凭据只存本机，订阅链接打码显示。</p>

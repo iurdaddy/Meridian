@@ -13,3 +13,13 @@ test('egress header plan B: sub-tabs only, notes in expandable footer', () => {
   assert.match(css, /\.egress-footer-note/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
+
+test('egress footer note is a yellow full-row card', () => {
+  assert.match(js, /egress-footer-summary/);
+  assert.match(js, /默认直连 · 出口不通不回落 · 内核状态/);
+  assert.match(css, /\.egress-footer-note \{[^}]*border-left: 4px solid #e8c15a/);
+  assert.match(css, /\.egress-footer-summary-text strong \{[^}]*color: #e8c15a/);
+  assert.match(css, /\.egress-footer-toggle \{[^}]*background: #e8c15a/);
+  assert.match(css, /content: '展开'/);
+  assert.match(css, /content: '收起'/);
+});
