@@ -1146,7 +1146,7 @@ function egressNodeRows(nodes, kernel) {
     const latencyLabel = !latency ? '未测速'
       : latency.ok ? `${latency.latency_ms} ms` : '不通';
     return `<div class="access-block-row egress-row egress-node-row">
-    <span class="access-block-main"><span class="access-block-ip">${esc(node.name)}${node.site_count ? `<span class="egress-inuse-badge">使用中·${node.site_count}个站点</span>` : ''} <span class="egress-node-protocol">${esc(node.protocol)}</span></span>${meta.length ? `
+    <span class="access-block-main"><span class="access-block-ip egress-node-name-line"><span class="egress-node-name" title="${esc(node.name)}">${esc(node.name)}</span>${node.site_count ? `<span class="egress-inuse-badge">使用中·${node.site_count}个站点</span>` : ''}<span class="egress-node-protocol">${esc(node.protocol)}</span></span>${meta.length ? `
     <span class="access-block-note">${esc(meta.join(' · '))}</span>` : ''}</span>
     <span class="egress-node-latency${latency ? (latency.ok ? ' is-ok' : ' is-bad') : ''}" title="延迟（点测速更新）">${esc(latencyLabel)}</span>
     <span class="egress-actions egress-node-actions">

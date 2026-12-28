@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -124,3 +125,32 @@ func TestEgressSubscriptionNodesBulkDelete(t *testing.T) {
 		}
 	}
 }
+
+func TestEgressNodeSiteCount(t *testing.T) {
+	app := newTestApp(t)
+	res, err := app.db.db.Exec("INSERT INTO egress_nodes (name, protocol, server, port, source) VALUES ('used','vmess','node.example.com',443,'subscription')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeID, _ := res.LastInsertId()
+	if _, err := app.db.db.Exec("INSERT INTO egress_nodes (name, protocol, server, port, source) VALUES ('free','vmess','node2.example.com',443,'subscription')"); err != nil {
+		t.Fatal(err)
+	}
+	for i, port := range []int{19101, 19102} {
+		if _, err := app.db.db.Exec("INSERT INTO sites (name, listen_port, target_url, egress_type, egress_id) VALUES (?,?,'https://origin.example.com','node',?)", string(rune('a'+i)), port, nodeID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nodes, err := app.db.listEgressNodes()
+	if err != nil || len(nodes) != 2 {
+		t.Fatalf("nodes=%v err=%v", nodes, err)
+	}
+	if nodes[0].SiteCount != 2 || nodes[1].SiteCount != 0 {
+		t.Fatalf("site_count used=%d free=%d, want 2/0", nodes[0].SiteCount, nodes[1].SiteCount)
+	}
+	raw, err := json.Marshal(nodes[0])
+	if err != nil || !strings.Contains(string(raw), `"site_count":2`) {
+		t.Fatalf("json=%s err=%v", raw, err)
+	}
+}
+

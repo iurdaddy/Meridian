@@ -5755,6 +5755,11 @@ body.is-site-dragging {
   text-align: right; color: var(--white-38); font-size: 12px;
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
+/* Node name line: only the name ellipsizes; badge/protocol never truncate */
+.egress-node-name-line { display: flex; align-items: center; gap: 6px; overflow: visible; }
+.egress-node-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.egress-node-name-line .egress-inuse-badge { flex: none; margin-left: 0; }
+.egress-node-name-line .egress-node-protocol { flex: none; }
 .egress-node-latency.is-ok { color: var(--green); }
 .egress-node-latency.is-bad { color: var(--red); }
 @media (max-width: 640px) {
