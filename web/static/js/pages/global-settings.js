@@ -1130,6 +1130,18 @@ let egressNodeSortByLatency = false;
 let egressAssignSearch = '';
 let egressCollapsedGroups = null; // Set of group keys ('sub:<id>' | 'manual'); null = defaults
 let egressSubscriptionEditorOpen = false;
+let egressNodeImportOpen = false;
+const EGRESS_COLLAPSED_GROUPS_KEY = 'meridian-egress-collapsed-groups';
+function egressLoadCollapsedGroups() {
+  if (egressCollapsedGroups !== null) return;
+  try {
+    const stored = JSON.parse(localStorage.getItem(EGRESS_COLLAPSED_GROUPS_KEY) || 'null');
+    if (Array.isArray(stored)) egressCollapsedGroups = new Set(stored.filter(key => typeof key === 'string'));
+  } catch (e) { /* private mode: fall back to defaults */ }
+}
+function egressSaveCollapsedGroups() {
+  try { localStorage.setItem(EGRESS_COLLAPSED_GROUPS_KEY, JSON.stringify([...(egressCollapsedGroups || [])])); } catch (e) {}
+}
 
 function renderEgressShell() {
   return `<section class="settings-panel"><header><h2>出口线路</h2></header>
@@ -1560,6 +1572,7 @@ function egressNodeGroups(data) {
 
 function egressGroupExpanded(key, index, searching) {
   if (searching) return true;
+  egressLoadCollapsedGroups();
   if (egressCollapsedGroups === null) return index === 0;
   return !egressCollapsedGroups.has(key);
 }
@@ -1582,20 +1595,19 @@ function egressNodeGroupCards(data, kernel) {
   if (!groups.length) {
     return searching
       ? '<p class="access-empty">没有匹配的节点，换个关键词试试。</p>'
-      : '<p class="access-empty">还没有代理节点，添加订阅或在「手动导入」里粘贴节点链接。</p>';
+      : '<p class="access-empty">还没有代理节点，添加订阅或点顶部「粘贴导入节点」。</p>';
   }
   return groups.map((group, index) => {
     const expanded = egressGroupExpanded(group.key, index, searching);
     const title = group.sub ? group.sub.name : '手动导入';
     const count = searching ? group.visible.length : group.nodes.length;
-    const footer = group.sub
+    const actions = group.sub
       ? `<div class="egress-group-actions">
           <button type="button" class="access-unblock-btn" data-egress-sub-refresh="${group.sub.id}">立即更新</button>
           <button type="button" class="access-unblock-btn" data-egress-sub-edit="${group.sub.id}">编辑链接</button>
           <button type="button" class="access-unblock-btn danger" data-egress-sub-delete="${group.sub.id}">删除订阅</button>
         </div>`
-      : `<label class="settings-field"><span>粘贴节点链接</span><div><textarea class="form-input" id="egress-node-import" rows="3" spellcheck="false" placeholder="socks5://… / ss://… / vmess://… 一行一个"></textarea></div></label>
-         <div class="settings-save-bar"><button type="button" class="telegram-btn" id="egress-node-import-btn">导入节点</button></div>`;
+      : '';
     return `<div class="egress-group-card${expanded ? ' is-open' : ''}">
       <button type="button" class="egress-group-head" data-egress-group-toggle="${esc(group.key)}" aria-expanded="${expanded}">
         <span class="egress-group-title">${esc(title)}</span>
@@ -1603,8 +1615,8 @@ function egressNodeGroupCards(data, kernel) {
       </button>
       ${expanded ? `<div class="egress-group-body">
         ${group.sub ? `<div class="egress-group-meta">${esc(egressSubscriptionMeta(group.sub))}</div>` : ''}
-        <div class="egress-group-nodes">${group.visible.length ? egressNodeRows(group.visible, kernel) : '<p class="access-empty">这个订阅还没有节点，点「立即更新」拉取。</p>'}</div>
-        ${footer}
+        ${actions}
+        <div class="egress-group-nodes">${group.visible.length ? egressNodeRows(group.visible, kernel) : `<p class="access-empty">${group.sub ? '这个订阅还没有节点，点「立即更新」拉取。' : '还没有手动导入的节点，点顶部「粘贴导入节点」。'}</p>`}</div>
       </div>` : ''}
     </div>`;
   }).join('');
@@ -1676,6 +1688,63 @@ function openEgressSubscriptionEditor(page, sub) {
   };
 }
 
+function openEgressNodeImport(page) {
+  if (egressNodeImportOpen) return;
+  egressNodeImportOpen = true;
+  const overlay = document.createElement('div');
+  overlay.className = 'egress-picker-overlay egress-route-editor-overlay';
+  overlay.innerHTML = `<div class="egress-picker-sheet egress-route-editor-sheet" role="dialog" aria-modal="true" aria-label="粘贴导入节点">
+    <div class="egress-picker-handle" aria-hidden="true"></div>
+    <div class="egress-picker-head"><div class="egress-picker-title">粘贴导入节点</div>
+    <button type="button" class="egress-picker-close" aria-label="关闭">✕</button></div>
+    <div class="egress-route-editor-body">
+      <label class="settings-field"><span>节点链接 / 配置</span><div><textarea class="form-input egress-node-import-text" id="egress-node-import" rows="6" spellcheck="false" placeholder="socks5://… / ss://… / vmess://… 一行一个，也可粘贴 Surge / Loon / Quantumult X 配置"></textarea></div>
+      <small>导入的节点归到「手动导入」分组。</small></label>
+    </div>
+    <button type="button" class="telegram-btn primary egress-route-editor-submit" id="egress-node-import-btn">导入节点</button>
+  </div>`;
+  const previousFocus = document.activeElement;
+  if (typeof window.lockBodyScroll === 'function') window.lockBodyScroll();
+  document.body.appendChild(overlay);
+  let settled = false;
+  const close = () => {
+    if (settled) return;
+    settled = true;
+    egressNodeImportOpen = false;
+    document.removeEventListener('keydown', onKey, true);
+    overlay.remove();
+    if (typeof window.unlockBodyScroll === 'function') window.unlockBodyScroll();
+    if (previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+  };
+  const onKey = event => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+  };
+  document.addEventListener('keydown', onKey, true);
+  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  overlay.querySelector('.egress-picker-close').onclick = close;
+  const importButton = overlay.querySelector('#egress-node-import-btn');
+  importButton.onclick = async () => {
+    const text = overlay.querySelector('#egress-node-import').value.trim();
+    if (!text) return Toast.error('先粘贴节点链接');
+    importButton.disabled = true;
+    importButton.textContent = '导入中…';
+    try {
+      const result = await API.importEgressNodes(text);
+      egressOverviewCache = result;
+      egressLoadCollapsedGroups();
+      if (egressCollapsedGroups) { egressCollapsedGroups.delete('manual'); egressSaveCollapsedGroups(); }
+      close();
+      Toast.success(`导入 ${result.imported} 个节点${result.skipped ? `，跳过重复 ${result.skipped} 个` : ''}${result.failed ? `，${result.failed} 个解析失败` : ''}${result.ignored ? `，跳过非节点 ${result.ignored} 个` : ''}`);
+      paintEgress(page);
+    } catch (error) {
+      Toast.error(error.message);
+      importButton.disabled = false;
+      importButton.textContent = '导入节点';
+    }
+  };
+  overlay.querySelector('#egress-node-import').focus();
+}
+
 function egressFilteredNodes(data) {
   const keyword = egressNodeSearch.trim().toLowerCase();
   let nodes = keyword
@@ -1711,7 +1780,10 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
     content = `<div class="egress-block">
     <div class="egress-route-head">
       <div class="egress-route-head-title">代理节点 <span class="egress-route-head-count">共 ${data.nodes.length} 个</span></div>
-      <button type="button" class="telegram-btn primary egress-route-add-btn" id="egress-sub-add">＋ 添加订阅</button>
+    </div>
+    <div class="egress-node-top-actions">
+      <button type="button" class="telegram-btn primary" id="egress-sub-add">＋ 添加订阅</button>
+      <button type="button" class="telegram-btn" id="egress-node-import-open">粘贴导入节点</button>
     </div>
     <p class="settings-panel-help">每个订阅一个分组，点标题展开折叠；凭据只存本机，订阅链接打码显示。</p>
     <div class="egress-node-toolbar">
@@ -1863,21 +1935,6 @@ function bindEgress(page) {
     Toast.success(`测速完成：${okCount}/${nodes.length} 个节点可用，已按延迟排序`);
     paintEgress(page);
   };
-  const importButton = page.querySelector('#egress-node-import-btn');
-  if (importButton) importButton.onclick = async () => {
-    const text = page.querySelector('#egress-node-import').value.trim();
-    if (!text) return Toast.error('先粘贴节点链接');
-    importButton.disabled = true;
-    try {
-      const result = await API.importEgressNodes(text);
-      egressOverviewCache = result;
-      Toast.success(`导入 ${result.imported} 个节点${result.skipped ? `，跳过重复 ${result.skipped} 个` : ''}${result.failed ? `，${result.failed} 个解析失败` : ''}${result.ignored ? `，跳过非节点 ${result.ignored} 个` : ''}`);
-      paintEgress(page);
-    } catch (error) {
-      Toast.error(error.message);
-      importButton.disabled = false;
-    }
-  };
   const assignSearch = page.querySelector('#egress-assign-search');
   if (assignSearch) assignSearch.oninput = () => {
     egressAssignSearch = assignSearch.value;
@@ -1895,6 +1952,8 @@ function bindEgress(page) {
   };
   const subAdd = page.querySelector('#egress-sub-add');
   if (subAdd) subAdd.onclick = () => openEgressSubscriptionEditor(page, null);
+  const nodeImportOpen = page.querySelector('#egress-node-import-open');
+  if (nodeImportOpen) nodeImportOpen.onclick = () => openEgressNodeImport(page);
   bindEgressGroups(page, refresh);
   bindEgressNodeButtons(page, refresh);
   bindEgressAssign(page);
@@ -1905,11 +1964,13 @@ function bindEgressGroups(page, refresh) {
     button.onclick = () => {
       const key = button.dataset.egressGroupToggle;
       const groups = egressNodeGroups(egressOverviewCache);
+      egressLoadCollapsedGroups();
       if (egressCollapsedGroups === null) {
         egressCollapsedGroups = new Set(groups.filter((group, index) => index !== 0).map(group => group.key));
       }
       if (egressCollapsedGroups.has(key)) egressCollapsedGroups.delete(key);
       else egressCollapsedGroups.add(key);
+      egressSaveCollapsedGroups();
       paintEgress(page);
     };
   });

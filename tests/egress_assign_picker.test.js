@@ -109,3 +109,16 @@ test('multi-subscription .93: collapsible group cards, add/edit modal, masked ur
   assert.match(css, /\.egress-group-card \{[^}]*border-radius: 22px;/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
+test('nodes page .94: top import button/modal, group actions on top, collapse persisted', () => {
+  assert.match(js, /id="egress-node-import-open"/);
+  assert.match(js, /粘贴导入节点/);
+  assert.match(js, /function openEgressNodeImport\(/);
+  assert.match(js, /meridian-egress-collapsed-groups/);
+  assert.match(js, /localStorage\.setItem\(EGRESS_COLLAPSED_GROUPS_KEY/);
+  assert.match(js, /localStorage\.getItem\(EGRESS_COLLAPSED_GROUPS_KEY/);
+  // actions render before node rows inside expanded group
+  const body = js.slice(js.indexOf('egress-group-body'));
+  assert.ok(body.indexOf('${actions}') < body.indexOf('egress-group-nodes'));
+  assert.match(css, /\.egress-node-top-actions \{ display: flex;/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});
