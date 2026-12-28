@@ -1242,8 +1242,13 @@ function egressRouteRows(routes) {
 // Add/edit route in a floating sheet modal (12px margins, rounded,
 // no blur, lightweight scroll lock) instead of an inline form.
 let egressRouteEditorOpen = false;
+let egressRouteEditorClose = null;
 function openEgressRouteEditor(page, route) {
-  if (egressRouteEditorOpen) return;
+  // A stale editor (overlay removed by a repaint/navigation without
+  // close running) must not swallow every later edit tap silently:
+  // close whatever is tracked, then open fresh.
+  if (egressRouteEditorClose) egressRouteEditorClose();
+  document.querySelectorAll('.egress-route-editor-overlay').forEach(el => el.remove());
   egressRouteEditorOpen = true;
   egressEditingRouteID = route ? route.id : 0;
   egressRouteType = route ? egressRouteKindOf(route) : 'fixed';
@@ -1275,6 +1280,7 @@ function openEgressRouteEditor(page, route) {
     if (settled) return;
     settled = true;
     egressRouteEditorOpen = false;
+    egressRouteEditorClose = null;
     egressEditingRouteID = 0;
     egressRouteType = 'fixed';
     document.removeEventListener('keydown', onKey, true);
@@ -1286,6 +1292,7 @@ function openEgressRouteEditor(page, route) {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
   };
   document.addEventListener('keydown', onKey, true);
+  egressRouteEditorClose = close;
   overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
   overlay.querySelector('.egress-picker-close').onclick = close;
   const addressInput = overlay.querySelector('#egress-route-template');
@@ -1548,10 +1555,13 @@ function egressPickerListHTML(data, site, keyword, filter = 'all') {
   }).join('');
 }
 let egressPickerOpen = false;
+let egressPickerClose = null;
 function openEgressPicker(page, siteID) {
   const data = egressOverviewCache;
   const site = data && data.assignments.find(item => item.site_id === siteID);
-  if (!site || egressPickerOpen) return;
+  if (!site) return;
+  if (egressPickerClose) egressPickerClose();
+  if (egressPickerOpen) return; // switch confirmation owns the picker
   egressPickerOpen = true;
   egressPickerSiteID = siteID;
   const overlay = document.createElement('div');
@@ -1583,6 +1593,7 @@ function openEgressPicker(page, siteID) {
     settled = true;
     egressPickerGroupTesting = null;
     egressPickerOpen = false;
+    egressPickerClose = null;
     egressPickerSiteID = 0;
     document.removeEventListener('keydown', onKey, true);
     overlay.remove();
@@ -1596,6 +1607,7 @@ function openEgressPicker(page, siteID) {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
   };
   document.addEventListener('keydown', onKey, true);
+  egressPickerClose = close;
   overlay.addEventListener('click', event => { if (!confirming && event.target === overlay) close(); });
   overlay.querySelector('.egress-picker-close').onclick = close;
   const search = overlay.querySelector('.egress-picker-search');
