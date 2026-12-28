@@ -5,9 +5,14 @@ const path = require('node:path');
 const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css'), 'utf8');
 const js = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/global-settings.js'), 'utf8');
 
-test('egress header is the compressed original, no bottom notes card', () => {
-  assert.match(js, /egress-header-title">出口线路/);
-  assert.match(js, /默认直连 · 内核已就绪/);
+test('egress header is left-aligned status pills, no title, no bottom notes card', () => {
+  assert.doesNotMatch(js, /egress-header-title/);
+  assert.match(js, /egress-header-pill">默认直连</);
+  assert.match(js, /egress-header-pill is-ready">内核已就绪/);
+  assert.match(js, /egress-header-pill is-missing">内核未安装/);
+  assert.match(css, /\.egress-header-row \{[^}]*gap: 8px/);
+  assert.match(css, /\.egress-header-pill\.is-ready \{[^}]*color: #3ddc97/);
+  assert.match(css, /\.egress-header-pill\.is-missing \{[^}]*color: #ff8a8a/);
   assert.match(js, /每个站点可选反代线路或代理节点出口。/);
   assert.match(js, /egress-header-warning">出口不通直接报错，不回落直连，避免暴露服务器 IP。/);
   assert.match(js, /body\.innerHTML = header \+ tabs \+ content/);

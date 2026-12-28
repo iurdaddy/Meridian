@@ -24,9 +24,9 @@ test('assign redesign: picker grouped, searchable, latency sorted', () => {
   assert.doesNotMatch(css, /backdrop-filter/);
 });
 
-test('assign redesign: compact top status in header', () => {
-  assert.match(js, /默认直连 · 内核/);
-  assert.match(js, /egress-header-status/);
+test('assign redesign: compact top status pills in header', () => {
+  assert.match(js, /egress-header-pill">默认直连/);
+  assert.match(js, /egress-header-pill is-ready">内核已就绪/);
   assert.doesNotMatch(js, /xray 内核：/);
 });
 

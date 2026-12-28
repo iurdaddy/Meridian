@@ -5544,12 +5544,12 @@ body.is-site-dragging {
 .egress-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 6px; color: var(--white-60); font-size: 12.5px; }
 .egress-subtabs { display: flex; gap: 6px; }
 .egress-header { margin-bottom: 12px; }
-.egress-header-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.egress-header-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; }
-.egress-help-btn { flex: none; width: 22px; height: 22px; padding: 0; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--surface); color: var(--white-60); font-size: 13px; line-height: 1; cursor: pointer; }
-.egress-header-status { flex: none; color: var(--white-60); font-size: 12px; white-space: nowrap; }
-.egress-header-status.is-missing { color: #ff8a8a; }
-.egress-header-desc { margin: 8px 0; color: var(--white-60); font-size: 13px; }
+.egress-header-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.egress-header-pill { padding: 5px 12px; border-radius: 999px; background: var(--surface); color: var(--white-60); font-size: 13px; white-space: nowrap; }
+.egress-header-pill.is-ready { background: #0f1a14; color: #3ddc97; }
+.egress-header-pill.is-missing { background: #2a1414; color: #ff8a8a; }
+.egress-help-btn { flex: none; width: 26px; height: 26px; padding: 0; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--surface); color: var(--white-60); font-size: 13px; line-height: 1; cursor: pointer; }
+.egress-header-desc { margin: 10px 0 8px; color: var(--white-60); font-size: 13px; }
 .egress-header-warning { padding: 8px 10px; background: #1d1a12; border-left: 4px solid #e8c15a; border-radius: 8px; color: #e8c15a; font-size: 12px; }
 .egress-kernel-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 12px 14px; background: #2a1414; border: 1px solid #7c2c2c; border-radius: 14px; }
 .egress-kernel-banner-text strong { display: block; color: #ff8a8a; font-size: 14px; }

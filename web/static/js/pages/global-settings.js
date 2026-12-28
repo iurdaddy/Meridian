@@ -1814,13 +1814,12 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   const data = egressOverviewCache;
   const kernel = data.kernel || {};
   const tab = (id, label) => `<button type="button" class="egress-subtab${egressActiveTab === id ? ' active' : ''}" data-egress-tab="${id}">${label}</button>`;
-  const kernelStatus = kernel.installed
-    ? `默认直连 · 内核已就绪${kernel.version ? ' ' + esc(kernel.version) : ''}`
-    : '默认直连 · 内核未安装';
+  const kernelPill = kernel.installed
+    ? `<span class="egress-header-pill is-ready">内核已就绪${kernel.version ? ' ' + esc(kernel.version) : ''}</span>`
+    : '<span class="egress-header-pill is-missing">内核未安装</span>';
   const header = `<div class="egress-header">
     <div class="egress-header-row">
-      <h2 class="egress-header-title">出口线路<button type="button" class="egress-help-btn" id="egress-help" aria-label="出口线路详细说明" title="详细说明">?</button></h2>
-      <span class="egress-header-status${kernel.installed ? '' : ' is-missing'}">${kernelStatus}</span>
+      <span class="egress-header-pill">默认直连</span>${kernelPill}<button type="button" class="egress-help-btn" id="egress-help" aria-label="出口线路详细说明" title="详细说明">?</button>
     </div>
     <p class="egress-header-desc">每个站点可选反代线路或代理节点出口。</p>
     <div class="egress-header-warning">出口不通直接报错，不回落直连，避免暴露服务器 IP。</div>
