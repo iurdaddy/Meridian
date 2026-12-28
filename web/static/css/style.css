@@ -6115,3 +6115,31 @@ body.is-site-dragging {
 .egress-route-type-card.is-active { background: var(--blue-dim); border-color: rgba(106,166,255,.45); }
 .egress-route-type-card.is-active strong { color: var(--blue); }
 @media (max-width: 640px) { .egress-route-type { grid-template-columns: 1fr; } }
+
+/* 反代线路页 UI (.92): route cards, top add button, add/edit sheet.
+   No blur; floating sheet reuses picker overlay margins. */
+.egress-route-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+.egress-route-head-title { font-weight: 700; font-size: 15px; }
+.egress-route-head-count { color: var(--white-38); font-weight: 400; font-size: 13px; }
+.egress-route-add-btn { flex: none; min-height: 40px; padding: 8px 16px; border-radius: 10px; touch-action: manipulation; }
+.egress-route-list { display: flex; flex-direction: column; gap: 10px; max-height: min(640px, 68dvh); overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+.egress-route-card { background: var(--panel); border: 1px solid var(--glass-border); border-radius: 14px; padding: 12px; }
+.egress-route-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.egress-route-card-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.egress-route-card-probe { flex: none; font-size: 13px; color: var(--white-38); white-space: nowrap; }
+.egress-route-card-probe.is-ok { color: #3ddc97; }
+.egress-route-card-probe.is-bad { color: #ff6b6b; white-space: normal; text-align: right; }
+.egress-route-card-addr { font-size: 12px; color: var(--white-38); margin: 4px 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.egress-route-card .egress-row-meta { margin-bottom: 10px; }
+.egress-route-card-actions { display: flex; gap: 8px; }
+.egress-route-card-actions .access-unblock-btn { flex: 1 1 0; min-height: 38px; touch-action: manipulation; }
+.egress-route-editor-sheet { height: auto; max-height: 85dvh; }
+.egress-route-editor-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 12px; }
+.egress-route-editor-body .egress-route-type { margin: 0; }
+.egress-route-editor-body .form-input { font-size: 16px; width: 100%; box-sizing: border-box; }
+.egress-route-editor-submit { width: 100%; min-height: 48px; margin-top: 14px; border-radius: 12px; font-size: 15px; font-weight: 600; touch-action: manipulation; }
+@media (max-width: 640px) {
+  /* Type cards stay side by side in the editor sheet */
+  .egress-route-editor-body .egress-route-type { grid-template-columns: 1fr 1fr; }
+  .egress-route-editor-body .egress-route-type-card { padding: 10px; text-align: center; align-items: center; }
+}

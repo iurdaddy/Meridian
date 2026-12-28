@@ -1167,18 +1167,121 @@ function egressRouteHostLabel(result) {
   return result.ok ? `线路通 · ${result.latency_ms} ms` : `线路不通${result.error ? '：' + result.error : ''}`;
 }
 function egressRouteRows(routes) {
-  if (!routes.length) return '<p class="access-empty">还没有反代线路，在下面添加一条。</p>';
-  return routes.map(route => `<div class="access-block-row egress-row egress-route-row">
-    <span class="access-block-main"><span class="access-block-ip egress-node-name-line"><span class="egress-node-name" title="${esc(route.name)}">${esc(route.name)}</span></span>
-    <span class="egress-row-meta"><span class="egress-status-badge${route.enabled ? '' : ' is-off'}">${route.enabled ? '启用中' : '已停用'}</span><span class="egress-inuse-badge">${esc(egressRouteKindLabel(route))}</span><span class="egress-inuse-badge">${route.site_count ? `被 ${route.site_count} 个站点引用` : '未被引用'}</span></span>
-    <span class="access-block-note mono" title="${esc(egressRouteDisplayAddress(route))}">${esc(egressRouteDisplayAddress(route))}</span></span>
-    <span class="egress-actions">
+  if (!routes.length) return '<p class="access-empty">还没有反代线路，点右上角「＋ 新增线路」添加一条。</p>';
+  return routes.map(route => {
+    const probe = egressRouteLatency[route.id];
+    const probeLabel = !probe ? '未测速' : egressRouteHostLabel(probe);
+    const probeCls = !probe ? '' : (probe.ok ? ' is-ok' : ' is-bad');
+    return `<div class="egress-route-card">
+    <div class="egress-route-card-head">
+      <span class="egress-route-card-name" title="${esc(route.name)}">${esc(route.name)}</span>
+      <span class="egress-route-card-probe${probeCls}" data-egress-route-result="${route.id}">${esc(probeLabel)}</span>
+    </div>
+    <div class="egress-route-card-addr mono" title="${esc(egressRouteDisplayAddress(route))}">${esc(egressRouteDisplayAddress(route))}</div>
+    <div class="egress-row-meta"><span class="egress-inuse-badge">${esc(egressRouteKindLabel(route))}</span><span class="egress-inuse-badge">${route.site_count ? `被 ${route.site_count} 个站点引用` : '未被引用'}</span>${route.enabled ? '' : '<span class="egress-status-badge is-off">已停用</span>'}</div>
+    <div class="egress-route-card-actions">
       <button type="button" class="access-unblock-btn" data-egress-route-test="${route.id}" title="只测线路本身通不通">测速</button>
       <button type="button" class="access-unblock-btn" data-egress-route-edit="${route.id}">编辑</button>
       <button type="button" class="access-unblock-btn danger" data-egress-route-delete="${route.id}">删除</button>
-    </span>
-    <span class="egress-test-result" data-egress-route-result="${route.id}">${esc(egressRouteHostLabel(egressRouteLatency[route.id]))}</span>
-  </div>`).join('');
+    </div>
+  </div>`;
+  }).join('');
+}
+
+// Add/edit route in a floating sheet modal (12px margins, rounded,
+// no blur, lightweight scroll lock) instead of an inline form.
+let egressRouteEditorOpen = false;
+function openEgressRouteEditor(page, route) {
+  if (egressRouteEditorOpen) return;
+  egressRouteEditorOpen = true;
+  egressEditingRouteID = route ? route.id : 0;
+  egressRouteType = route ? egressRouteKindOf(route) : 'fixed';
+  const overlay = document.createElement('div');
+  overlay.className = 'egress-picker-overlay egress-route-editor-overlay';
+  const typeCard = (type, title, desc) => `<button type="button" class="egress-route-type-card${egressRouteType === type ? ' is-active' : ''}" data-egress-route-type="${type}"><strong>${title}</strong><small>${desc}</small></button>`;
+  overlay.innerHTML = `<div class="egress-picker-sheet egress-route-editor-sheet" role="dialog" aria-modal="true" aria-label="${route ? '编辑线路' : '新增线路'}">
+    <div class="egress-picker-handle" aria-hidden="true"></div>
+    <div class="egress-picker-head"><div class="egress-picker-title">${route ? '编辑线路' : '新增线路'}</div>
+    <button type="button" class="egress-picker-close" aria-label="关闭">✕</button></div>
+    <div class="egress-route-editor-body">
+      <div class="egress-route-type" role="radiogroup" aria-label="线路类型">
+        ${typeCard('fixed', '固定地址', '一个地址对应一个站点')}
+        ${typeCard('prefix', '前缀型', '一条能给所有站点用')}
+        ${egressRouteType === 'suffix' ? typeCard('suffix', '旧版后缀型', '已有线路，继续可用；新建请选上面两种') : ''}
+      </div>
+      <label class="settings-field"><span>线路名称</span><div><input class="form-input" id="egress-route-name" type="text" autocomplete="off" spellcheck="false" placeholder="线路名称" value="${esc(route ? route.name : '')}"></div></label>
+      <label class="settings-field"><span>线路地址</span><div><input class="form-input" id="egress-route-template" type="text" autocomplete="off" spellcheck="false" placeholder="${egressRouteType === 'prefix' ? 'https://auto.example.com' : 'https://proxy.example.com/sntp'}" value="${esc(route ? egressRouteDisplayAddress(route) : '')}"></div><small id="egress-route-address-help">${egressRouteType === 'prefix' ? '粘贴前缀即可，后面自动拼上游地址；粘贴带上游的完整地址会自动识别。' : '粘贴平时能打开的完整地址即可。'}</small></label>
+      <p class="settings-panel-help" id="egress-route-detect" hidden></p>
+      ${settingsCheck('egress-route-enabled', '启用这条线路', route ? !!route.enabled : true, '')}
+    </div>
+    <button type="button" class="telegram-btn primary egress-route-editor-submit" id="egress-route-save">${route ? '保存线路' : '添加线路'}</button>
+  </div>`;
+  const previousFocus = document.activeElement;
+  if (typeof window.lockBodyScroll === 'function') window.lockBodyScroll();
+  document.body.appendChild(overlay);
+  let settled = false;
+  const close = () => {
+    if (settled) return;
+    settled = true;
+    egressRouteEditorOpen = false;
+    egressEditingRouteID = 0;
+    egressRouteType = 'fixed';
+    document.removeEventListener('keydown', onKey, true);
+    overlay.remove();
+    if (typeof window.unlockBodyScroll === 'function') window.unlockBodyScroll();
+    if (previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+  };
+  const onKey = event => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+  };
+  document.addEventListener('keydown', onKey, true);
+  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  overlay.querySelector('.egress-picker-close').onclick = close;
+  const addressInput = overlay.querySelector('#egress-route-template');
+  const setType = type => {
+    egressRouteType = type;
+    overlay.querySelectorAll('[data-egress-route-type]').forEach(card =>
+      card.classList.toggle('is-active', card.dataset.egressRouteType === type));
+    addressInput.placeholder = type === 'prefix' ? 'https://auto.example.com' : 'https://proxy.example.com/sntp';
+    const help = overlay.querySelector('#egress-route-address-help');
+    if (help) help.textContent = type === 'prefix'
+      ? '粘贴前缀即可，后面自动拼上游地址；粘贴带上游的完整地址会自动识别。'
+      : '粘贴平时能打开的完整地址即可。';
+  };
+  overlay.querySelectorAll('[data-egress-route-type]').forEach(card => {
+    card.onclick = () => setType(card.dataset.egressRouteType);
+  });
+  addressInput.oninput = () => {
+    // Auto-detect a pasted full prefix address (embedded upstream URL).
+    const embedded = /:\/\/.+\/https?:\/\//.test(addressInput.value.trim());
+    if (embedded && egressRouteType !== 'prefix') setType('prefix');
+    const detect = overlay.querySelector('#egress-route-detect');
+    if (detect) {
+      detect.hidden = !embedded;
+      detect.textContent = embedded ? '✓ 已识别为前缀型：保存时只取前面那截前缀，后面自动拼上游地址。' : '';
+    }
+  };
+  const saveButton = overlay.querySelector('#egress-route-save');
+  saveButton.onclick = async () => {
+    const payload = {
+      name: overlay.querySelector('#egress-route-name').value.trim(),
+      url_template: addressInput.value.trim(),
+      route_type: egressRouteType,
+      enabled: overlay.querySelector('#egress-route-enabled').checked,
+    };
+    if (!payload.name || !payload.url_template) return Toast.error('请填写线路名称和地址');
+    saveButton.disabled = true;
+    try {
+      if (egressEditingRouteID) await API.updateEgressRoute(egressEditingRouteID, payload);
+      else await API.createEgressRoute(payload);
+      close();
+      Toast.success('反代线路已保存');
+      await loadEgress(page);
+    } catch (error) {
+      Toast.error(error.message);
+      saveButton.disabled = false;
+    }
+  };
 }
 
 function egressNodeRows(nodes, kernel) {
@@ -1504,30 +1607,12 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
   </div>`;
   } else {
     content = `<div class="egress-block">
-    <p class="settings-panel-help">把站点请求转发给反代服务（如 Cloudflare Worker）。这里的测速只测线路本身通不通；到 Emby 上游的完整链路延迟在「站点出口分配」里测。</p>
-    <div class="access-block-list egress-list">${egressRouteRows(data.routes)}</div>
-    <details class="egress-add-details" id="egress-route-add-details" ${data.routes.length ? '' : 'open'}>
-      <summary id="egress-route-add-summary">＋ 新增反代线路</summary>
-      <div class="egress-route-type" role="radiogroup" aria-label="线路类型">
-        <button type="button" class="egress-route-type-card${egressRouteType === 'fixed' ? ' is-active' : ''}" data-egress-route-type="fixed">
-          <strong>固定地址</strong><small>粘贴完整地址，一个地址对应一个站点，如 https://proxy.example.com/sntp</small>
-        </button>
-        <button type="button" class="egress-route-type-card${egressRouteType === 'prefix' ? ' is-active' : ''}" data-egress-route-type="prefix">
-          <strong>前缀型</strong><small>粘贴前缀地址，后面自动拼上游地址，一条能给所有站点用</small>
-        </button>
-        ${egressRouteType === 'suffix' ? '<button type="button" class="egress-route-type-card is-active" data-egress-route-type="suffix"><strong>旧版后缀型</strong><small>已有线路，继续可用；新建线路请选上面两种</small></button>' : ''}
-      </div>
-      <div class="access-add-grid egress-route-form">
-        ${settingsText('egress-route-name', '线路名称', '', '如：CF Worker', '')}
-        ${settingsText('egress-route-template', '线路地址', '', egressRouteType === 'prefix' ? 'https://auto.example.com' : 'https://proxy.example.com/sntp', egressRouteType === 'prefix' ? '粘贴前缀即可；粘贴带上游的完整地址会自动识别。' : '粘贴平时能打开的完整地址即可。')}
-        ${settingsCheck('egress-route-enabled', '启用这条线路', true, '')}
-      </div>
-      <p class="settings-panel-help" id="egress-route-detect" hidden></p>
-      <div class="settings-save-bar">
-        <button type="button" class="telegram-btn" id="egress-route-cancel" hidden>取消编辑</button>
-        <button type="button" class="telegram-btn primary" id="egress-route-save">添加线路</button>
-      </div>
-    </details>
+    <div class="egress-route-head">
+      <div class="egress-route-head-title">反代线路 <span class="egress-route-head-count">共 ${data.routes.length} 条</span></div>
+      <button type="button" class="telegram-btn primary egress-route-add-btn" id="egress-route-add">＋ 新增线路</button>
+    </div>
+    <p class="settings-panel-help">把站点请求转发给反代服务（如 Cloudflare Worker）。这里的测速只测线路本身；完整链路延迟在「站点出口分配」里测。</p>
+    <div class="egress-route-list">${egressRouteRows(data.routes)}</div>
   </div>`;
   }
   body.innerHTML = status + tabs + content;
@@ -1595,82 +1680,12 @@ function bindEgress(page) {
       kernelInstall.textContent = '安装 xray 内核';
     }
   };
-  page.querySelectorAll('[data-egress-route-type]').forEach(card => {
-    card.onclick = () => {
-      if (egressRouteType === card.dataset.egressRouteType) return;
-      const name = page.querySelector('#egress-route-name')?.value || '';
-      const address = page.querySelector('#egress-route-template')?.value || '';
-      const enabled = page.querySelector('#egress-route-enabled')?.checked;
-      egressRouteType = card.dataset.egressRouteType;
-      paintEgress(page);
-      const details = page.querySelector('#egress-route-add-details');
-      if (details) details.open = true;
-      if (egressEditingRouteID) {
-        const summary = page.querySelector('#egress-route-add-summary');
-        const route = (egressOverviewCache.routes || []).find(item => item.id === egressEditingRouteID);
-        if (summary && route) summary.textContent = `编辑反代线路「${route.name}」`;
-        page.querySelector('#egress-route-save').textContent = '保存线路';
-        page.querySelector('#egress-route-cancel').hidden = false;
-      }
-      page.querySelector('#egress-route-name').value = name;
-      page.querySelector('#egress-route-template').value = address;
-      if (enabled !== undefined) page.querySelector('#egress-route-enabled').checked = enabled;
-    };
-  });
-  const routeTemplateInput = page.querySelector('#egress-route-template');
-  if (routeTemplateInput) routeTemplateInput.oninput = () => {
-    // Auto-detect a pasted full prefix address (embedded upstream URL).
-    const value = routeTemplateInput.value.trim();
-    const detect = page.querySelector('#egress-route-detect');
-    const embedded = /:\/\/.+\/https?:\/\//.test(value);
-    if (embedded && egressRouteType !== 'prefix') {
-      egressRouteType = 'prefix';
-      page.querySelectorAll('[data-egress-route-type]').forEach(card =>
-        card.classList.toggle('is-active', card.dataset.egressRouteType === 'prefix'));
-    }
-    if (detect) {
-      detect.hidden = !embedded;
-      detect.textContent = embedded ? '✓ 已识别为前缀型：保存时只取前面那截前缀，后面自动拼上游地址。' : '';
-    }
-  };
-  const routeSave = page.querySelector('#egress-route-save');
-  if (routeSave) routeSave.onclick = async () => {
-    const payload = {
-      name: page.querySelector('#egress-route-name').value.trim(),
-      url_template: page.querySelector('#egress-route-template').value.trim(),
-      route_type: egressRouteType,
-      enabled: page.querySelector('#egress-route-enabled').checked,
-    };
-    if (!payload.name || !payload.url_template) return Toast.error('请填写线路名称和地址');
-    routeSave.disabled = true;
-    try {
-      if (egressEditingRouteID) await API.updateEgressRoute(egressEditingRouteID, payload);
-      else await API.createEgressRoute(payload);
-      await refresh('反代线路已保存');
-    } catch (error) {
-      Toast.error(error.message);
-      routeSave.disabled = false;
-    }
-  };
-  const routeCancel = page.querySelector('#egress-route-cancel');
-  if (routeCancel) routeCancel.onclick = () => { egressEditingRouteID = 0; egressRouteType = 'fixed'; paintEgress(page); };
+  const routeAdd = page.querySelector('#egress-route-add');
+  if (routeAdd) routeAdd.onclick = () => openEgressRouteEditor(page, null);
   page.querySelectorAll('[data-egress-route-edit]').forEach(button => {
     button.onclick = () => {
       const route = (egressOverviewCache.routes || []).find(item => item.id === Number(button.dataset.egressRouteEdit));
-      if (!route) return;
-      egressEditingRouteID = route.id;
-      egressRouteType = egressRouteKindOf(route);
-      paintEgress(page);
-      const details = page.querySelector('#egress-route-add-details');
-      if (details) details.open = true;
-      const summary = page.querySelector('#egress-route-add-summary');
-      if (summary) summary.textContent = `编辑反代线路「${route.name}」`;
-      page.querySelector('#egress-route-name').value = route.name;
-      page.querySelector('#egress-route-template').value = egressRouteDisplayAddress(route);
-      page.querySelector('#egress-route-enabled').checked = !!route.enabled;
-      page.querySelector('#egress-route-save').textContent = '保存线路';
-      page.querySelector('#egress-route-cancel').hidden = false;
-      page.querySelector('#egress-route-name').focus();
+      if (route) openEgressRouteEditor(page, route);
     };
   });
   page.querySelectorAll('[data-egress-route-delete]').forEach(button => {
@@ -1692,10 +1707,10 @@ function bindEgress(page) {
       try {
         const probe = await API.testEgressRoute(button.dataset.egressRouteTest);
         egressRouteLatency[button.dataset.egressRouteTest] = probe;
-        if (result) result.textContent = egressRouteHostLabel(probe);
+        if (result) { result.textContent = egressRouteHostLabel(probe); result.classList.toggle('is-ok', !!probe.ok); result.classList.toggle('is-bad', !probe.ok); }
       } catch (error) {
         egressRouteLatency[button.dataset.egressRouteTest] = { ok: false, error: error.message };
-        if (result) result.textContent = '线路不通：' + error.message;
+        if (result) { result.textContent = '线路不通：' + error.message; result.classList.remove('is-ok'); result.classList.add('is-bad'); }
       } finally { button.disabled = false; }
     };
   });

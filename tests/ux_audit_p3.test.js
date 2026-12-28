@@ -70,12 +70,13 @@ test('access control blacklist is a table and auto-ban is a unit form', () => {
   assert.match(globalSettings, /id="access-auto-summary"/);
 });
 
-test('egress routes show status and reference count, add form collapses', () => {
+test('egress routes show status and reference count, add opens sheet', () => {
   assert.match(globalSettings, /egress-status-badge/);
   assert.match(globalSettings, /个站点引用/);
   assert.match(globalSettings, /未被引用/);
-  assert.match(globalSettings, /id="egress-route-add-details"/);
-  assert.match(globalSettings, /＋ 新增反代线路/);
+  assert.match(globalSettings, /id="egress-route-add"/);
+  assert.match(globalSettings, /＋ 新增线路/);
+  assert.doesNotMatch(globalSettings, /egress-route-add-details/);
 });
 
 test('log settings show storage usage', () => {

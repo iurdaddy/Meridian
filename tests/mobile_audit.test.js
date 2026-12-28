@@ -6,7 +6,7 @@ const css = fs.readFileSync(path.join(__dirname, '..', 'web/static/css/style.css
 const js = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/global-settings.js'), 'utf8');
 
 test('mobile audit: egress rows two-line, toolbar wraps, assign stacks', () => {
-  assert.match(js, /egress-route-row/);
+  assert.match(js, /egress-route-card/);
   assert.match(js, /egress-site-card/);
   assert.match(css, /\.egress-row-meta \{/);
   assert.match(css, /\.egress-node-toolbar \.egress-node-search \{ flex: 1 1 100%; \}/);

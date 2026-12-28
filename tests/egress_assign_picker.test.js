@@ -61,8 +61,8 @@ test('assign v4: floating sheet margins, prefix route probe via current site', (
 });
 
 test('route simplification .91: two types, auto-detect, host vs chain probes', () => {
-  assert.match(js, /data-egress-route-type="fixed"/);
-  assert.match(js, /data-egress-route-type="prefix"/);
+  assert.match(js, /typeCard\('fixed'/);
+  assert.match(js, /typeCard\('prefix'/);
   assert.match(js, /固定地址/);
   assert.match(js, /前缀型/);
   assert.match(js, /旧版后缀型/);
@@ -73,5 +73,21 @@ test('route simplification .91: two types, auto-detect, host vs chain probes', (
   assert.doesNotMatch(js, /需分配站点后测速/);
   assert.doesNotMatch(js, /\{suffix\} 代表/);
   assert.match(css, /egress-route-type-card/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});
+
+test('route page UI .92: cards, top add button, add/edit floating sheet', () => {
+  assert.match(js, /egress-route-card/);
+  assert.match(js, /egress-route-card-probe/);
+  assert.match(js, /egress-route-card-actions/);
+  assert.match(js, /id="egress-route-add"/);
+  assert.match(js, /＋ 新增线路/);
+  assert.match(js, /function openEgressRouteEditor\(/);
+  assert.match(js, /egress-route-editor-sheet/);
+  assert.match(js, /placeholder="线路名称"/);
+  assert.doesNotMatch(js, /如：CF Worker/);
+  assert.doesNotMatch(js, /egress-route-add-details/);
+  assert.match(css, /\.egress-route-card-actions \.access-unblock-btn \{ flex: 1 1 0;/);
+  assert.match(css, /egress-route-editor-sheet/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
