@@ -1303,10 +1303,14 @@ function openEgressPicker(page, siteID) {
   const overlay = document.createElement('div');
   overlay.className = 'egress-picker-overlay';
   overlay.innerHTML = `<div class="egress-picker-sheet" role="dialog" aria-modal="true" aria-label="为${esc(site.site_name)}选择出口">
+    <div class="egress-picker-handle" aria-hidden="true"></div>
     <div class="egress-picker-head"><div><div class="egress-picker-title">选择出口</div>
-    <div class="egress-picker-sub">${esc(site.site_name)} · 打开自动测速 · 切换立即生效</div></div>
+    <div class="egress-picker-sub">${esc(site.site_name)} · 切换立即生效</div></div>
     <button type="button" class="egress-picker-close" aria-label="关闭">✕</button></div>
-    <input type="search" class="form-input egress-picker-search" placeholder="搜索线路或节点" spellcheck="false">
+    <div class="egress-picker-tools">
+      <input type="search" class="form-input egress-picker-search" placeholder="搜索线路或节点" spellcheck="false">
+      <button type="button" class="egress-picker-test-all">一键测速</button>
+    </div>
     <div class="egress-picker-chips" role="tablist">
       <button type="button" class="egress-picker-chip is-active" data-egress-picker-filter="all">全部</button>
       <button type="button" class="egress-picker-chip" data-egress-picker-filter="route">反代线路</button>
@@ -1374,30 +1378,42 @@ function openEgressPicker(page, siteID) {
     };
   });
   bindItems();
-  // Auto-test every route + node on open (concurrent, cached in the
-  // latency maps), repainting as results land so sorting settles.
-  const targets = [
-    ...data.routes.map(route => ({ type: 'route', id: route.id })),
-    ...data.nodes.map(node => ({ type: 'node', id: node.id })),
-  ];
+  // Manual speed test only: the 一键测速 button tests every route +
+  // node (concurrent, cached in the latency maps), repainting as
+  // results land so sorting settles. Nothing runs on open.
+  const testAllButton = overlay.querySelector('.egress-picker-test-all');
   const progress = overlay.querySelector('.egress-picker-progress');
-  let done = 0;
-  const queue = [...targets];
-  const worker = async () => {
-    while (queue.length) {
-      const target = queue.shift();
-      await egressTestOne(target.type, target.id);
-      done++;
-      if (!settled && progress) progress.textContent = done < targets.length ? `测速中 ${done}/${targets.length}` : '测速完成';
-      repaintList();
+  let testing = false;
+  testAllButton.onclick = async () => {
+    if (testing || settled) return;
+    const targets = [
+      ...data.routes.map(route => ({ type: 'route', id: route.id })),
+      ...data.nodes.map(node => ({ type: 'node', id: node.id })),
+    ];
+    if (!targets.length) return;
+    testing = true;
+    testAllButton.disabled = true;
+    testAllButton.textContent = '测速中…';
+    let done = 0;
+    const queue = [...targets];
+    const worker = async () => {
+      while (queue.length) {
+        const target = queue.shift();
+        await egressTestOne(target.type, target.id);
+        done++;
+        if (!settled && progress) progress.textContent = done < targets.length ? `测速中 ${done}/${targets.length}` : '测速完成';
+        repaintList();
+      }
+    };
+    if (progress) progress.textContent = `测速中 0/${targets.length}`;
+    await Promise.all(Array.from({ length: Math.min(8, targets.length) }, worker));
+    testing = false;
+    if (!settled) {
+      testAllButton.disabled = false;
+      testAllButton.textContent = '一键测速';
+      paintEgress(page);
     }
   };
-  if (targets.length) {
-    if (progress) progress.textContent = `测速中 0/${targets.length}`;
-    Promise.all(Array.from({ length: Math.min(8, targets.length) }, worker)).then(() => {
-      if (!settled) paintEgress(page);
-    });
-  }
 }
 
 function egressFilteredNodes(data) {

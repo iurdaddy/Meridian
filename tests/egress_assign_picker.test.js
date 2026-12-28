@@ -30,7 +30,7 @@ test('assign redesign: compact top status, kernel version collapsed', () => {
   assert.doesNotMatch(js, /xray 内核：/);
 });
 
-test('assign v2: no path line, tappable badge, auto-test picker, chips', () => {
+test('assign v2: no path line, tappable badge, picker chips', () => {
   assert.doesNotMatch(js, /egress-site-card-addr/);
   assert.match(js, /点我测速/);
   assert.match(js, /data-egress-badge-test/);
@@ -39,5 +39,16 @@ test('assign v2: no path line, tappable badge, auto-test picker, chips', () => {
   assert.match(js, /✓ 当前/);
   assert.match(js, /is-unreachable/);
   assert.match(css, /egress-picker-chip/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});
+
+test('assign v3: 75dvh sheet, drag handle, manual one-click test only', () => {
+  assert.match(css, /\.egress-picker-sheet \{[^}]*height: 75dvh; max-height: 75dvh;/);
+  assert.match(js, /egress-picker-handle/);
+  assert.match(css, /egress-picker-handle/);
+  assert.match(js, /egress-picker-test-all/);
+  assert.match(js, />一键测速<\/button>/);
+  assert.doesNotMatch(js, /打开自动测速/);
+  assert.doesNotMatch(js, /Auto-test every route/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
