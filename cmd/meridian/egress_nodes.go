@@ -202,6 +202,8 @@ func parseShadowsocksLink(link string) (*egressNodeConfig, error) {
 		plugin = query.Get("plugin")
 		rest = rest[:idx]
 	}
+	// Some generators emit ss://...@host:port/ with a trailing slash.
+	rest = strings.TrimSuffix(rest, "/")
 	var method, password, hostport string
 	if at := strings.LastIndex(rest, "@"); at >= 0 {
 		userinfo := rest[:at]

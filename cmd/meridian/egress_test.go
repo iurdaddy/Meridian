@@ -491,3 +491,14 @@ func TestNormalizeEgressRouteInput(t *testing.T) {
 		t.Fatalf("host origin = %q, %v", origin, err)
 	}
 }
+
+func TestShadowsocksTrailingSlash(t *testing.T) {
+	link := "ss://" + base64.RawURLEncoding.EncodeToString([]byte("aes-256-cfb:secretpw")) + "@ddns.example.com:7788/#DDNSv6"
+	cfg, err := parseEgressNodeLink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server != "ddns.example.com" || cfg.Port != 7788 || cfg.Method != "aes-256-cfb" {
+		t.Fatalf("unexpected cfg %+v", cfg)
+	}
+}
