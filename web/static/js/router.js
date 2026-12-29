@@ -10,6 +10,7 @@ const Router = {
   pageMeta: {
     dashboard: '仪表盘',
     sites: '站点管理',
+    egress: '出口线路',
     'request-logs': '日志记录',
     'telegram-report': 'Telegram Bot',
     'settings-tls': 'TLS 设置',
@@ -51,6 +52,12 @@ const Router = {
     const hash = segments[0] || 'dashboard';
     if (hash === 'traffic') {
       location.hash = 'dashboard';
+      return;
+    }
+    // 出口线路 moved out of global settings (.119); old deep links
+    // #global-settings/egress[/tab] land on the new page.
+    if (hash === 'global-settings' && segments[1] === 'egress') {
+      location.hash = 'egress' + (segments[2] ? '/' + segments[2] : '');
       return;
     }
     const previous = this.current;

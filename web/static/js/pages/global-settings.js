@@ -5,19 +5,19 @@ let globalSettingsLoadGeneration = 0;
 let settingsDirty = false;
 let settingsSnapshot = '';
 
-const SETTINGS_SECTIONS = ['system-ui', 'domains', 'access', 'egress', 'logs', 'updates'];
+const SETTINGS_SECTIONS = ['system-ui', 'domains', 'access', 'logs', 'updates'];
 const EGRESS_TABS = ['routes', 'nodes', 'assign'];
 
-// Deep link: #global-settings/<section>[/<egress-tab>], so a refresh
-// or a shared link lands on the same settings sub-page.
-function settingsHashFor(section = globalSettingsSection, tab = egressActiveTab) {
-  return 'global-settings/' + section + (section === 'egress' ? '/' + tab : '');
+// Deep link: #global-settings/<section>, so a refresh or a shared
+// link lands on the same settings sub-page. 出口线路 is its own
+// top-level page since .119 (#egress[/<tab>]).
+function settingsHashFor(section = globalSettingsSection) {
+  return 'global-settings/' + section;
 }
 
 function applySettingsHash() {
-  const [section, tab] = (typeof Router !== 'undefined' && Router.subpath) || [];
+  const [section] = (typeof Router !== 'undefined' && Router.subpath) || [];
   if (SETTINGS_SECTIONS.includes(section)) globalSettingsSection = section;
-  if (globalSettingsSection === 'egress' && EGRESS_TABS.includes(tab)) egressActiveTab = tab;
 }
 
 // Snapshot of every control in the current settings form, used to mark
@@ -94,7 +94,7 @@ async function loadAppliedSystemSettings() {
 function globalSettingsNav(active) {
   const button = (id, label) => `<button type="button" class="settings-nav-item ${active === id ? 'active' : ''}" data-settings-section="${id}">${label}</button>`;
   return `<aside class="settings-section-nav">
-    ${button('system-ui', '系统设置')}${button('domains', '多域名绑定')}${button('access', '访问控制')}${button('egress', '出口线路')}${button('logs', '日志设置')}${button('updates', '版本更新')}
+    ${button('system-ui', '系统设置')}${button('domains', '多域名绑定')}${button('access', '访问控制')}${button('logs', '日志设置')}${button('updates', '版本更新')}
     <a href="#settings-tls" class="settings-nav-item ${active === 'tls' ? 'active' : ''}">TLS 设置</a>
     <a href="#telegram-report" class="settings-nav-item ${active === 'telegram' ? 'active' : ''}">Telegram Bot</a>
     <a href="#backup-restore" class="settings-nav-item ${active === 'backup' ? 'active' : ''}">备份与恢复</a>
@@ -363,7 +363,7 @@ function paintGlobalSettings(page = document.getElementById('page-global-setting
   bindGlobalSettingsNav(page);
   const content = page.querySelector('.settings-content');
   if (!content) return;
-  content.innerHTML = globalSettingsSection === 'egress' ? renderEgressShell() : globalSettingsSection === 'updates' ? renderUpdateSettings() : globalSettingsSection === 'logs'
+  content.innerHTML = globalSettingsSection === 'updates' ? renderUpdateSettings() : globalSettingsSection === 'logs'
     ? renderLogSettingsForm(globalSettingsCache)
     : globalSettingsSection === 'domains'
       ? renderDomainBindingForm(globalSettingsCache)
@@ -374,7 +374,6 @@ function paintGlobalSettings(page = document.getElementById('page-global-setting
   bindAccessControl(page);
   bindDomainBinding(page);
   if (globalSettingsSection === 'logs') loadLogStats(page);
-  if (globalSettingsSection === 'egress') loadEgress(page);
   const saveButton = page.querySelector('#settings-save');
   if (saveButton) saveButton.onclick = saveGlobalSettings;
   bindSettingsDirty(page);
@@ -1188,7 +1187,17 @@ function renderEgressShell() {
   </section>`;
 }
 
-async function loadEgress(page = document.getElementById('page-global-settings')) {
+function renderEgressPage() {
+  const page = document.getElementById('page-egress');
+  if (!page) return;
+  const [tab] = (typeof Router !== 'undefined' && Router.subpath) || [];
+  if (EGRESS_TABS.includes(tab)) egressActiveTab = tab;
+  if (typeof Router !== 'undefined' && Router.replaceHash) Router.replaceHash('egress/' + egressActiveTab);
+  page.innerHTML = `<div class="fade-up">${renderEgressShell()}</div>`;
+  loadEgress(page);
+}
+
+async function loadEgress(page = document.getElementById('page-egress')) {
   try {
     egressOverviewCache = await API.getEgress();
   } catch (error) {
@@ -2121,7 +2130,7 @@ function bindEgress(page) {
       if (button.dataset.egressTab === egressActiveTab) return;
       egressEditingRouteID = 0;
       egressRouteType = 'fixed';
-      Router.navigate(settingsHashFor('egress', button.dataset.egressTab));
+      Router.navigate('egress/' + button.dataset.egressTab);
     };
   });
   const egressHelp = page.querySelector('#egress-help');

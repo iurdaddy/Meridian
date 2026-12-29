@@ -607,6 +607,7 @@
     if (!appBootstrapped) {
       Router.register('dashboard', renderDashboard);
       Router.register('sites', renderSites);
+      Router.register('egress', renderEgressPage);
       Router.register('request-logs', renderRequestLogs);
       Router.register('telegram-report', renderTelegramReport);
       Router.register('settings-tls', renderTLSSettings);

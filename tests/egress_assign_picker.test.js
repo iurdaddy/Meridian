@@ -140,7 +140,7 @@ test('assign .96: card switch footer, picker centered with 8px side margins', ()
   assert.match(js, /egress-site-card-foot"><span>切换出口<\/span><span aria-hidden="true">›<\/span>/);
   assert.match(css, /\.egress-site-card-foot \{[^}]*justify-content: space-between;[^}]*color: var\(--blue\);/);
   assert.match(css, /\.egress-picker-overlay \{[^}]*align-items: center;[^}]*padding: 16px 8px;/);
-  assert.match(css, /\.egress-picker-sheet \{[^}]*height: auto; max-height: 85dvh;[^}]*border-radius: 20px;/);
+  assert.match(css, /\.egress-picker-sheet \{[^}]*height: auto; max-height: 85svh;[^}]*border-radius: 20px;/);
   assert.doesNotMatch(js, /egress-picker-handle/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
@@ -148,7 +148,7 @@ test('assign .96: card switch footer, picker centered with 8px side margins', ()
 test('assign .97: equal-height cards, footer divider aligned at bottom', () => {
   assert.match(css, /\.egress-assign-list \{[^}]*align-items: stretch;/);
   assert.match(css, /\.egress-site-card \{ display: flex; flex-direction: column; height: 100%;/);
-  assert.match(css, /\.egress-site-card-foot \{[^}]*margin-top: auto;/);
+  assert.match(css, /\.egress-site-card-foot \{[^}]*border-top: 1px solid var\(--glass-border\);/);
   assert.doesNotMatch(css, /backdrop-filter/);
 });
 
