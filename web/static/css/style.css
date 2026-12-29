@@ -1804,11 +1804,11 @@ tbody tr:hover {
 .sites-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  gap: 12px;
 }
 .site-card {
   position: relative;
-  padding: 23px;
+  padding: 14px 16px;
   transition:
     border-color 0.18s ease,
     box-shadow 0.18s ease;
@@ -1822,7 +1822,7 @@ tbody tr:hover {
   justify-content: space-between;
   align-items: flex-start;
   gap: 10px;
-  padding-bottom: 20px;
+  padding-bottom: 10px;
 }
 .site-heading {
   display: flex;
@@ -1875,7 +1875,7 @@ tbody tr:hover {
   display: flex;
   align-items: center;
   gap: 5px;
-  margin-bottom: 16px;
+  margin-bottom: 8px;
   color: var(--white-38);
   font-size: 12px;
 }
@@ -1897,7 +1897,7 @@ tbody tr:hover {
 .site-rows {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 7px;
 }
 .site-row {
   display: flex;
@@ -1927,7 +1927,7 @@ tbody tr:hover {
 }
 .site-access-row {
   display: block;
-  padding: 12px 14px;
+  padding: 8px 12px;
   border: 1px solid var(--glass-border);
   border-radius: 8px;
   background: var(--panel-soft);
@@ -1968,8 +1968,8 @@ tbody tr:hover {
 .site-actions {
   display: flex;
   gap: 7px;
-  margin-top: 22px;
-  padding-top: 17px;
+  margin-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--glass-border);
 }
 .site-actions .btn-ghost {
@@ -4065,10 +4065,10 @@ body.is-site-dragging {
     text-align: right;
   }
   .sites-grid {
-    gap: 16px;
+    gap: 12px;
   }
   .site-card {
-    padding: 21px;
+    padding: 14px;
   }
   .site-actions {
     gap: 7px;
@@ -4559,7 +4559,7 @@ body.is-site-dragging {
     padding-inline: 15px;
   }
   .site-card {
-    padding: 18px;
+    padding: 12px;
   }
   .section-title {
     font-size: 23px;
