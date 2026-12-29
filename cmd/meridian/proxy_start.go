@@ -337,6 +337,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 		}
 		if egress.isRoute() {
 			proxy.Transport.(*redirectFollowTransport).egressRouteAuthority = redirectHostKey(egress.routeBase)
+			proxy.Transport.(*redirectFollowTransport).egressMediaRedirectRelay = egress.mediaRedirectRelay
 		}
 	}
 	if len(failoverTargets) > 1 {

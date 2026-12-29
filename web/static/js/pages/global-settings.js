@@ -1268,6 +1268,7 @@ function openEgressRouteEditor(page, route) {
       <label class="settings-field"><span>线路地址</span><div><input class="form-input" id="egress-route-template" type="text" autocomplete="off" spellcheck="false" placeholder="${egressRouteType === 'prefix' ? 'https://auto.example.com' : 'https://proxy.example.com/sntp'}" value="${esc(route ? egressRouteDisplayAddress(route) : '')}"></div><small id="egress-route-address-help">${egressRouteType === 'prefix' ? '粘贴前缀即可，后面自动拼上游地址；粘贴带上游的完整地址会自动识别。' : '粘贴平时能打开的完整地址即可。'}</small></label>
       <p class="settings-panel-help" id="egress-route-detect" hidden></p>
       ${settingsCheck('egress-route-enabled', '启用这条线路', route ? !!route.enabled : true, '')}
+      ${settingsCheck('egress-route-media-relay', '媒体跳转经本机中转', route ? !!route.media_redirect_relay : false, '有些线路会把播放器跳转到别的地址拉视频。打开后视频经本机服务器中转，流量和速度能在日志里看到，但占用本机带宽；关闭则播放器直连跳转地址，流量不经过本机。')}
     </div>
     <p class="egress-route-editor-error" id="egress-route-error" hidden></p>
     <button type="button" class="telegram-btn primary egress-route-editor-submit" id="egress-route-save">${route ? '保存线路' : '添加线路'}</button>
@@ -1334,6 +1335,7 @@ function openEgressRouteEditor(page, route) {
       url_template: addressInput.value.trim(),
       route_type: egressRouteType,
       enabled: overlay.querySelector('#egress-route-enabled').checked,
+      media_redirect_relay: overlay.querySelector('#egress-route-media-relay').checked,
     };
     if (!payload.name || !payload.url_template) return showError('请填写线路名称和地址');
     // Instant duplicate prompt from the cached list; the server

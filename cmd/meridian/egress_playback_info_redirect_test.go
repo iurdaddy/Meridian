@@ -99,3 +99,56 @@ func TestEgressOrdinaryRequestPassesRedirectThrough(t *testing.T) {
 		t.Fatalf("status = %d, want 308 passed through to player", resp.StatusCode)
 	}
 }
+
+// With 媒体跳转经本机中转 on, a media GET answered with a 308 by the
+// egress line is followed internally, preserving Range, so the content
+// streams through this host and is counted in traffic.
+func TestEgressMediaRedirectRelayFollows308WithRange(t *testing.T) {
+	var relayRange string
+	transport := &redirectFollowTransport{
+		egressRouteAuthority:     "https://proxy.example.com",
+		egressMediaRedirectRelay: true,
+		base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			switch req.URL.Host {
+			case "proxy.example.com":
+				return &http.Response{
+					StatusCode: http.StatusPermanentRedirect,
+					Header:     http.Header{"Location": []string{"https://relay.example.net/media/movie.mkv"}},
+					Body:       http.NoBody,
+					Request:    req,
+				}, nil
+			case "relay.example.net":
+				relayRange = req.Header.Get("Range")
+				return &http.Response{
+					StatusCode: http.StatusPartialContent,
+					Header:     http.Header{"Content-Range": []string{"bytes 100-199/1000"}},
+					Body:       io.NopCloser(strings.NewReader(strings.Repeat("x", 100))),
+					Request:    req,
+				}, nil
+			default:
+				t.Fatalf("unexpected host %s", req.URL.Host)
+				return nil, nil
+			}
+		}),
+	}
+	req, err := http.NewRequest(http.MethodGet, "https://proxy.example.com/https://upstream.example.com/emby/videos/1/original.mkv", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Range", "bytes=100-199")
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent {
+		t.Fatalf("status = %d, want 206 after following egress 308", resp.StatusCode)
+	}
+	if relayRange != "bytes=100-199" {
+		t.Fatalf("relay Range = %q, want preserved", relayRange)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if len(body) != 100 {
+		t.Fatalf("body len = %d, want 100", len(body))
+	}
+}

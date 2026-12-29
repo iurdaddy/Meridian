@@ -307,6 +307,7 @@ func (d *DB) migrateOnce() error {
 		name TEXT NOT NULL,
 		url_template TEXT NOT NULL,
 		enabled INTEGER NOT NULL DEFAULT 1,
+		media_redirect_relay INTEGER NOT NULL DEFAULT 0,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
@@ -358,6 +359,15 @@ func (d *DB) migrateOnce() error {
 	);
 	`); err != nil {
 		return err
+	}
+	var mediaRelayColumn int
+	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('egress_routes') WHERE name='media_redirect_relay'").Scan(&mediaRelayColumn); err != nil {
+		return err
+	}
+	if mediaRelayColumn == 0 {
+		if _, err := conn.ExecContext(ctx, "ALTER TABLE egress_routes ADD COLUMN media_redirect_relay INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
 	}
 	if err := migrateEgressSubscriptions(ctx, conn); err != nil {
 		return err

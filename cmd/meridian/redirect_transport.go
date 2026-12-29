@@ -155,6 +155,11 @@ type redirectFollowTransport struct {
 	// answer with a redirect to their own relay instead of fetching the
 	// upstream; PlaybackInfo must follow it internally (see RoundTrip).
 	egressRouteAuthority string
+	// egressMediaRedirectRelay is the route's 媒体跳转经本机中转
+	// toggle: when on, GET/HEAD redirects from the line are followed
+	// internally and content streams through this host (counted in
+	// traffic) instead of the player following the redirect itself.
+	egressMediaRedirectRelay bool
 }
 
 // isEgressPlaybackInfoRequest reports whether req is a PlaybackInfo request
@@ -207,7 +212,7 @@ func (t *redirectFollowTransport) bufferPlaybackInfoBody(req *http.Request) erro
 // over unchanged: the relay is the line's own next hop and would receive
 // them from the line anyway, and PlaybackInfo needs the client's auth
 // headers to reach the upstream.
-func (t *redirectFollowTransport) followEgressPlaybackInfoRedirects(req *http.Request, resp *http.Response) (*http.Response, error) {
+func (t *redirectFollowTransport) followEgressRedirects(req *http.Request, resp *http.Response) (*http.Response, error) {
 	for followed := 0; followed < manualRedirectMaxHops; followed++ {
 		switch resp.StatusCode {
 		case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
@@ -1148,9 +1153,12 @@ func (t *redirectFollowTransport) RoundTrip(req *http.Request) (*http.Response, 
 			return nil, err
 		}
 	}
+	egressMediaRelay := t.egressMediaRedirectRelay && t.egressRouteAuthority != "" &&
+		(req.Method == http.MethodGet || req.Method == http.MethodHead) &&
+		req.URL != nil && redirectHostKey(req.URL) == t.egressRouteAuthority
 	resp, err := t.base.RoundTrip(req)
-	if err == nil && egressPlaybackInfo {
-		return t.followEgressPlaybackInfoRedirects(req, resp)
+	if err == nil && (egressPlaybackInfo || egressMediaRelay) {
+		return t.followEgressRedirects(req, resp)
 	}
 	if err != nil {
 		if t.mainVideoDirect && directFallback != nil {

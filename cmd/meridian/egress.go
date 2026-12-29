@@ -52,9 +52,13 @@ type egressRoute struct {
 	URLTemplate string `json:"url_template"`
 	Kind        string `json:"kind"`
 	Enabled     bool   `json:"enabled"`
-	SiteCount   int    `json:"site_count"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	// MediaRedirectRelay （媒体跳转经本机中转）: follow the line's
+	// redirects internally and stream content through this host
+	// instead of passing the redirect to the player.
+	MediaRedirectRelay bool   `json:"media_redirect_relay"`
+	SiteCount          int    `json:"site_count"`
+	CreatedAt          string `json:"created_at"`
+	UpdatedAt          string `json:"updated_at"`
 }
 
 // Route kinds shown to users. New routes are only fixed or prefix; suffix
@@ -342,7 +346,7 @@ func egressRouteRequestURL(base *url.URL, requestPath string) *url.URL {
 }
 
 func (d *DB) listEgressRoutes() ([]egressRoute, error) {
-	rows, err := d.db.Query(`SELECT r.id, r.name, r.url_template, r.enabled, r.created_at, r.updated_at,
+	rows, err := d.db.Query(`SELECT r.id, r.name, r.url_template, r.enabled, r.media_redirect_relay, r.created_at, r.updated_at,
 		(SELECT COUNT(*) FROM sites s WHERE s.egress_type='route' AND s.egress_id=r.id)
 		FROM egress_routes r ORDER BY r.id`)
 	if err != nil {
@@ -352,11 +356,12 @@ func (d *DB) listEgressRoutes() ([]egressRoute, error) {
 	routes := []egressRoute{}
 	for rows.Next() {
 		var route egressRoute
-		var enabled int
-		if err := rows.Scan(&route.ID, &route.Name, &route.URLTemplate, &enabled, &route.CreatedAt, &route.UpdatedAt, &route.SiteCount); err != nil {
+		var enabled, mediaRedirectRelay int
+		if err := rows.Scan(&route.ID, &route.Name, &route.URLTemplate, &enabled, &mediaRedirectRelay, &route.CreatedAt, &route.UpdatedAt, &route.SiteCount); err != nil {
 			return nil, err
 		}
 		route.Enabled = enabled == 1
+		route.MediaRedirectRelay = mediaRedirectRelay == 1
 		route.Kind = egressRouteKind(route.URLTemplate)
 		routes = append(routes, route)
 	}
@@ -365,15 +370,16 @@ func (d *DB) listEgressRoutes() ([]egressRoute, error) {
 
 func (d *DB) getEgressRoute(id int64) (*egressRoute, error) {
 	var route egressRoute
-	var enabled int
-	err := d.db.QueryRow(`SELECT r.id, r.name, r.url_template, r.enabled, r.created_at, r.updated_at,
+	var enabled, mediaRedirectRelay int
+	err := d.db.QueryRow(`SELECT r.id, r.name, r.url_template, r.enabled, r.media_redirect_relay, r.created_at, r.updated_at,
 		(SELECT COUNT(*) FROM sites s WHERE s.egress_type='route' AND s.egress_id=r.id)
 		FROM egress_routes r WHERE r.id=?`, id).
-		Scan(&route.ID, &route.Name, &route.URLTemplate, &enabled, &route.CreatedAt, &route.UpdatedAt, &route.SiteCount)
+		Scan(&route.ID, &route.Name, &route.URLTemplate, &enabled, &mediaRedirectRelay, &route.CreatedAt, &route.UpdatedAt, &route.SiteCount)
 	if err != nil {
 		return nil, err
 	}
 	route.Enabled = enabled == 1
+	route.MediaRedirectRelay = mediaRedirectRelay == 1
 	route.Kind = egressRouteKind(route.URLTemplate)
 	return &route, nil
 }
@@ -468,7 +474,9 @@ type resolvedEgress struct {
 	typ       string
 	name      string
 	routeBase *url.URL
-	dial      func(ctx context.Context, network, address string) (net.Conn, error)
+	// mediaRedirectRelay mirrors the route's 媒体跳转经本机中转 toggle.
+	mediaRedirectRelay bool
+	dial               func(ctx context.Context, network, address string) (net.Conn, error)
 }
 
 func (e *resolvedEgress) isRoute() bool { return e != nil && e.typ == egressTypeRoute }
@@ -500,7 +508,7 @@ func (pm *ProxyManager) resolveSiteEgress(site Site) (*resolvedEgress, error) {
 		if err != nil {
 			return nil, fmt.Errorf("egress route %q: %w", route.Name, err)
 		}
-		return &resolvedEgress{typ: egressTypeRoute, name: route.Name, routeBase: base}, nil
+		return &resolvedEgress{typ: egressTypeRoute, name: route.Name, routeBase: base, mediaRedirectRelay: route.MediaRedirectRelay}, nil
 	case egressTypeNode:
 		if pm.database == nil {
 			return nil, fmt.Errorf("egress node unavailable: database not configured")
@@ -726,10 +734,11 @@ func egressPathID(w http.ResponseWriter, a *App, raw string) (int64, bool) {
 
 func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id int64) {
 	var req struct {
-		Name        string `json:"name"`
-		URLTemplate string `json:"url_template"`
-		RouteType   string `json:"route_type"`
-		Enabled     *bool  `json:"enabled"`
+		Name               string `json:"name"`
+		URLTemplate        string `json:"url_template"`
+		RouteType          string `json:"route_type"`
+		Enabled            *bool  `json:"enabled"`
+		MediaRedirectRelay *bool  `json:"media_redirect_relay"`
 	}
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		a.jsonErr(w, http.StatusBadRequest, "invalid request")
@@ -755,6 +764,10 @@ func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id i
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
+	mediaRedirectRelay := false
+	if req.MediaRedirectRelay != nil {
+		mediaRedirectRelay = *req.MediaRedirectRelay
+	}
 	// Duplicate guard: same address or same name as another route is
 	// almost always a mistaken re-add / rename; say so instead of
 	// silently creating a twin.
@@ -777,8 +790,8 @@ func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id i
 	a.siteLifecycleMu.Lock()
 	defer a.siteLifecycleMu.Unlock()
 	if id == 0 {
-		res, err := a.db.db.Exec("INSERT INTO egress_routes (name, url_template, enabled) VALUES (?,?,?)",
-			req.Name, template, sqliteBool(enabled))
+		res, err := a.db.db.Exec("INSERT INTO egress_routes (name, url_template, enabled, media_redirect_relay) VALUES (?,?,?,?)",
+			req.Name, template, sqliteBool(enabled), sqliteBool(mediaRedirectRelay))
 		if err != nil {
 			a.jsonErr(w, http.StatusInternalServerError, err.Error())
 			return
@@ -796,8 +809,8 @@ func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id i
 				return
 			}
 		}
-		if _, err := a.db.db.Exec("UPDATE egress_routes SET name=?, url_template=?, enabled=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-			req.Name, template, sqliteBool(enabled), id); err != nil {
+		if _, err := a.db.db.Exec("UPDATE egress_routes SET name=?, url_template=?, enabled=?, media_redirect_relay=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+			req.Name, template, sqliteBool(enabled), sqliteBool(mediaRedirectRelay), id); err != nil {
 			a.jsonErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -832,7 +845,6 @@ func (a *App) handleEgressRouteDelete(w http.ResponseWriter, r *http.Request, id
 	}
 	a.jsonOK(w, map[string]bool{"deleted": true})
 }
-
 
 // --- persisted speed-test results (.104): probes run server-side, so
 // the last result + time are stored and shown after refresh/page
