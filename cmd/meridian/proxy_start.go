@@ -317,7 +317,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			_, _ = w.Write([]byte(`{"error":"upstream unavailable"}`))
 		},
 	}
-	if isRedirectMode || redirectPolicy.configured || len(playbackHostsSet) > 0 || site.MainVideoStreamMode == mainVideoStreamModeDirect {
+	if isRedirectMode || redirectPolicy.configured || len(playbackHostsSet) > 0 || site.MainVideoStreamMode == mainVideoStreamModeDirect || egress.isRoute() {
 		proxy.Transport = &redirectFollowTransport{
 			base:                    proxy.Transport,
 			playbackHosts:           playbackHostsSet,
@@ -334,6 +334,9 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			mainVideoDirect:         site.MainVideoStreamMode == mainVideoStreamModeDirect,
 			database:                pm.database,
 			siteID:                  site.ID,
+		}
+		if egress.isRoute() {
+			proxy.Transport.(*redirectFollowTransport).egressRouteAuthority = redirectHostKey(egress.routeBase)
 		}
 	}
 	if len(failoverTargets) > 1 {

@@ -150,6 +150,131 @@ type redirectFollowTransport struct {
 	redirectTimeout         time.Duration
 	database                *DB
 	siteID                  int64
+	// egressRouteAuthority is the administrator-configured reverse-proxy
+	// line authority, when the site egresses through one. Such lines may
+	// answer with a redirect to their own relay instead of fetching the
+	// upstream; PlaybackInfo must follow it internally (see RoundTrip).
+	egressRouteAuthority string
+}
+
+// isEgressPlaybackInfoRequest reports whether req is a PlaybackInfo request
+// sent to the configured egress route line. The expected-source context is
+// set from the inbound path, since the outbound route URL embeds the
+// upstream address and no longer matches the PlaybackInfo path shape.
+func (t *redirectFollowTransport) isEgressPlaybackInfoRequest(req *http.Request) bool {
+	if t.egressRouteAuthority == "" || req == nil || req.URL == nil {
+		return false
+	}
+	source, _ := req.Context().Value(dynamicExpectedStructuredSourceContextKey{}).(string)
+	return source == dynamicDiscoverySourcePlaybackInfo &&
+		redirectHostKey(req.URL) == t.egressRouteAuthority
+}
+
+// bufferPlaybackInfoBody makes a PlaybackInfo request body replayable so a
+// body-preserving redirect (307/308) from the egress line can resend it.
+// Bodies over the profile limit are left untouched; the redirect then
+// cannot be followed and the original response is returned as before.
+func (t *redirectFollowTransport) bufferPlaybackInfoBody(req *http.Request) error {
+	if req.Body == nil || req.Body == http.NoBody || req.GetBody != nil {
+		return nil
+	}
+	limit := t.dynamicPolicy.limits.MaxBodyBytes
+	if limit <= 0 {
+		limit = 4 << 20
+	}
+	body, err := io.ReadAll(io.LimitReader(req.Body, limit+1))
+	if err != nil {
+		return err
+	}
+	_ = req.Body.Close()
+	if int64(len(body)) > limit {
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	req.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(body)), nil
+	}
+	req.ContentLength = int64(len(body))
+	return nil
+}
+
+// followEgressPlaybackInfoRedirects follows redirects answered by the
+// egress route line for a PlaybackInfo request. Ordinary requests pass the
+// line's redirect to the player, which follows it to the relay itself;
+// PlaybackInfo is processed by Meridian, so an unfollowed redirect reaches
+// the structured-response rewriter and fails as 502. Headers are carried
+// over unchanged: the relay is the line's own next hop and would receive
+// them from the line anyway, and PlaybackInfo needs the client's auth
+// headers to reach the upstream.
+func (t *redirectFollowTransport) followEgressPlaybackInfoRedirects(req *http.Request, resp *http.Response) (*http.Response, error) {
+	for followed := 0; followed < manualRedirectMaxHops; followed++ {
+		switch resp.StatusCode {
+		case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+			http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		default:
+			return resp, nil
+		}
+		location := resp.Header.Get("Location")
+		if location == "" {
+			return resp, nil
+		}
+		target, err := url.Parse(location)
+		if err != nil {
+			return resp, nil
+		}
+		target = req.URL.ResolveReference(target)
+		target.Scheme = strings.ToLower(target.Scheme)
+		if target.Scheme != "http" && target.Scheme != "https" || target.User != nil {
+			return resp, nil
+		}
+		method := req.Method
+		var body io.ReadCloser
+		dropBody := resp.StatusCode == http.StatusSeeOther && method != http.MethodHead ||
+			(resp.StatusCode == http.StatusMovedPermanently || resp.StatusCode == http.StatusFound) && method == http.MethodPost
+		if dropBody {
+			method = http.MethodGet
+		} else if req.Body != nil && req.Body != http.NoBody {
+			if req.GetBody == nil {
+				return resp, nil
+			}
+			body, err = req.GetBody()
+			if err != nil {
+				return resp, nil
+			}
+		}
+		newReq, err := http.NewRequestWithContext(req.Context(), method, target.String(), body)
+		if err != nil {
+			if body != nil {
+				_ = body.Close()
+			}
+			return resp, nil
+		}
+		newReq.Host = target.Host
+		newReq.Header = req.Header.Clone()
+		if dropBody {
+			stripExtremeDynamicRedirectBodyHeaders(newReq.Header)
+		} else if body != nil {
+			newReq.GetBody = req.GetBody
+			newReq.ContentLength = req.ContentLength
+		}
+		applyUAHeaderPolicy(newReq.Header, t.policy)
+		if tracker := backendAddressTrackerFromContext(newReq.Context()); tracker != nil {
+			tracker.SetURL(target)
+		}
+		if resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		resp, err = t.base.RoundTrip(newReq)
+		if err != nil {
+			return nil, err
+		}
+		if resp.Request == nil {
+			resp.Request = newReq
+		}
+		req = newReq
+	}
+	return resp, nil
 }
 
 func shouldInternallyFollowDynamicRedirect(r *http.Request) bool {
@@ -1017,7 +1142,16 @@ func (t *redirectFollowTransport) RoundTrip(req *http.Request) (*http.Response, 
 		req = req.Clone(req.Context())
 		req.Header.Set("Range", "bytes=0-1")
 	}
+	egressPlaybackInfo := t.isEgressPlaybackInfoRequest(req)
+	if egressPlaybackInfo {
+		if err := t.bufferPlaybackInfoBody(req); err != nil {
+			return nil, err
+		}
+	}
 	resp, err := t.base.RoundTrip(req)
+	if err == nil && egressPlaybackInfo {
+		return t.followEgressPlaybackInfoRedirects(req, resp)
+	}
 	if err != nil {
 		if t.mainVideoDirect && directFallback != nil {
 			if tracker := backendAddressTrackerFromContext(req.Context()); tracker != nil {
