@@ -6285,3 +6285,4 @@ button.egress-picker-summary-card { cursor: pointer; touch-action: manipulation;
 .egress-badge-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .egress-type-pill { flex: none; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(106,166,255,.4); color: var(--blue); font-size: 11px; white-space: nowrap; }
 .egress-info-btn { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--glass-border); background: var(--surface); color: var(--white-60); font-size: 12px; line-height: 1; cursor: pointer; touch-action: manipulation; padding: 0; }
+.egress-route-head-actions { display: inline-flex; gap: 8px; flex: none; }

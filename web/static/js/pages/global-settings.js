@@ -1996,7 +1996,7 @@ function egressFilteredNodes(data) {
   return nodes;
 }
 
-function paintEgress(page = document.getElementById('page-global-settings')) {
+function paintEgress(page = document.getElementById('page-egress')) {
   const body = page && page.querySelector('#egress-body');
   if (!body || !egressOverviewCache) return;
   const data = egressOverviewCache;
@@ -2051,7 +2051,7 @@ function paintEgress(page = document.getElementById('page-global-settings')) {
     <p class="egress-tab-hint">这里测速只测线路本身，完整链路延迟在站点出口分配里测。</p>
     <div class="egress-route-head">
       <div class="egress-route-head-title">反代线路 <span class="egress-route-head-count">共 ${data.routes.length} 条</span></div>
-      <button type="button" class="telegram-btn primary egress-route-add-btn" id="egress-route-add">＋ 新增线路</button>
+      <span class="egress-route-head-actions"><button type="button" class="telegram-btn" id="egress-route-test-all">一键测速</button><button type="button" class="telegram-btn primary egress-route-add-btn" id="egress-route-add">＋ 新增线路</button></span>
     </div>
     <div class="egress-route-list">${egressRouteRows(data.routes)}</div>
   </div>`;
@@ -2076,7 +2076,7 @@ function bindEgressRouteActions() {
   if (egressRouteActionsBound) return;
   egressRouteActionsBound = true;
   document.addEventListener('click', async event => {
-    const page = document.getElementById('page-global-settings');
+    const page = document.getElementById('page-egress');
     if (!page || !page.contains(event.target)) return;
     const add = event.target.closest('#egress-route-add');
     if (add) { openEgressRouteEditor(page, null); return; }
@@ -2123,6 +2123,30 @@ function bindEgress(page) {
     egressEditingRouteID = 0;
     egressRouteType = 'fixed';
     await loadEgress(page);
+  };
+  const routeTestAll = page.querySelector('#egress-route-test-all');
+  if (routeTestAll) routeTestAll.onclick = async () => {
+    const routes = (egressOverviewCache && egressOverviewCache.routes) || [];
+    if (!routes.length || routeTestAll.disabled) return;
+    routeTestAll.disabled = true;
+    let done = 0;
+    routeTestAll.textContent = `测速中 0/${routes.length}`;
+    await Promise.all(routes.map(async route => {
+      const result = page.querySelector(`[data-egress-route-result="${route.id}"]`);
+      if (result) result.textContent = '测速中…';
+      try {
+        const probe = await API.testEgressRoute(route.id);
+        egressRouteLatency[route.id] = probe;
+        if (result && result.isConnected) { result.innerHTML = esc(egressRouteHostLabel(probe)) + (egressTestedAtLabel(probe) ? `<span class="egress-tested-at">${esc(egressTestedAtLabel(probe))}</span>` : ''); result.classList.toggle('is-ok', !!probe.ok); result.classList.toggle('is-bad', !probe.ok); }
+      } catch (error) {
+        egressRouteLatency[route.id] = { ok: false, error: error.message };
+        if (result && result.isConnected) { result.textContent = '线路不通：' + error.message; result.classList.remove('is-ok'); result.classList.add('is-bad'); }
+      } finally {
+        done++;
+        if (routeTestAll.isConnected) routeTestAll.textContent = `测速中 ${done}/${routes.length}`;
+      }
+    }));
+    if (routeTestAll.isConnected) { routeTestAll.disabled = false; routeTestAll.textContent = '一键测速'; }
   };
   page.querySelectorAll('[data-egress-tab]').forEach(button => {
     button.onclick = () => {
