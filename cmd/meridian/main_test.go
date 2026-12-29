@@ -5230,7 +5230,7 @@ func TestHandleSitesGETOverlaysLiveTrafficWithoutDBWrite(t *testing.T) {
 		"asset_cache_enabled": true, "asset_cache_ttl_sec": true,
 		"asset_cache_max_bytes": true, "asset_cache_rules": true, "cache_size_bytes": true,
 		"monthly_traffic": true,
-		"egress_type":     true, "egress_id": true,
+		"egress_type": true, "egress_id": true, "egress_name": true, "egress_detail": true, "media_redirect_relay": true,
 	}
 	if len(raw) != 2 {
 		t.Fatalf("GET /api/sites returned %d rows, want 2: %s", len(raw), rr.Body.String())

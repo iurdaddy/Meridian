@@ -230,6 +230,7 @@ const API = {
   testEgressNode(id, siteId) { return this.request('POST', '/api/egress/nodes/' + encodeURIComponent(id) + '/test', siteId ? { site_id: Number(siteId), mode: 'chain' } : { mode: 'host' }); },
   installEgressKernel() { return this.request('POST', '/api/egress/kernel/install', {}); },
   assignSiteEgress(siteId, data) { return this.request('PUT', '/api/egress/assignments/' + encodeURIComponent(siteId), data); },
+  setSiteMediaRedirectRelay(siteId, enabled) { return this.request('PUT', '/api/egress/assignments/' + encodeURIComponent(siteId) + '/media-redirect-relay', { enabled }); },
 
   // Sites
   ingressCapabilities() { return this.request('GET', '/api/ingress-capabilities'); },

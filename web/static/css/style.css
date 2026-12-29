@@ -6155,8 +6155,21 @@ button.egress-picker-summary-card { cursor: pointer; touch-action: manipulation;
 .egress-picker-summary-latency.is-bad { color: #ff6b6b; }
 .egress-picker-group-title { color: var(--blue); font-weight: 700; }
 /* 卡片可点击提示 + 选择器居中 (.96) */
-.egress-site-card-foot { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--glass-border); margin-top: auto; padding-top: 8px; color: var(--blue); font-size: 13px; }
+.egress-site-card-foot { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--glass-border); padding-top: 8px; color: var(--blue); font-size: 13px; }
 .egress-site-card .egress-site-status { margin-bottom: 10px; min-height: 28px; display: inline-flex; align-items: center; }
+/* 媒体302经VPS中转 per-site row (.117): fixed height on every card
+   (direct/node included, disabled) so card heights stay uniform. */
+.egress-media-relay-row { display: flex; align-items: center; gap: 6px; min-height: 34px; margin-top: auto; padding: 4px 0 8px; font-size: 12.5px; white-space: nowrap; }
+.egress-media-relay-row.is-disabled { color: var(--white-38); }
+.egress-media-relay-label { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.egress-media-relay-help { flex: none; width: 16px; height: 16px; border-radius: 99px; border: 1px solid var(--glass-border); background: none; color: var(--white-38); font-size: 11px; line-height: 1; padding: 0; cursor: pointer; }
+.egress-media-relay-note { margin-left: auto; font-size: 11px; color: var(--white-38); }
+.egress-media-relay-switch { flex: none; margin-left: auto; width: 40px; height: 24px; border-radius: 99px; border: 1px solid var(--glass-border); background: var(--surface); padding: 2px; cursor: pointer; touch-action: manipulation; }
+.egress-media-relay-note + .egress-media-relay-switch { margin-left: 0; }
+.egress-media-relay-switch span { display: block; width: 18px; height: 18px; border-radius: 99px; background: var(--white-38); transition: transform .15s ease, background .15s ease; }
+.egress-media-relay-switch.is-on { background: var(--blue-dim); border-color: rgba(106,166,255,.55); }
+.egress-media-relay-switch.is-on span { transform: translateX(16px); background: var(--blue); }
+.egress-media-relay-switch:disabled { opacity: .45; cursor: default; }
 .egress-site-exit-name { line-height: 20px; min-height: 20px; }
 
 /* 反代线路简化 (.91): two route types only, plain-language cards. */

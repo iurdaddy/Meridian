@@ -152,3 +152,54 @@ func TestEgressMediaRedirectRelayFollows308WithRange(t *testing.T) {
 		t.Fatalf("body len = %d, want 100", len(body))
 	}
 }
+
+// 媒体302经VPS中转 is per-site (.117): two sites on the same route
+// resolve independently, and the toggle persists on the site record.
+func TestMediaRedirectRelayPerSiteSameRoute(t *testing.T) {
+	app := newTestApp(t)
+	res, err := app.db.db.Exec("INSERT INTO egress_routes (name, url_template, enabled) VALUES (?,?,1)",
+		"shared line", "https://proxy.example.com/{upstream}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	routeID, _ := res.LastInsertId()
+	mk := func(name, prefix string, relay bool) Site {
+		site, err := app.db.CreateSiteRecord(Site{
+			Name: name, ListenPort: freePort(t), PathPrefix: prefix, IngressMode: "path",
+			TargetURL: "https://upstream.example.com", UAMode: "passthrough",
+			EgressType: egressTypeRoute, EgressID: routeID, MediaRedirectRelay: relay,
+		})
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+		stored, err := app.db.GetSite(site.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stored.MediaRedirectRelay != relay {
+			t.Fatalf("%s stored relay = %v, want %v", name, stored.MediaRedirectRelay, relay)
+		}
+		return *stored
+	}
+	on := mk("relay-on", "/on", true)
+	off := mk("relay-off", "/off", false)
+	egOn, err := app.pm.resolveSiteEgress(on)
+	if err != nil {
+		t.Fatal(err)
+	}
+	egOff, err := app.pm.resolveSiteEgress(off)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !egOn.mediaRedirectRelay || egOff.mediaRedirectRelay {
+		t.Fatalf("resolved relay on=%v off=%v, want true/false", egOn.mediaRedirectRelay, egOff.mediaRedirectRelay)
+	}
+	// Route table no longer carries the toggle.
+	var routeCols int
+	if err := app.db.db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('egress_routes') WHERE name='media_redirect_relay'").Scan(&routeCols); err != nil {
+		t.Fatal(err)
+	}
+	if routeCols != 0 {
+		t.Fatal("egress_routes still has media_redirect_relay column")
+	}
+}

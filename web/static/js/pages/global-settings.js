@@ -1268,7 +1268,6 @@ function openEgressRouteEditor(page, route) {
       <label class="settings-field"><span>线路地址</span><div><input class="form-input" id="egress-route-template" type="text" autocomplete="off" spellcheck="false" placeholder="${egressRouteType === 'prefix' ? 'https://auto.example.com' : 'https://proxy.example.com/sntp'}" value="${esc(route ? egressRouteDisplayAddress(route) : '')}"></div><small id="egress-route-address-help">${egressRouteType === 'prefix' ? '粘贴前缀即可，后面自动拼上游地址；粘贴带上游的完整地址会自动识别。' : '粘贴平时能打开的完整地址即可。'}</small></label>
       <p class="settings-panel-help" id="egress-route-detect" hidden></p>
       ${settingsCheck('egress-route-enabled', '启用这条线路', route ? !!route.enabled : true, '')}
-      ${settingsCheck('egress-route-media-relay', '媒体跳转经本机中转', route ? !!route.media_redirect_relay : false, '有些线路会把播放器跳转到别的地址拉视频。打开后视频经本机服务器中转，流量和速度能在日志里看到，但占用本机带宽；关闭则播放器直连跳转地址，流量不经过本机。')}
     </div>
     <p class="egress-route-editor-error" id="egress-route-error" hidden></p>
     <button type="button" class="telegram-btn primary egress-route-editor-submit" id="egress-route-save">${route ? '保存线路' : '添加线路'}</button>
@@ -1335,7 +1334,6 @@ function openEgressRouteEditor(page, route) {
       url_template: addressInput.value.trim(),
       route_type: egressRouteType,
       enabled: overlay.querySelector('#egress-route-enabled').checked,
-      media_redirect_relay: overlay.querySelector('#egress-route-media-relay').checked,
     };
     if (!payload.name || !payload.url_template) return showError('请填写线路名称和地址');
     // Instant duplicate prompt from the cached list; the server
@@ -1473,6 +1471,19 @@ function egressCurrentLabel(data, site) {
   }
   return '本机直连';
 }
+
+// Per-site 媒体302经VPS中转 row (.117): same row height on every card
+// so double-column cards stay uniform; direct/node exits show it
+// disabled with 仅反代线路 instead of hiding it.
+function egressMediaRelayRow(site) {
+  const isRoute = site.egress_type === 'route';
+  const on = isRoute && !!site.media_redirect_relay;
+  return `<div class="egress-media-relay-row${isRoute ? '' : ' is-disabled'}">
+      <span class="egress-media-relay-label">媒体302经VPS中转<button type="button" class="egress-media-relay-help" data-egress-media-relay-help="${site.site_id}" aria-label="媒体302经VPS中转说明">?</button></span>
+      ${isRoute ? '' : '<span class="egress-media-relay-note">仅反代线路</span>'}
+      <button type="button" class="egress-media-relay-switch${on ? ' is-on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(site.site_name)} 媒体302经VPS中转" data-egress-media-relay="${site.site_id}"${isRoute ? '' : ' disabled'}><span></span></button>
+    </div>`;
+}
 function egressAssignmentRows(data) {
   if (!data.assignments.length) return '<p class="access-empty">还没有站点。</p>';
   const visible = egressFilteredAssignments(data);
@@ -1487,6 +1498,7 @@ function egressAssignmentRows(data) {
     <div class="egress-site-exit-label">出口</div>
     <div class="egress-site-exit-name" title="${esc(egressExitName(data, site))}">${esc(egressExitName(data, site))}</div>
     ${status.html}
+    ${egressMediaRelayRow(site)}
     <div class="egress-site-card-foot"><span>切换出口</span><span aria-hidden="true">›</span></div>
   </div>`;
   }).join('');
@@ -2370,7 +2382,28 @@ function bindEgressAssign(page) {
   page.querySelectorAll('[data-egress-picker]').forEach(card => {
     card.onclick = () => openEgressPicker(page, Number(card.dataset.egressPicker));
     card.onkeydown = event => {
+      if (event.target !== card) return;
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openEgressPicker(page, Number(card.dataset.egressPicker)); }
+    };
+  });
+  page.querySelectorAll('[data-egress-media-relay-help]').forEach(button => {
+    button.onclick = event => {
+      event.stopPropagation();
+      confirmDialog({ title: '媒体302经VPS中转', centered: true, body: '出口线路把播放器跳转到别的地址时，改由本机服务器转发，流量和速度能在日志里看到，但占用本机带宽；关闭则播放器直连跳转地址，流量不经过本机。播放回源的跳转由自动发现管，不受这个开关影响。', confirmText: '知道了' });
+    };
+  });
+  page.querySelectorAll('[data-egress-media-relay]').forEach(button => {
+    button.onclick = async event => {
+      event.stopPropagation();
+      const site = egressOverviewCache && egressOverviewCache.assignments.find(item => item.site_id === Number(button.dataset.egressMediaRelay));
+      if (!site || button.disabled) return;
+      button.disabled = true;
+      try {
+        egressOverviewCache = await API.setSiteMediaRedirectRelay(site.site_id, !site.media_redirect_relay);
+        Toast.success(site.media_redirect_relay ? '已关闭媒体302经VPS中转' : '已打开媒体302经VPS中转');
+      } catch (error) { Toast.error(error.message); }
+      const list = page.querySelector('#egress-assign-list');
+      if (list && egressOverviewCache) { list.innerHTML = egressAssignmentRows(egressOverviewCache); bindEgressAssign(page); }
     };
   });
   page.querySelectorAll('[data-egress-badge-test]').forEach(button => {

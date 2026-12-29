@@ -307,7 +307,6 @@ func (d *DB) migrateOnce() error {
 		name TEXT NOT NULL,
 		url_template TEXT NOT NULL,
 		enabled INTEGER NOT NULL DEFAULT 1,
-		media_redirect_relay INTEGER NOT NULL DEFAULT 0,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
@@ -360,12 +359,14 @@ func (d *DB) migrateOnce() error {
 	`); err != nil {
 		return err
 	}
+	// .117: 媒体302经VPS中转 moved from the route to each site; drop the
+	// short-lived route column (.116) so the toggle has one home.
 	var mediaRelayColumn int
 	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('egress_routes') WHERE name='media_redirect_relay'").Scan(&mediaRelayColumn); err != nil {
 		return err
 	}
-	if mediaRelayColumn == 0 {
-		if _, err := conn.ExecContext(ctx, "ALTER TABLE egress_routes ADD COLUMN media_redirect_relay INTEGER NOT NULL DEFAULT 0"); err != nil {
+	if mediaRelayColumn > 0 {
+		if _, err := conn.ExecContext(ctx, "ALTER TABLE egress_routes DROP COLUMN media_redirect_relay"); err != nil {
 			return err
 		}
 	}
@@ -429,6 +430,7 @@ func (d *DB) migrateOnce() error {
 		{"sort_order", "ALTER TABLE sites ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"},
 		{"egress_type", "ALTER TABLE sites ADD COLUMN egress_type TEXT NOT NULL DEFAULT 'direct'"},
 		{"egress_id", "ALTER TABLE sites ADD COLUMN egress_id INTEGER NOT NULL DEFAULT 0"},
+		{"media_redirect_relay", "ALTER TABLE sites ADD COLUMN media_redirect_relay INTEGER NOT NULL DEFAULT 0"},
 	} {
 		exists, err := sqliteColumnExists(ctx, conn, migration.column)
 		if err != nil {

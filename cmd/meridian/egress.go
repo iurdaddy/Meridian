@@ -52,13 +52,9 @@ type egressRoute struct {
 	URLTemplate string `json:"url_template"`
 	Kind        string `json:"kind"`
 	Enabled     bool   `json:"enabled"`
-	// MediaRedirectRelay （媒体跳转经本机中转）: follow the line's
-	// redirects internally and stream content through this host
-	// instead of passing the redirect to the player.
-	MediaRedirectRelay bool   `json:"media_redirect_relay"`
-	SiteCount          int    `json:"site_count"`
-	CreatedAt          string `json:"created_at"`
-	UpdatedAt          string `json:"updated_at"`
+	SiteCount   int    `json:"site_count"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
 }
 
 // Route kinds shown to users. New routes are only fixed or prefix; suffix
@@ -346,7 +342,7 @@ func egressRouteRequestURL(base *url.URL, requestPath string) *url.URL {
 }
 
 func (d *DB) listEgressRoutes() ([]egressRoute, error) {
-	rows, err := d.db.Query(`SELECT r.id, r.name, r.url_template, r.enabled, r.media_redirect_relay, r.created_at, r.updated_at,
+	rows, err := d.db.Query(`SELECT r.id, r.name, r.url_template, r.enabled, r.created_at, r.updated_at,
 		(SELECT COUNT(*) FROM sites s WHERE s.egress_type='route' AND s.egress_id=r.id)
 		FROM egress_routes r ORDER BY r.id`)
 	if err != nil {
@@ -356,12 +352,11 @@ func (d *DB) listEgressRoutes() ([]egressRoute, error) {
 	routes := []egressRoute{}
 	for rows.Next() {
 		var route egressRoute
-		var enabled, mediaRedirectRelay int
-		if err := rows.Scan(&route.ID, &route.Name, &route.URLTemplate, &enabled, &mediaRedirectRelay, &route.CreatedAt, &route.UpdatedAt, &route.SiteCount); err != nil {
+		var enabled int
+		if err := rows.Scan(&route.ID, &route.Name, &route.URLTemplate, &enabled, &route.CreatedAt, &route.UpdatedAt, &route.SiteCount); err != nil {
 			return nil, err
 		}
 		route.Enabled = enabled == 1
-		route.MediaRedirectRelay = mediaRedirectRelay == 1
 		route.Kind = egressRouteKind(route.URLTemplate)
 		routes = append(routes, route)
 	}
@@ -370,16 +365,15 @@ func (d *DB) listEgressRoutes() ([]egressRoute, error) {
 
 func (d *DB) getEgressRoute(id int64) (*egressRoute, error) {
 	var route egressRoute
-	var enabled, mediaRedirectRelay int
-	err := d.db.QueryRow(`SELECT r.id, r.name, r.url_template, r.enabled, r.media_redirect_relay, r.created_at, r.updated_at,
+	var enabled int
+	err := d.db.QueryRow(`SELECT r.id, r.name, r.url_template, r.enabled, r.created_at, r.updated_at,
 		(SELECT COUNT(*) FROM sites s WHERE s.egress_type='route' AND s.egress_id=r.id)
 		FROM egress_routes r WHERE r.id=?`, id).
-		Scan(&route.ID, &route.Name, &route.URLTemplate, &enabled, &mediaRedirectRelay, &route.CreatedAt, &route.UpdatedAt, &route.SiteCount)
+		Scan(&route.ID, &route.Name, &route.URLTemplate, &enabled, &route.CreatedAt, &route.UpdatedAt, &route.SiteCount)
 	if err != nil {
 		return nil, err
 	}
 	route.Enabled = enabled == 1
-	route.MediaRedirectRelay = mediaRedirectRelay == 1
 	route.Kind = egressRouteKind(route.URLTemplate)
 	return &route, nil
 }
@@ -474,7 +468,7 @@ type resolvedEgress struct {
 	typ       string
 	name      string
 	routeBase *url.URL
-	// mediaRedirectRelay mirrors the route's 媒体跳转经本机中转 toggle.
+	// mediaRedirectRelay mirrors the site's 媒体302经VPS中转 toggle.
 	mediaRedirectRelay bool
 	dial               func(ctx context.Context, network, address string) (net.Conn, error)
 }
@@ -508,7 +502,7 @@ func (pm *ProxyManager) resolveSiteEgress(site Site) (*resolvedEgress, error) {
 		if err != nil {
 			return nil, fmt.Errorf("egress route %q: %w", route.Name, err)
 		}
-		return &resolvedEgress{typ: egressTypeRoute, name: route.Name, routeBase: base, mediaRedirectRelay: route.MediaRedirectRelay}, nil
+		return &resolvedEgress{typ: egressTypeRoute, name: route.Name, routeBase: base, mediaRedirectRelay: site.MediaRedirectRelay}, nil
 	case egressTypeNode:
 		if pm.database == nil {
 			return nil, fmt.Errorf("egress node unavailable: database not configured")
@@ -564,6 +558,8 @@ type egressAssignment struct {
 	EgressType string `json:"egress_type"`
 	EgressID   int64  `json:"egress_id"`
 	EgressName string `json:"egress_name"`
+	// MediaRedirectRelay is the per-site 媒体302经VPS中转 toggle.
+	MediaRedirectRelay bool `json:"media_redirect_relay"`
 }
 
 func (a *App) egressOverview() (map[string]interface{}, error) {
@@ -592,7 +588,7 @@ func (a *App) egressOverview() (map[string]interface{}, error) {
 		assignment := egressAssignment{
 			SiteID: site.ID, SiteName: site.Name, PathPrefix: site.PathPrefix,
 			PublicHost: site.PublicHost, Enabled: site.Enabled,
-			EgressType: site.EgressType, EgressID: site.EgressID, EgressName: "本机直连",
+			EgressType: site.EgressType, EgressID: site.EgressID, EgressName: "本机直连", MediaRedirectRelay: site.MediaRedirectRelay,
 		}
 		switch site.EgressType {
 		case egressTypeRoute:
@@ -718,6 +714,11 @@ func (a *App) handleEgress(w http.ResponseWriter, r *http.Request) {
 		if ok {
 			a.handleEgressAssignment(w, r, id)
 		}
+	case len(parts) == 3 && parts[0] == "assignments" && parts[2] == "media-redirect-relay" && r.Method == http.MethodPut:
+		id, ok := egressPathID(w, a, parts[1])
+		if ok {
+			a.handleSiteMediaRedirectRelay(w, r, id)
+		}
 	default:
 		a.jsonErr(w, http.StatusNotFound, "not found")
 	}
@@ -734,11 +735,10 @@ func egressPathID(w http.ResponseWriter, a *App, raw string) (int64, bool) {
 
 func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id int64) {
 	var req struct {
-		Name               string `json:"name"`
-		URLTemplate        string `json:"url_template"`
-		RouteType          string `json:"route_type"`
-		Enabled            *bool  `json:"enabled"`
-		MediaRedirectRelay *bool  `json:"media_redirect_relay"`
+		Name        string `json:"name"`
+		URLTemplate string `json:"url_template"`
+		RouteType   string `json:"route_type"`
+		Enabled     *bool  `json:"enabled"`
 	}
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		a.jsonErr(w, http.StatusBadRequest, "invalid request")
@@ -764,10 +764,6 @@ func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id i
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
-	mediaRedirectRelay := false
-	if req.MediaRedirectRelay != nil {
-		mediaRedirectRelay = *req.MediaRedirectRelay
-	}
 	// Duplicate guard: same address or same name as another route is
 	// almost always a mistaken re-add / rename; say so instead of
 	// silently creating a twin.
@@ -790,8 +786,8 @@ func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id i
 	a.siteLifecycleMu.Lock()
 	defer a.siteLifecycleMu.Unlock()
 	if id == 0 {
-		res, err := a.db.db.Exec("INSERT INTO egress_routes (name, url_template, enabled, media_redirect_relay) VALUES (?,?,?,?)",
-			req.Name, template, sqliteBool(enabled), sqliteBool(mediaRedirectRelay))
+		res, err := a.db.db.Exec("INSERT INTO egress_routes (name, url_template, enabled) VALUES (?,?,?)",
+			req.Name, template, sqliteBool(enabled))
 		if err != nil {
 			a.jsonErr(w, http.StatusInternalServerError, err.Error())
 			return
@@ -809,8 +805,8 @@ func (a *App) handleEgressRouteSave(w http.ResponseWriter, r *http.Request, id i
 				return
 			}
 		}
-		if _, err := a.db.db.Exec("UPDATE egress_routes SET name=?, url_template=?, enabled=?, media_redirect_relay=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-			req.Name, template, sqliteBool(enabled), sqliteBool(mediaRedirectRelay), id); err != nil {
+		if _, err := a.db.db.Exec("UPDATE egress_routes SET name=?, url_template=?, enabled=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+			req.Name, template, sqliteBool(enabled), id); err != nil {
 			a.jsonErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -1230,6 +1226,47 @@ func (a *App) handleEgressAssignment(w http.ResponseWriter, r *http.Request, sit
 		if err := a.pm.StartSite(*site); err != nil {
 			_ = a.pm.StopSite(site.ID)
 			a.jsonErr(w, http.StatusBadGateway, "分配已保存，但站点重启失败（已停站，不会直连回源）："+err.Error())
+			return
+		}
+	}
+	overview, err := a.egressOverview()
+	if err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	a.jsonOK(w, overview)
+}
+
+// handleSiteMediaRedirectRelay toggles one site's 媒体302经VPS中转.
+// Per-site on purpose: sites sharing a route choose independently.
+func (a *App) handleSiteMediaRedirectRelay(w http.ResponseWriter, r *http.Request, siteID int64) {
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := decodeJSONBody(w, r, &req); err != nil || req.Enabled == nil {
+		a.jsonErr(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	a.siteLifecycleMu.Lock()
+	defer a.siteLifecycleMu.Unlock()
+	site, err := a.db.GetSite(siteID)
+	if err != nil {
+		a.jsonErr(w, http.StatusNotFound, "站点不存在")
+		return
+	}
+	if *req.Enabled && site.EgressType != egressTypeRoute {
+		a.jsonErr(w, http.StatusBadRequest, "媒体302经VPS中转仅反代线路可用")
+		return
+	}
+	site.MediaRedirectRelay = *req.Enabled
+	if err := a.db.UpdateSiteRecord(*site); err != nil {
+		a.jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if site.Enabled {
+		if err := a.pm.StartSite(*site); err != nil {
+			_ = a.pm.StopSite(site.ID)
+			a.jsonErr(w, http.StatusBadGateway, "开关已保存，但站点重启失败（已停站，不会直连回源）："+err.Error())
 			return
 		}
 	}

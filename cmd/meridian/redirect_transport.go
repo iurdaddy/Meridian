@@ -155,7 +155,7 @@ type redirectFollowTransport struct {
 	// answer with a redirect to their own relay instead of fetching the
 	// upstream; PlaybackInfo must follow it internally (see RoundTrip).
 	egressRouteAuthority string
-	// egressMediaRedirectRelay is the route's 媒体跳转经本机中转
+	// egressMediaRedirectRelay is the site's 媒体302经VPS中转
 	// toggle: when on, GET/HEAD redirects from the line are followed
 	// internally and content streams through this host (counted in
 	// traffic) instead of the player following the redirect itself.
