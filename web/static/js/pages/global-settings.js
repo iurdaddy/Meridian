@@ -1569,10 +1569,16 @@ function egressPickerListHTML(data, site, keyword, filter = 'all') {
 }
 let egressPickerOpen = false;
 let egressPickerClose = null;
-function openEgressPicker(page, siteID) {
-  const data = egressOverviewCache;
-  const site = data && data.assignments.find(item => item.site_id === siteID);
-  if (!site) return;
+function openEgressPicker(page, siteID, formOpts) {
+  // formOpts: reuse the same picker inside the site edit form. The
+  // choice only fills the form; it applies when the site is saved.
+  const data = formOpts ? formOpts.overview : egressOverviewCache;
+  const site = formOpts
+    ? { site_id: formOpts.siteID || 0, site_name: formOpts.siteName || '本站点',
+        egress_type: formOpts.egressType || 'direct', egress_id: formOpts.egressID || 0 }
+    : data && data.assignments.find(item => item.site_id === siteID);
+  if (!site || !data) return;
+  if (formOpts) egressSeedTestResults(data);
   if (egressPickerClose) egressPickerClose();
   if (egressPickerOpen) return; // switch confirmation owns the picker
   egressPickerOpen = true;
@@ -1581,7 +1587,7 @@ function openEgressPicker(page, siteID) {
   overlay.className = 'egress-picker-overlay';
   overlay.innerHTML = `<div class="egress-picker-sheet" role="dialog" aria-modal="true" aria-label="为${esc(site.site_name)}选择出口">
     <div class="egress-picker-head"><div><div class="egress-picker-title">为${esc(site.site_name)}选择出口</div>
-    <div class="egress-picker-sub">当前：${esc(egressExitName(data, site))} · 切换立即生效</div></div>
+    <div class="egress-picker-sub">当前：${esc(egressExitName(data, site))} · ${formOpts ? '选完点保存站点生效' : '切换立即生效'}</div></div>
     <button type="button" class="egress-picker-close" aria-label="关闭">✕</button></div>
     <div class="egress-picker-summary-wrap">${egressPickerSummaryHTML(data, site)}</div>
     <div class="egress-picker-tools">
@@ -1631,6 +1637,14 @@ function openEgressPicker(page, siteID) {
       if (settled || confirming) return;
       const value = button.dataset.egressPick;
       const previous = `${site.egress_type}:${site.egress_id}`;
+      if (formOpts) {
+        const [t, id] = value.split(':');
+        const found = t === 'route' ? data.routes.find(r => r.id === Number(id))
+          : t === 'node' ? data.nodes.find(n => n.id === Number(id)) : null;
+        close();
+        formOpts.onSelect(value, found ? found.name : '本机直连');
+        return;
+      }
       if (value === previous) { close(); return; }
       const labelOf = v => {
         if (v === 'direct:0') return '本机直连';
@@ -1690,7 +1704,7 @@ function openEgressPicker(page, siteID) {
       await Promise.all(Array.from({ length: Math.min(8, targets.length) }, worker));
       testing = false;
       egressPickerGroupTesting = null;
-      if (!settled) { repaintList(); paintEgress(page); }
+      if (!settled) { repaintList(); if (page && page.isConnected) paintEgress(page); }
     };
   });
   const repaintList = () => { if (!settled) { summaryWrap.innerHTML = egressPickerSummaryHTML(data, site); list.innerHTML = egressPickerListHTML(data, site, search.value, pickerFilter); bindItems(); bindGroupTests(); } };
@@ -1736,11 +1750,12 @@ function openEgressPicker(page, siteID) {
     if (!settled) {
       testAllButton.disabled = false;
       testAllButton.textContent = '一键测速';
-      paintEgress(page);
+      if (page && page.isConnected) paintEgress(page);
     }
   };
 }
 
+window.openEgressPickerForForm = opts => openEgressPicker(null, 0, opts);
 
 // --- 代理节点分组 (.93): one collapsible card per subscription + manual ---
 function egressNodeGroups(data) {

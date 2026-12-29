@@ -1475,18 +1475,12 @@ async function showSiteModal(site) {
 	let nextDraftAccountID = -1;
   const primaryTarget = splitUpstreamTargetAddress(isEdit ? site.target_url : '', 'https');
   const egressCurrent = isEdit ? `${site.egress_type || 'direct'}:${site.egress_id || 0}` : 'direct:0';
-  const egressOption = (value, label) => `<option value="${value}" ${value === egressCurrent ? 'selected' : ''}>${esc(label)}</option>`;
-  // Nodes in a switched-off group are hidden here too (.104), except
-  // the site's current node so editing other fields keeps its exit.
-  const egressNodeVisible = node => {
-    if (`node:${node.id}` === egressCurrent) return true;
-    if (!node.subscription_id) return egressOverview.manual_group_enabled !== false;
-    const sub = (egressOverview.subscriptions || []).find(item => item.id === node.subscription_id);
-    return !sub || sub.enabled !== false;
-  };
-  const egressOptions = egressOption('direct:0', '本机直连')
-    + (egressOverview.routes || []).map(route => egressOption(`route:${route.id}`, `反代线路 · ${route.name}${route.enabled ? '' : '（已停用）'}`)).join('')
-    + (egressOverview.nodes || []).filter(egressNodeVisible).map(node => egressOption(`node:${node.id}`, `节点 · ${node.name}${node.enabled ? '' : '（已停用）'}`)).join('');
+  const egressCurrentLabel = (() => {
+    const [t, id] = egressCurrent.split(':');
+    if (t === 'route') { const r = (egressOverview.routes || []).find(item => item.id === Number(id)); return r ? r.name : '反代线路 · （已删除）'; }
+    if (t === 'node') { const n = (egressOverview.nodes || []).find(item => item.id === Number(id)); return n ? n.name : '节点 · （已删除）'; }
+    return '本机直连';
+  })();
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-body').innerHTML = `
     <div class="site-modal-tabs" id="site-modal-tabs" role="tablist">
@@ -1676,8 +1670,9 @@ async function showSiteModal(site) {
       </div>
     </section>
     <div class="form-group">
-      <label for="m-egress">出口线路</label>
-      <select class="form-select modal-select" id="m-egress">${egressOptions}</select>
+      <label for="m-egress-btn">出口线路</label>
+      <input type="hidden" id="m-egress" value="${egressCurrent}">
+      <button type="button" class="site-egress-btn" id="m-egress-btn"><span class="site-egress-btn-main"><span id="m-egress-label">${esc(egressCurrentLabel)}</span><small>点这里换出口，和全局设置里一样的弹窗</small></span><span class="site-egress-btn-chev">切换出口 ›</span></button>
       <div class="form-help">本站点访问 Emby 时走哪条路：本机直连、第三方反代线路或代理节点。线路和节点在「设置 → 出口线路」里管理；出口不通时直接报错，不会改回直连。域名站点（无路径后缀）不能选旧版后缀线路，请用固定地址线路。</div>
     </div>
     <div class="form-group">
@@ -1726,6 +1721,20 @@ async function showSiteModal(site) {
   }
 
   document.getElementById('m-cancel').addEventListener('click', closeModal);
+  document.getElementById('m-egress-btn').addEventListener('click', () => {
+    const hidden = document.getElementById('m-egress');
+    const [t, id] = (hidden.value || 'direct:0').split(':');
+    window.openEgressPickerForForm({
+      overview: egressOverview,
+      siteID: isEdit ? site.id : 0,
+      siteName: document.getElementById('m-name')?.value.trim() || (isEdit ? site.name : '新站点'),
+      egressType: t, egressID: Number(id) || 0,
+      onSelect: (value, label) => {
+        hidden.value = value;
+        document.getElementById('m-egress-label').textContent = label;
+      },
+    });
+  });
 
 	const primaryAddressInput = document.getElementById('m-target-address');
   const primarySchemeInput = document.getElementById('m-target-scheme');

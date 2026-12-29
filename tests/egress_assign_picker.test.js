@@ -156,7 +156,7 @@ test('assign .103: cancel switch confirmation returns to picker', () => {
   assert.match(js, /let confirming = false;/);
   assert.match(js, /if \(settled \|\| confirming\) return;/);
   assert.match(js, /if \(confirming\) return;/);
-  assert.match(js, /if \(!confirming && event\.target === overlay\) close\(\);/);
+  assert.match(js, /bindBackdropClose\(overlay, \(\) => \{ if \(!confirming\) close\(\); \}\)/);
   const pick = js.slice(js.indexOf('confirming = true;'));
   assert.ok(pick.indexOf('confirming = true;') < pick.indexOf('await confirmDialog'));
   assert.ok(pick.indexOf('await confirmDialog') < pick.indexOf('if (!accepted) return;'));
@@ -199,4 +199,13 @@ test('egress .105: per-group small test button in picker title row', () => {
   assert.match(css, /\.egress-picker-group-head \{ display: flex; justify-content: space-between;/);
   assert.match(css, /\.egress-picker-group-test \{[^}]*font-size: 12\.5px;/);
   assert.doesNotMatch(css, /backdrop-filter/);
+});
+
+test('site edit .112: egress uses the same picker popup, applies on save', () => {
+  const sites = fs.readFileSync(path.join(__dirname, '..', 'web/static/js/pages/sites.js'), 'utf8');
+  assert.match(js, /window\.openEgressPickerForForm/);
+  assert.match(js, /选完点保存站点生效/);
+  assert.match(sites, /id="m-egress-btn"/);
+  assert.match(sites, /openEgressPickerForForm/);
+  assert.doesNotMatch(sites, /<select[^>]*id="m-egress"/);
 });
