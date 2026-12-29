@@ -553,7 +553,7 @@ input:-webkit-autofill {
 /* Sign in and first-time setup */
 #page-login {
   min-height: 100vh;
-  min-height: 100dvh;
+  min-height: 100svh;
   padding: 36px;
   display: grid;
   place-items: center;
@@ -570,7 +570,7 @@ input:-webkit-autofill {
 }
 .auth-layout {
   width: min(1240px, 100%);
-  min-height: min(790px, calc(100dvh - 72px));
+  min-height: min(790px, calc(100svh - 72px));
   display: grid;
   grid-template-columns: 1.06fr 1fr;
 }
@@ -892,7 +892,7 @@ input:-webkit-autofill {
   inset: 0 auto 0 0;
   width: var(--sidebar-w);
   height: 100vh;
-  height: 100dvh;
+  height: 100svh;
   display: flex;
   flex-direction: column;
   padding: 24px 14px 18px;
@@ -2083,7 +2083,7 @@ body.is-site-dragging {
 .modal {
   outline: none;
   width: min(500px, 100%);
-  max-height: calc(100dvh - 56px);
+  max-height: calc(100svh - 56px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2137,7 +2137,7 @@ body.is-site-dragging {
 }
 .modal.site-config-modal {
   width: min(1000px, 100%);
-  height: min(760px, calc(100dvh - 56px));
+  height: min(760px, calc(100svh - 56px));
 }
 .site-config-modal .modal-body {
   flex: 1;
@@ -4314,11 +4314,11 @@ body.is-site-dragging {
     padding: 12px;
   }
   .modal {
-    max-height: calc(100dvh - 24px);
+    max-height: calc(100svh - 24px);
   }
   .modal.site-config-modal {
     width: 100%;
-    height: calc(100dvh - 24px);
+    height: calc(100svh - 24px);
   }
   .modal-header {
     min-height: 64px;
@@ -4501,7 +4501,7 @@ body.is-site-dragging {
     display: flex;
     flex-direction: column;
     max-width: 420px;
-    min-height: calc(100dvh - 56px);
+    min-height: calc(100svh - 56px);
   }
   .auth-story {
     padding: 8px 0 0;
@@ -5326,7 +5326,7 @@ body.is-site-dragging {
 .request-log-ban-dialog {
   /* Deliberately plain: no blur compositing, no animation, no contain.
      Blur over the log list intermittently froze taps on iOS. */
-  width: min(420px, 100%); max-height: calc(100dvh - 40px);
+  width: min(420px, 100%); max-height: calc(100svh - 40px);
   overflow-y: auto; overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch; touch-action: manipulation;
   padding: 20px; border-radius: 16px;
@@ -5998,7 +5998,7 @@ body.is-site-dragging {
   .request-log-card-ipline .request-log-ban-btn { min-height: 34px; padding: 5px 13px; }
   .request-log-card-ua, .request-log-card-backend { text-align: left; overflow-wrap: anywhere; }
   /* Inner scroll lists: leave room to scroll the page past them */
-  .egress-node-list, .egress-assign-list, .access-block-list { max-height: min(512px, 62dvh); }
+  .egress-node-list, .egress-assign-list, .access-block-list { max-height: min(512px, 62svh); }
   /* Back-to-top must not cover the open sidebar */
   body:has(.sidebar-expanded) .back-to-top { opacity: 0; pointer-events: none; }
 }
@@ -6039,7 +6039,7 @@ body.is-site-dragging {
 }
 .confirm-dialog {
   position: relative;
-  width: min(420px, 100%); max-height: calc(100dvh - 40px);
+  width: min(420px, 100%); max-height: calc(100svh - 40px);
   overflow-y: auto; overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch; touch-action: manipulation;
   padding: 22px; border-radius: 18px;
@@ -6072,7 +6072,7 @@ body.is-site-dragging {
    No blur anywhere (iPhone modal freeze, .86); near-opaque sheet. */
 .egress-kernel-detail { display: inline-flex; gap: 6px; align-items: baseline; }
 .egress-kernel-detail summary { cursor: pointer; color: var(--blue); }
-.egress-assign-list { display: flex; flex-direction: column; gap: 10px; max-height: min(640px, 68dvh); overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+.egress-assign-list { display: flex; flex-direction: column; gap: 10px; max-height: min(640px, 68svh); overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
 .egress-site-card { background: var(--panel); border: 1px solid var(--glass-border); border-radius: 14px; padding: 12px; }
 .egress-site-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .egress-site-card-main { display: flex; flex-direction: column; min-width: 0; }
@@ -6085,7 +6085,7 @@ body.is-site-dragging {
 .egress-picker-open-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .egress-picker-open-arrow { color: var(--white-38); flex: none; }
 .egress-picker-overlay { pointer-events: auto; position: fixed; inset: 0; z-index: 1250; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.5); overscroll-behavior: contain; padding: 16px 8px; box-sizing: border-box; }
-.egress-picker-sheet { width: min(560px, 100%); height: auto; max-height: 85dvh; display: flex; flex-direction: column; background: rgb(16,20,30); border: 1px solid var(--glass-border); border-radius: 20px; padding: 16px; touch-action: manipulation; box-sizing: border-box; }
+.egress-picker-sheet { width: min(560px, 100%); height: auto; max-height: 85svh; display: flex; flex-direction: column; background: rgb(16,20,30); border: 1px solid var(--glass-border); border-radius: 20px; padding: 16px; touch-action: manipulation; box-sizing: border-box; }
 @media (min-width: 769px) {
   .egress-picker-sheet { border-radius: 18px; }
 }
@@ -6174,7 +6174,7 @@ button.egress-picker-summary-card { cursor: pointer; touch-action: manipulation;
 .egress-route-head-title { font-weight: 700; font-size: 15px; }
 .egress-route-head-count { color: var(--white-38); font-weight: 400; font-size: 13px; }
 .egress-route-add-btn { flex: none; min-height: 40px; padding: 8px 16px; border-radius: 10px; touch-action: manipulation; }
-.egress-route-list { display: flex; flex-direction: column; gap: 10px; max-height: min(640px, 68dvh); overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+.egress-route-list { display: flex; flex-direction: column; gap: 10px; max-height: min(640px, 68svh); overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
 .egress-route-card { background: var(--panel); border: 1px solid var(--glass-border); border-radius: 14px; padding: 12px; }
 .egress-route-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .egress-route-card-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -6185,7 +6185,7 @@ button.egress-picker-summary-card { cursor: pointer; touch-action: manipulation;
 .egress-route-card .egress-row-meta { margin-bottom: 10px; }
 .egress-route-card-actions { display: flex; gap: 8px; }
 .egress-route-card-actions .access-unblock-btn { flex: 1 1 0; min-height: 38px; touch-action: manipulation; }
-.egress-route-editor-sheet { height: auto; max-height: 85dvh; }
+.egress-route-editor-sheet { height: auto; max-height: 85svh; }
 .egress-route-editor-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 12px; }
 .egress-route-editor-body .egress-route-type { margin: 0; }
 .egress-route-editor-body .form-input { font-size: 16px; width: 100%; box-sizing: border-box; }

@@ -1672,8 +1672,8 @@ async function showSiteModal(site) {
     <div class="form-group">
       <label for="m-egress-btn">出口线路</label>
       <input type="hidden" id="m-egress" value="${egressCurrent}">
-      <button type="button" class="site-egress-btn" id="m-egress-btn"><span class="site-egress-btn-main"><span id="m-egress-label">${esc(egressCurrentLabel)}</span><small>点这里换出口，和全局设置里一样的弹窗</small></span><span class="site-egress-btn-chev">切换出口 ›</span></button>
-      <div class="form-help">本站点访问 Emby 时走哪条路：本机直连、第三方反代线路或代理节点。线路和节点在「设置 → 出口线路」里管理；出口不通时直接报错，不会改回直连。域名站点（无路径后缀）不能选旧版后缀线路，请用固定地址线路。</div>
+      <button type="button" class="site-egress-btn" id="m-egress-btn"><span class="site-egress-btn-main"><span id="m-egress-label">${esc(egressCurrentLabel)}</span><small>点这里换出口</small></span><span class="site-egress-btn-chev">切换出口 ›</span></button>
+      <div class="form-help">本站点访问 Emby 时走哪条路。线路和节点在「设置 → 出口线路」里管理；出口不通时直接报错，不会改回直连。</div>
     </div>
     <div class="form-group">
       <label for="m-quota">站点流量额度 (GB, 0=不限；仍受全局额度限制)</label>
