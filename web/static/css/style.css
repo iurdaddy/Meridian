@@ -6296,3 +6296,9 @@ button.egress-picker-summary-card { cursor: pointer; touch-action: manipulation;
 .egress-node-latency.is-slow { color: #ff9f43; }
 .egress-site-status.is-mid b { color: #f5c542; }
 .egress-site-status.is-slow b { color: #ff9f43; }
+
+/* Assign card latency must not wrap per character (.123): latency on
+   one line, tested-at on its own line below. */
+.egress-site-card .egress-site-status { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; row-gap: 2px; }
+.egress-site-card .egress-site-status b { white-space: nowrap; }
+.egress-site-card .egress-site-status .egress-tested-at { flex-basis: 100%; }
