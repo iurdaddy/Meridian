@@ -1479,8 +1479,8 @@ function egressMediaRelayRow(site) {
   const isRoute = site.egress_type === 'route';
   const on = isRoute && !!site.media_redirect_relay;
   return `<div class="egress-media-relay-row${isRoute ? '' : ' is-disabled'}">
-      <span class="egress-media-relay-label">媒体302经VPS中转<button type="button" class="egress-media-relay-help" data-egress-media-relay-help="${site.site_id}" aria-label="媒体302经VPS中转说明">?</button></span>
-      ${isRoute ? '' : '<span class="egress-media-relay-note">仅反代线路</span>'}
+      <span class="egress-media-relay-label">302中转<button type="button" class="egress-media-relay-help" data-egress-media-relay-help="${site.site_id}" aria-label="媒体302经VPS中转说明">?</button></span>
+      
       <button type="button" class="egress-media-relay-switch${on ? ' is-on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(site.site_name)} 媒体302经VPS中转" data-egress-media-relay="${site.site_id}"${isRoute ? '' : ' disabled'}><span></span></button>
     </div>`;
 }
@@ -2389,7 +2389,7 @@ function bindEgressAssign(page) {
   page.querySelectorAll('[data-egress-media-relay-help]').forEach(button => {
     button.onclick = event => {
       event.stopPropagation();
-      confirmDialog({ title: '媒体302经VPS中转', centered: true, body: '出口线路把播放器跳转到别的地址时，改由本机服务器转发，流量和速度能在日志里看到，但占用本机带宽；关闭则播放器直连跳转地址，流量不经过本机。播放回源的跳转由自动发现管，不受这个开关影响。', confirmText: '知道了' });
+      confirmDialog({ title: '媒体302经VPS中转', centered: true, body: '媒体302经VPS中转，仅反代线路可用。出口线路把播放器跳转到别的地址时，改由本机服务器转发，流量和速度能在日志里看到，但占用本机带宽；关闭则播放器直连跳转地址，流量不经过本机。播放回源的跳转由自动发现管，不受这个开关影响。', confirmText: '知道了' });
     };
   });
   page.querySelectorAll('[data-egress-media-relay]').forEach(button => {
