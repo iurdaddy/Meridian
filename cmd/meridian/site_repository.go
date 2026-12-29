@@ -53,6 +53,8 @@ type Site struct {
 	AssetCacheRules               string               `json:"asset_cache_rules"`
 	EgressType                    string               `json:"egress_type"`
 	EgressID                      int64                `json:"egress_id"`
+	EgressName                    string               `json:"egress_name"`
+	EgressDetail                  string               `json:"egress_detail"`
 	Enabled                       bool                 `json:"enabled"`
 	TrafficQuota                  int64                `json:"traffic_quota"`
 	TrafficUsed                   int64                `json:"traffic_used"`
@@ -182,6 +184,7 @@ func (d *DB) ListSites() ([]Site, error) {
 	if sites == nil {
 		sites = []Site{}
 	}
+	d.fillSiteEgressDisplay(sites)
 	return sites, nil
 }
 

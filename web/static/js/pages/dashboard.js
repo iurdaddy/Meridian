@@ -1083,7 +1083,7 @@ async function loadDashboardTable() {
 
     if (!sites || sites.length === 0) {
       dashboardSites = [];
-      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--white-38);padding:40px">暂无站点，前往站点管理添加</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--white-38);padding:40px">暂无站点，前往站点管理添加</td></tr>';
       return;
     }
 
@@ -1103,6 +1103,7 @@ async function loadDashboardTable() {
 const DASHBOARD_TABLE_COLUMNS = [
   ['name', '站点', 'dashboard-col-name'],
   ['status', '状态', 'dashboard-col-status'],
+  ['egress', '出口', 'dashboard-col-secondary'],
   ['target', '回源地址', 'dashboard-col-target'],
   ['ua', 'UA 模式', 'dashboard-col-secondary'],
   ['ingress', '入口', 'dashboard-col-secondary'],
@@ -1138,6 +1139,7 @@ function dashboardTableSortValue(site, key) {
   switch (key) {
     case 'name': return String(site.name || '');
     case 'status': return site.running ? 0 : 1;
+    case 'egress': return String(site.egress_name || '');
     case 'target': return String(site.target_url || '');
     case 'ua': return String(uaNameMap[site.ua_mode] || site.ua_mode || '');
     case 'ingress': return String(site.path_prefix || site.public_host || site.listen_port || '');
@@ -1151,7 +1153,7 @@ function dashboardTableSortValue(site, key) {
 function dashboardVisibleSites() {
   const keyword = dashboardTableSearch.trim().toLowerCase();
   let sites = dashboardSites.filter(site => !keyword
-    || [site.name, site.target_url, site.public_host, site.path_prefix]
+    || [site.name, site.target_url, site.public_host, site.path_prefix, site.egress_name]
       .some(value => String(value || '').toLowerCase().includes(keyword)));
   if (dashboardTableSort.key) {
     const { key, dir } = dashboardTableSort;
@@ -1216,6 +1218,7 @@ function renderDashboardTableRows() {
       <tr>
         <td class="dashboard-col-name"><button type="button" class="dashboard-site-name-link" data-site-logs="${Number(s.id)}" title="查看该站点日志">${esc(s.name)}</button>${dashboardExpiryMarkup(s)}</td>
         <td class="dashboard-col-status"><span class="status-badge"><span class="status-led ${s.running ? 'on' : 'off'}"></span>${s.running ? '运行中' : '已停止'}</span></td>
+        <td class="dashboard-col-secondary">${window.egressBadgeHTML(s)}</td>
         <td class="mono dashboard-col-target" title="${esc(s.target_url)}">${esc(s.target_url)}</td>
         <td class="dashboard-col-secondary"><span class="pill ${uaClassMap[s.ua_mode] || 'pill-blue'}">${esc(uaNameMap[s.ua_mode] || s.ua_mode)}</span></td>
         <td class="mono dashboard-col-secondary">${dashboardIngressLabel(s)}</td>

@@ -37,6 +37,37 @@ window.bindBackdropClose = function(overlay, close) {
   });
 };
 
+// Egress badge shared by dashboard + site cards (.115): name, type
+// pill, and a ? button that shows the route link / node address.
+window.egressBadgeHTML = function(site) {
+  const type = site.egress_type || 'direct';
+  const name = site.egress_name || '本机直连';
+  const pill = type === 'route' ? '<span class="egress-type-pill">反代线路</span>'
+    : type === 'node' ? '<span class="egress-type-pill">代理节点</span>' : '';
+  const info = type === 'direct' ? ''
+    : `<button type="button" class="egress-info-btn" data-egress-info aria-label="查看出口链接" data-egress-name="${esc(name)}" data-egress-detail="${esc(site.egress_detail || '')}">?</button>`;
+  return `<span class="egress-badge"><span class="egress-badge-name" title="${esc(name)}">${esc(name)}</span>${pill}${info}</span>`;
+};
+document.addEventListener('click', async event => {
+  const btn = event.target.closest && event.target.closest('[data-egress-info]');
+  if (!btn) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const detail = btn.dataset.egressDetail || '';
+  const accepted = await confirmDialog({
+    title: btn.dataset.egressName || '出口线路',
+    body: detail || '没有可显示的链接',
+    confirmText: '复制',
+    cancelText: '关闭',
+    centered: true,
+  });
+  if (accepted && detail) {
+    const link = detail.includes(' · ') ? detail.split(' · ').slice(1).join(' · ') : detail;
+    try { await navigator.clipboard.writeText(link); Toast.success('已复制'); }
+    catch (_) { Toast.error('复制失败，长按手动复制'); }
+  }
+});
+
 // In-panel confirmation dialog replacing native confirm(): same glass
 // look as the rest of the panel, but deliberately lightweight like the
 // log ban dialog (near-opaque fill, no blur, no animation)

@@ -203,6 +203,10 @@ async function loadSites() {
             <span class="site-row-label">主回源地址</span>
             <span class="mono">${esc(s.target_url)}</span>
           </div>
+          <div class="site-row site-egress-row">
+            <span class="site-row-label">出口线路</span>
+            ${window.egressBadgeHTML(s)}
+          </div>
 		  ${upstreamHeaderCount > 0 ? `
 		  <div class="site-row">
 			<span class="site-row-label">上游请求头</span>

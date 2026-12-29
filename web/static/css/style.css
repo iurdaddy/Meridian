@@ -6266,3 +6266,9 @@ button.egress-picker-summary-card { cursor: pointer; touch-action: manipulation;
 .site-egress-btn-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .site-egress-btn-main small { display: block; color: var(--white-38); font-size: 12px; margin-top: 2px; white-space: normal; }
 .site-egress-btn-chev { flex: none; color: var(--blue); font-weight: 600; }
+
+/* Egress badge on dashboard + site cards (.115) */
+.egress-badge { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.egress-badge-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.egress-type-pill { flex: none; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(106,166,255,.4); color: var(--blue); font-size: 11px; white-space: nowrap; }
+.egress-info-btn { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--glass-border); background: var(--surface); color: var(--white-60); font-size: 12px; line-height: 1; cursor: pointer; touch-action: manipulation; padding: 0; }

@@ -76,6 +76,61 @@ func egressRouteKind(template string) string {
 	}
 }
 
+// fillSiteEgressDisplay resolves each site's egress name and a safe
+// detail line for cards/dashboard: route display address, or node
+// protocol + server (never the node link, which carries credentials).
+func (d *DB) fillSiteEgressDisplay(sites []Site) {
+	routes := map[int64]egressRoute{}
+	if rows, err := d.db.Query("SELECT id, name, url_template FROM egress_routes"); err == nil {
+		for rows.Next() {
+			var r egressRoute
+			if rows.Scan(&r.ID, &r.Name, &r.URLTemplate) == nil {
+				routes[r.ID] = r
+			}
+		}
+		rows.Close()
+	}
+	nodes := map[int64]egressNode{}
+	if rows, err := d.db.Query("SELECT id, name, protocol, server, port FROM egress_nodes"); err == nil {
+		for rows.Next() {
+			var n egressNode
+			if rows.Scan(&n.ID, &n.Name, &n.Protocol, &n.Server, &n.Port) == nil {
+				nodes[n.ID] = n
+			}
+		}
+		rows.Close()
+	}
+	for i := range sites {
+		switch sites[i].EgressType {
+		case egressTypeRoute:
+			if r, ok := routes[sites[i].EgressID]; ok {
+				sites[i].EgressName = r.Name
+				addr := r.URLTemplate
+				kind := "固定地址"
+				switch egressRouteKind(addr) {
+				case egressRouteKindPrefix:
+					kind = "前缀型"
+					addr = strings.TrimSuffix(strings.TrimSuffix(addr, "{upstream}"), "/")
+				case egressRouteKindSuffix:
+					kind = "旧版后缀型"
+				}
+				sites[i].EgressDetail = kind + " · " + addr
+			} else {
+				sites[i].EgressName = "（已删除）"
+			}
+		case egressTypeNode:
+			if n, ok := nodes[sites[i].EgressID]; ok {
+				sites[i].EgressName = n.Name
+				sites[i].EgressDetail = fmt.Sprintf("%s · %s:%d", n.Protocol, n.Server, n.Port)
+			} else {
+				sites[i].EgressName = "（已删除）"
+			}
+		default:
+			sites[i].EgressName = "本机直连"
+		}
+	}
+}
+
 type egressNode struct {
 	ID             int64  `json:"id"`
 	Name           string `json:"name"`
