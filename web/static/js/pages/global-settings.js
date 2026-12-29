@@ -1231,7 +1231,7 @@ function egressRouteRows(routes) {
   return routes.map(route => {
     const probe = egressRouteLatency[route.id];
     const probeLabel = !probe ? '未测速' : egressRouteHostLabel(probe);
-    const probeCls = !probe ? '' : (probe.ok ? ' is-ok' : ' is-bad');
+    const probeCls = egressLatencyClass(probe);
     return `<div class="egress-route-card">
     <div class="egress-route-card-head">
       <span class="egress-route-card-name" title="${esc(route.name)}">${esc(route.name)}</span>
@@ -1392,7 +1392,7 @@ function egressNodeRows(nodes, kernel) {
       : latency.ok ? `${latency.latency_ms} ms` : '不通';
     return `<div class="access-block-row egress-row egress-node-row">
     <span class="access-block-main"><span class="access-block-ip egress-node-name-line"><span class="egress-node-name" title="${esc(node.name)}">${esc(node.name)}</span><span class="egress-node-protocol">${esc(node.protocol)}</span></span>
-    <span class="egress-row-meta">${node.site_count ? `<span class="egress-inuse-badge">使用中·${node.site_count}个站点</span>` : ''}${meta.length ? `<span class="access-block-note">${esc(meta.join(' · '))}</span>` : ''}<span class="egress-node-latency${latency ? (latency.ok ? ' is-ok' : ' is-bad') : ''}" title="延迟（点测速更新）">${esc(latencyLabel)}</span><span class="egress-tested-at" data-egress-node-tested="${node.id}">${latency ? esc(egressTestedAtLabel(latency)) : ''}</span></span></span>
+    <span class="egress-row-meta">${node.site_count ? `<span class="egress-inuse-badge">使用中·${node.site_count}个站点</span>` : ''}${meta.length ? `<span class="access-block-note">${esc(meta.join(' · '))}</span>` : ''}<span class="egress-node-latency${egressLatencyClass(latency)}" title="延迟（点测速更新）">${esc(latencyLabel)}</span><span class="egress-tested-at" data-egress-node-tested="${node.id}">${latency ? esc(egressTestedAtLabel(latency)) : ''}</span></span></span>
     <span class="egress-actions egress-node-actions">
       <button type="button" class="access-unblock-btn" data-egress-node-test="${node.id}">测速</button>
       <button type="button" class="access-unblock-btn danger" data-egress-node-delete="${node.id}">删除</button>
@@ -1456,7 +1456,7 @@ function egressSiteStatus(site) {
   if (!result) return { dot: 'is-untested', html: `<button type="button" class="egress-site-status egress-health-badge-btn is-untested" data-egress-badge-test="${site.site_id}" title="点一下测当前出口">状态 <b>点我测速</b></button>` };
   const tested = egressTestedAtLabel(result) ? ` <small class="egress-tested-at">${esc(egressTestedAtLabel(result))}</small>` : '';
   if (!result.ok) return { dot: 'is-bad', html: `<button type="button" class="egress-site-status egress-health-badge-btn is-bad" data-egress-badge-test="${site.site_id}" title="点一下重测当前出口">状态 <b>出口不通</b>${tested}</button>` };
-  return { dot: 'is-ok', html: `<button type="button" class="egress-site-status egress-health-badge-btn is-ok" data-egress-badge-test="${site.site_id}" title="点一下重测当前出口">链路延迟 <b>${result.latency_ms}ms</b>${tested}</button>` };
+  return { dot: 'is-ok', html: `<button type="button" class="egress-site-status egress-health-badge-btn${egressLatencyClass(result)}" data-egress-badge-test="${site.site_id}" title="点一下重测当前出口">链路延迟 <b>${result.latency_ms}ms</b>${tested}</button>` };
 }
 function egressExitName(data, site) {
   if (site.egress_type === 'route') {
@@ -1551,7 +1551,7 @@ function egressPickerSummaryHTML(data, site) {
     ? `<button type="button" class="egress-picker-summary-card is-fastest" data-egress-pick="${fastest.value}">
         <span class="egress-picker-summary-label">测速最快</span>
         <span class="egress-picker-summary-name">${esc(fastest.label)}</span>
-        <span class="egress-picker-summary-latency is-ok">${fastest.result.latency_ms}ms${fastest.current ? ' · 已是当前' : ' · 点选切换'}${egressTestedAtLabel(fastest.result) ? ` <small class="egress-tested-at">${esc(egressTestedAtLabel(fastest.result))}</small>` : ''}</span>
+        <span class="egress-picker-summary-latency${egressLatencyClass(fastest.result)}">${fastest.result.latency_ms}ms${fastest.current ? ' · 已是当前' : ' · 点选切换'}${egressTestedAtLabel(fastest.result) ? ` <small class="egress-tested-at">${esc(egressTestedAtLabel(fastest.result))}</small>` : ''}</span>
       </button>`
     : `<div class="egress-picker-summary-card is-fastest is-empty">
         <span class="egress-picker-summary-label">测速最快</span>
@@ -2108,10 +2108,10 @@ function bindEgressRouteActions() {
       try {
         const probe = await API.testEgressRoute(test.dataset.egressRouteTest);
         egressRouteLatency[test.dataset.egressRouteTest] = probe;
-        if (result) { result.innerHTML = esc(egressRouteHostLabel(probe)) + (egressTestedAtLabel(probe) ? `<span class="egress-tested-at">${esc(egressTestedAtLabel(probe))}</span>` : ''); result.classList.toggle('is-ok', !!probe.ok); result.classList.toggle('is-bad', !probe.ok); }
+        if (result) { result.innerHTML = esc(egressRouteHostLabel(probe)) + (egressTestedAtLabel(probe) ? `<span class="egress-tested-at">${esc(egressTestedAtLabel(probe))}</span>` : ''); result.className = 'egress-route-card-probe' + egressLatencyClass(probe); }
       } catch (error) {
         egressRouteLatency[test.dataset.egressRouteTest] = { ok: false, error: error.message };
-        if (result) { result.textContent = '线路不通：' + error.message; result.classList.remove('is-ok'); result.classList.add('is-bad'); }
+        if (result) { result.textContent = '线路不通：' + error.message; result.className = 'egress-route-card-probe is-bad'; }
       } finally { test.disabled = false; }
     }
   });
@@ -2137,10 +2137,10 @@ function bindEgress(page) {
       try {
         const probe = await API.testEgressRoute(route.id);
         egressRouteLatency[route.id] = probe;
-        if (result && result.isConnected) { result.innerHTML = esc(egressRouteHostLabel(probe)) + (egressTestedAtLabel(probe) ? `<span class="egress-tested-at">${esc(egressTestedAtLabel(probe))}</span>` : ''); result.classList.toggle('is-ok', !!probe.ok); result.classList.toggle('is-bad', !probe.ok); }
+        if (result && result.isConnected) { result.innerHTML = esc(egressRouteHostLabel(probe)) + (egressTestedAtLabel(probe) ? `<span class="egress-tested-at">${esc(egressTestedAtLabel(probe))}</span>` : ''); result.className = 'egress-route-card-probe' + egressLatencyClass(probe); }
       } catch (error) {
         egressRouteLatency[route.id] = { ok: false, error: error.message };
-        if (result && result.isConnected) { result.textContent = '线路不通：' + error.message; result.classList.remove('is-ok'); result.classList.add('is-bad'); }
+        if (result && result.isConnected) { result.textContent = '线路不通：' + error.message; result.className = 'egress-route-card-probe is-bad'; }
       } finally {
         done++;
         if (routeTestAll.isConnected) routeTestAll.textContent = `测速中 ${done}/${routes.length}`;
@@ -2389,7 +2389,7 @@ function bindEgressNodeButtons(page, refresh) {
         const latencyCell = row && row.querySelector('.egress-node-latency');
         if (latencyCell) {
           latencyCell.textContent = probe.ok ? `${probe.latency_ms} ms` : '不通';
-          latencyCell.className = 'egress-node-latency ' + (probe.ok ? 'is-ok' : 'is-bad');
+          latencyCell.className = 'egress-node-latency' + egressLatencyClass(probe);
         }
         const testedCell = row && row.querySelector('[data-egress-node-tested]');
         if (testedCell) testedCell.textContent = egressTestedAtLabel(probe);

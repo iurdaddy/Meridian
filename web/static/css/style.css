@@ -6286,3 +6286,13 @@ button.egress-picker-summary-card { cursor: pointer; touch-action: manipulation;
 .egress-type-pill { flex: none; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(106,166,255,.4); color: var(--blue); font-size: 11px; white-space: nowrap; }
 .egress-info-btn { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--glass-border); background: var(--surface); color: var(--white-60); font-size: 12px; line-height: 1; cursor: pointer; touch-action: manipulation; padding: 0; }
 .egress-route-head-actions { display: inline-flex; gap: 8px; flex: none; }
+
+/* Unified latency grading (.122): <=150 green, <=400 yellow, >400 orange */
+.egress-route-card-probe.is-ok { color: #3ddc97; }
+.egress-route-card-probe.is-mid { color: #f5c542; }
+.egress-route-card-probe.is-slow { color: #ff9f43; }
+.egress-route-card-probe.is-bad { color: #ff6b6b; }
+.egress-node-latency.is-mid { color: #f5c542; }
+.egress-node-latency.is-slow { color: #ff9f43; }
+.egress-site-status.is-mid b { color: #f5c542; }
+.egress-site-status.is-slow b { color: #ff9f43; }
