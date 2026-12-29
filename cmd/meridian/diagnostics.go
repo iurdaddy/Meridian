@@ -168,6 +168,11 @@ type diagProbePlan struct {
 	CandidateURLs              []string
 	ParseVersion               bool
 	AllowedRedirectAuthorities []string
+	// FollowRouteRedirects allows cross-host redirects for route-egress
+	// probes: redirect-type lines (e.g. a 308 to a relay) answer with a
+	// Location on another host, which is how the site really reaches
+	// the upstream. The route is admin-configured, like the target.
+	FollowRouteRedirects bool
 	// Dial, when set, reaches the probe target through the site's egress
 	// node instead of a direct connection.
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
@@ -282,7 +287,16 @@ func probeTargetHealth(plan diagProbePlan) DiagHealth {
 		clientCopy.Transport = transport
 		client = &clientCopy
 	}
-	if len(plan.AllowedRedirectAuthorities) > 0 {
+	if plan.FollowRouteRedirects {
+		clientCopy := *client
+		clientCopy.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("diagnostic probe followed too many redirects")
+			}
+			return nil
+		}
+		client = &clientCopy
+	} else if len(plan.AllowedRedirectAuthorities) > 0 {
 		allowedAuthorities := make(map[string]struct{}, len(plan.AllowedRedirectAuthorities))
 		for _, authority := range plan.AllowedRedirectAuthorities {
 			if authority != "" {
@@ -677,6 +691,7 @@ func diagnosePrimaryWithEgress(site *Site, pm *ProxyManager) (DiagUpstream, stri
 		ParseVersion: true,
 	}
 	if egress.isRoute() {
+		plan.FollowRouteRedirects = true
 		plan.CandidateURLs = []string{
 			egressRouteRequestURL(egress.routeBase, "/emby/System/Info/Public").String(),
 			egressRouteRequestURL(egress.routeBase, "/System/Info/Public").String(),
