@@ -1571,9 +1571,9 @@ async function showSiteModal(site) {
         <label for="m-playback-routing-mode">播放回源模式</label>
         <select class="form-select" id="m-playback-routing-mode">
           <option value="auto" ${dynamicCapabilities.available ? '' : 'disabled'}>自动发现</option>
-          <option value="manual">手动填写</option>
-          <option value="redirect">跳转直连</option>
           <option value="direct">直连播放</option>
+          <option value="redirect">跳转直连</option>
+          <option value="manual">手动填写</option>
         </select>
         <div class="form-help" id="m-playback-mode-help"></div>
       </div>
@@ -1674,6 +1674,14 @@ async function showSiteModal(site) {
         </div>
       </div>
     </section>
+    <div class="form-group">
+      <label for="m-download-trick">下载伪装</label>
+      <select class="form-select modal-select" id="m-download-trick">
+        <option value="off" ${!isEdit || !site.download_trick_enabled ? 'selected' : ''}>关闭</option>
+        <option value="on" ${isEdit && site.download_trick_enabled ? 'selected' : ''}>开启</option>
+      </select>
+      <div class="form-help">服务端禁用下载时，开启后客户端会显示下载按钮，下载请求会伪装成缓存串流，绕过服务端禁下载。仅对本站点生效。</div>
+    </div>
     <div class="form-group">
       <label for="m-egress-btn">出口线路</label>
       <input type="hidden" id="m-egress" value="${egressCurrent}">
@@ -2244,8 +2252,8 @@ async function showSiteModal(site) {
     document.getElementById('m-manual-playback').hidden = mode !== 'manual';
     document.getElementById('m-auto-options').hidden = mode !== 'auto';
     document.getElementById('m-playback-mode-help').textContent = mode === 'direct'
-      ? '视频、HLS/DASH 播放地址交给客户端直连；登录、海报图片和其他接口继续通过 Meridian。'
-      : mode === 'redirect' ? '适合上游跳转到网盘直链的站点：Meridian 按站点出口向上游问路，拿到跳转地址后交给播放器直连网盘拉流，速度快；视频流量不经本机、看不到，302中转不生效。'
+      ? '视频、HLS/DASH 播放地址获取交给客户端直连；登录、海报图片和其他接口继续通过 Meridian。'
+      : mode === 'redirect' ? '视频、HLS/DASH流量交给客户端直连；播放地址、登录、海报图片和其他接口继续通过 Meridian。站点出口302中转不生效。'
       : mode === 'manual' ? '使用指定的播放回源与已知节点代理视频，主地址负责登录、海报和其他接口。'
       : '自动识别播放回源、重定向及 HLS/DASH 地址，并通过 Meridian 代理播放。';
     syncDynamicControls();
@@ -2437,6 +2445,7 @@ async function showSiteModal(site) {
       asset_cache_ttl_sec: (parseBoundedInteger(document.getElementById('m-cache-ttl').value, 1, 720) ?? 24) * 3600,
       asset_cache_max_bytes: (parseBoundedInteger(document.getElementById('m-cache-max').value, 1, 20480) ?? 512) * 1048576,
       asset_cache_rules: document.getElementById('m-cache-rules').value.trim(),
+      download_trick_enabled: document.getElementById('m-download-trick').value === 'on',
       egress_type: (document.getElementById('m-egress')?.value || 'direct:0').split(':')[0],
       egress_id: Number((document.getElementById('m-egress')?.value || 'direct:0').split(':')[1]) || 0,
       traffic_quota: Number(document.getElementById('m-quota').value) * 1073741824,
