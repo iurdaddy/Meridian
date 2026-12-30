@@ -1572,6 +1572,7 @@ async function showSiteModal(site) {
         <select class="form-select" id="m-playback-routing-mode">
           <option value="auto" ${dynamicCapabilities.available ? '' : 'disabled'}>自动发现</option>
           <option value="manual">手动填写</option>
+          <option value="redirect">跳转直连</option>
           <option value="direct">直连播放</option>
         </select>
         <div class="form-help" id="m-playback-mode-help"></div>
@@ -2244,6 +2245,7 @@ async function showSiteModal(site) {
     document.getElementById('m-auto-options').hidden = mode !== 'auto';
     document.getElementById('m-playback-mode-help').textContent = mode === 'direct'
       ? '视频、HLS/DASH 播放地址交给客户端直连；登录、海报图片和其他接口继续通过 Meridian。'
+      : mode === 'redirect' ? '适合上游跳转到网盘直链的站点：Meridian 按站点出口向上游问路，拿到跳转地址后交给播放器直连网盘拉流，速度快；视频流量不经本机、看不到，302中转不生效。'
       : mode === 'manual' ? '使用指定的播放回源与已知节点代理视频，主地址负责登录、海报和其他接口。'
       : '自动识别播放回源、重定向及 HLS/DASH 地址，并通过 Meridian 代理播放。';
     syncDynamicControls();
@@ -2390,7 +2392,7 @@ async function showSiteModal(site) {
 				}
 			const nextDynamicProfile = playbackRoutingSelect.value === 'direct' ? 'compatible' : normalizeDynamicProfile(dynamicProfileSelect?.value || dynamicPolicy.dynamic_profile);
 			const nextDynamicPolicy = {
-				dynamic_discovery_enabled: playbackRoutingSelect.value !== 'manual' && dynamicCapabilities.available,
+				dynamic_discovery_enabled: !['manual', 'redirect'].includes(playbackRoutingSelect.value) && dynamicCapabilities.available,
 				dynamic_profile: nextDynamicProfile,
 				dynamic_domain_rules: dynamicRules,
 				dynamic_allow_https_downgrade: nextDynamicProfile !== 'safe',
@@ -2423,7 +2425,7 @@ async function showSiteModal(site) {
 		      failover_targets: failoverLines.filter(line => line.enabled !== false).map(line => normalizeSiteUpstreamAddress(line.url)).filter(Boolean),
 	      playback_target_url: playbackTargetURL,
       playback_mode: 'direct',
-		main_video_stream_mode: playbackRoutingSelect.value === 'direct' ? 'direct' : 'proxy',
+		main_video_stream_mode: ['direct', 'redirect'].includes(playbackRoutingSelect.value) ? playbackRoutingSelect.value : 'proxy',
 		stream_hosts: streamHostValues,
 			...ingressPayload,
 		upstream_headers: buildUpstreamHeaderPayload(upstreamHeaders),
@@ -2596,5 +2598,6 @@ function normalizeSiteUpstreamAddress(value) {
 
 function sitePlaybackRoutingMode(site) {
   if (site?.main_video_stream_mode === 'direct') return 'direct';
+  if (site?.main_video_stream_mode === 'redirect') return 'redirect';
   return site?.dynamic_discovery_enabled ? 'auto' : 'manual';
 }

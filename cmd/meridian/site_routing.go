@@ -677,8 +677,8 @@ func normalizeMainVideoStreamMode(value string) (string, error) {
 	if value == "" {
 		return mainVideoStreamModeProxy, nil
 	}
-	if value != mainVideoStreamModeProxy && value != mainVideoStreamModeDirect {
-		return "", fmt.Errorf("main_video_stream_mode must be proxy or direct")
+	if value != mainVideoStreamModeProxy && value != mainVideoStreamModeDirect && value != mainVideoStreamModeRedirect {
+		return "", fmt.Errorf("main_video_stream_mode must be proxy, direct or redirect")
 	}
 	return value, nil
 }

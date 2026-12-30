@@ -27,6 +27,7 @@ const (
 	ingressModeUnset                   = "unset"
 	mainVideoStreamModeProxy           = "proxy"
 	mainVideoStreamModeDirect          = "direct"
+	mainVideoStreamModeRedirect        = "redirect"
 	dynamicRoutePrefix                 = "/_meridian/d/"
 	dynamicDiscoverySourceRedirect     = "redirect"
 	dynamicDiscoverySourcePlaybackInfo = "playback_info"

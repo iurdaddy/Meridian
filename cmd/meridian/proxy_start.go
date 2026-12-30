@@ -67,7 +67,18 @@ func (pm *ProxyManager) StartSite(site Site) error {
 	if err != nil {
 		return fmt.Errorf("invalid upstream headers: %w", err)
 	}
-	redirectPolicy, err := newDynamicRedirectPolicy(site, pm.DynamicDiscoveryAvailable())
+	// 跳转直连 has the highest priority: dynamic discovery must not relay
+	// the upstream redirect, and the 302中转 toggle must not pull the
+	// stream back through this host. The upstream 302 is returned to the
+	// client, which pulls the media directly.
+	if site.MainVideoStreamMode == mainVideoStreamModeRedirect {
+		egress.mediaRedirectRelay = false
+	}
+	policySite := site
+	if site.MainVideoStreamMode == mainVideoStreamModeRedirect {
+		policySite.DynamicDiscoveryEnabled = false
+	}
+	redirectPolicy, err := newDynamicRedirectPolicy(policySite, pm.DynamicDiscoveryAvailable())
 	if err != nil {
 		return err
 	}
@@ -256,7 +267,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 					ctx = context.WithValue(ctx, dynamicPlaybackInfoBaseContextKey{}, &clientBase)
 				}
 				proxyReq.Out = proxyReq.Out.WithContext(ctx)
-				if redirectPolicy.sourceEnabled(source) || (site.MainVideoStreamMode == mainVideoStreamModeDirect && source == dynamicDiscoverySourcePlaybackInfo) {
+				if redirectPolicy.sourceEnabled(source) || (site.MainVideoStreamMode != mainVideoStreamModeProxy && source == dynamicDiscoverySourcePlaybackInfo) {
 					proxyReq.Out.Header.Set("Accept-Encoding", "identity")
 					for _, name := range []string{"Range", "If-Range", "If-Modified-Since", "If-None-Match"} {
 						proxyReq.Out.Header.Del(name)
@@ -274,7 +285,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			dynamicResponse := responseIsDynamic(resp)
 			expectedSource := dynamicResponseExpectedStructuredSource(resp)
 			rewriteRelative := ingressUsesPath(site.IngressMode) && dynamicIssuer != nil
-			if err := rewriteSiteStructuredResponse(resp, site.MainVideoStreamMode == mainVideoStreamModeDirect, dynamicIssuer, dynamicResponse || rewriteRelative, expectedSource); err != nil {
+			if err := rewriteSiteStructuredResponse(resp, site.MainVideoStreamMode, dynamicIssuer, dynamicResponse || rewriteRelative, expectedSource, site.PathPrefix, target.Path, configuredAuthorities); err != nil {
 				rollbackDynamicResponseAuthorities(resp)
 				return err
 			}

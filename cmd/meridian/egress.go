@@ -560,6 +560,8 @@ type egressAssignment struct {
 	EgressName string `json:"egress_name"`
 	// MediaRedirectRelay is the per-site 媒体302经VPS中转 toggle.
 	MediaRedirectRelay bool `json:"media_redirect_relay"`
+	// MainVideoStreamMode lets the card grey out 302中转 for 跳转直连 sites.
+	MainVideoStreamMode string `json:"main_video_stream_mode"`
 }
 
 func (a *App) egressOverview() (map[string]interface{}, error) {
@@ -588,7 +590,7 @@ func (a *App) egressOverview() (map[string]interface{}, error) {
 		assignment := egressAssignment{
 			SiteID: site.ID, SiteName: site.Name, PathPrefix: site.PathPrefix,
 			PublicHost: site.PublicHost, Enabled: site.Enabled,
-			EgressType: site.EgressType, EgressID: site.EgressID, EgressName: "本机直连", MediaRedirectRelay: site.MediaRedirectRelay,
+			EgressType: site.EgressType, EgressID: site.EgressID, EgressName: "本机直连", MediaRedirectRelay: site.MediaRedirectRelay, MainVideoStreamMode: site.MainVideoStreamMode,
 		}
 		switch site.EgressType {
 		case egressTypeRoute:

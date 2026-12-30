@@ -15,8 +15,12 @@ import (
 // Direct playback keeps media URLs outside Meridian, including relative Emby
 // URLs that would otherwise lose a shared ingress prefix in some clients.
 // Metadata, artwork, authentication and playback-state APIs still use the proxy.
-func rewriteSiteStructuredResponse(resp *http.Response, direct bool, issuer *dynamicCapabilityIssuer, rewriteRelative bool, source string) error {
-	if !direct {
+// rewriteSiteStructuredResponse handles PlaybackInfo URL shaping per mode:
+// proxy = dynamic discovery relay, direct = absolute upstream URL to the
+// client, redirect （跳转直连） = relative URL via Meridian so Meridian asks
+// the upstream through the site egress and returns its 302 to the client.
+func rewriteSiteStructuredResponse(resp *http.Response, mode string, issuer *dynamicCapabilityIssuer, rewriteRelative bool, source string, pathPrefix string, upstreamBasePath string, askAuthorities map[string]bool) error {
+	if mode == mainVideoStreamModeProxy {
 		return rewriteDynamicStructuredResponseExpected(resp, issuer, rewriteRelative, source, 0, false)
 	}
 	if source != dynamicDiscoverySourcePlaybackInfo || resp.StatusCode < 200 || resp.StatusCode >= 300 || resp.Body == nil || resp.Request == nil || resp.Request.URL == nil {
@@ -51,7 +55,11 @@ func rewriteSiteStructuredResponse(resp *http.Response, direct bool, issuer *dyn
 	base.RawQuery = ""
 	base.Fragment = ""
 	base.User = nil
-	rewriteDirectPlaybackURLs(payload, &base, 0)
+	if mode == mainVideoStreamModeRedirect {
+		rewriteRedirectDirectPlaybackURLs(payload, &base, pathPrefix, upstreamBasePath, askAuthorities, 0)
+	} else {
+		rewriteDirectPlaybackURLs(payload, &base, 0)
+	}
 	rewritten, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -94,6 +102,55 @@ func rewriteDirectPlaybackURLs(value any, base *url.URL, depth int) {
 	case []any:
 		for _, child := range item {
 			rewriteDirectPlaybackURLs(child, base, depth+1)
+		}
+	}
+}
+
+// rewriteRedirectDirectPlaybackURLs keeps playback URLs on Meridian: an
+// absolute URL on the upstream (or egress route) authority becomes a
+// relative path (with the ingress prefix), so the client asks Meridian,
+// Meridian asks the upstream via the site egress, and the upstream 302
+// Location is passed back for the client to pull directly. External
+// absolute URLs are already direct and stay untouched.
+func rewriteRedirectDirectPlaybackURLs(value any, base *url.URL, pathPrefix string, upstreamBasePath string, askAuthorities map[string]bool, depth int) {
+	if depth > 64 {
+		return
+	}
+	switch item := value.(type) {
+	case map[string]any:
+		for key, child := range item {
+			if strings.EqualFold(key, "RequiredHttpHeaders") {
+				continue
+			}
+			if strings.EqualFold(key, "DirectStreamUrl") || strings.EqualFold(key, "TranscodingUrl") {
+				raw, ok := child.(string)
+				if !ok || raw == "" || strings.ContainsAny(raw, "\\\r\n") {
+					continue
+				}
+				parsed, err := url.Parse(raw)
+				if err != nil || parsed.User != nil {
+					continue
+				}
+				if parsed.IsAbs() || parsed.Host != "" {
+					if !askAuthorities[redirectHostKey(parsed)] {
+						continue
+					}
+					parsed.Scheme = ""
+					parsed.Host = ""
+				}
+				if parsed.Path == "" || !strings.HasPrefix(parsed.Path, "/") {
+					continue
+				}
+				parsed.Path = addIngressPathPrefix(stripUpstreamBasePath(parsed.Path, upstreamBasePath), pathPrefix)
+				parsed.RawPath = ""
+				item[key] = parsed.String()
+			} else {
+				rewriteRedirectDirectPlaybackURLs(child, base, pathPrefix, upstreamBasePath, askAuthorities, depth+1)
+			}
+		}
+	case []any:
+		for _, child := range item {
+			rewriteRedirectDirectPlaybackURLs(child, base, pathPrefix, upstreamBasePath, askAuthorities, depth+1)
 		}
 	}
 }

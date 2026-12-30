@@ -266,7 +266,7 @@ func TestDirectPlaybackInfoKeepsMetadataAndAbsolutizesMedia(t *testing.T) {
 	input := `{"MediaSources":[{"DirectStreamUrl":"/emby/Videos/1/stream?api_key=client","TranscodingUrl":"https://cloud.example/video.m3u8","RequiredHttpHeaders":{"Referer":"https://cloud.example/"}}],"ImageUrl":"/Items/1/Images/Primary"}`
 	request := httptest.NewRequest(http.MethodPost, "https://origin.example/emby/Items/1/PlaybackInfo?secret=origin", nil)
 	response := &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(input)), Request: request}
-	if err := rewriteSiteStructuredResponse(response, true, nil, true, dynamicDiscoverySourcePlaybackInfo); err != nil {
+	if err := rewriteSiteStructuredResponse(response, mainVideoStreamModeDirect, nil, true, dynamicDiscoverySourcePlaybackInfo, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	body, _ := io.ReadAll(response.Body)
