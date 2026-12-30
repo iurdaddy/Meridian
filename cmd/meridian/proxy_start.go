@@ -187,7 +187,6 @@ func (pm *ProxyManager) StartSite(site Site) error {
 	proxy := &httputil.ReverseProxy{
 		Transport: baseTransport,
 		Rewrite: func(proxyReq *httputil.ProxyRequest) {
-			ingressPrefix, _ := proxyReq.In.Context().Value(pathIngressContextKey{}).(string)
 			if redirectPolicy.configured {
 				eligible := isDynamicRedirectEligibleRequestForState(proxyReq.In, dynamicState)
 				if redirectPolicy.profile == dynamicProfileExtreme {
@@ -243,11 +242,10 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			if source := dynamicStructuredRequestIdentity(proxyReq.In); source != "" {
 				ctx := context.WithValue(proxyReq.Out.Context(), dynamicExpectedStructuredSourceContextKey{}, source)
 				if source == dynamicDiscoverySourcePlaybackInfo && proxyReq.In != nil && proxyReq.In.URL != nil {
+					// Learned playback paths are matched against later requests
+					// after the ingress prefix is stripped, so learn them in
+					// stripped form; do not re-add the prefix here.
 					clientBase := *proxyReq.In.URL
-					if ingressPrefix != "" {
-						clientBase.Path = addIngressPathPrefix(clientBase.Path, ingressPrefix)
-						clientBase.RawPath = ""
-					}
 					clientBase.Scheme = ""
 					clientBase.Host = ""
 					clientBase.User = nil

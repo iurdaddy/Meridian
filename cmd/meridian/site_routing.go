@@ -791,7 +791,7 @@ func isPlaybackRequest(path string) bool {
 
 func isPlaybackRedirectEndpoint(pathValue string) bool {
 	pathValue = strings.ToLower(pathValue)
-	return pathValue == "/emya/video" || pathValue == "/emby/emya/video"
+	return pathValue == "/emya/video" || pathValue == "/emby/emya/video" || pathValue == "/smartstrm" || pathValue == "/emby/smartstrm"
 }
 
 func isPlaybackInfoRequest(path string) bool {

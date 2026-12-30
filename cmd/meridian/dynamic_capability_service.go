@@ -100,10 +100,21 @@ func dynamicCapabilityRedirectLocation(resp *http.Response) string {
 		return ""
 	}
 	parsed, err := url.ParseRequestURI(location)
-	if err != nil || parsed.IsAbs() || parsed.Host != "" || parsed.User != nil || parsed.Fragment != "" || parsed.RawFragment != "" || parsed.RawPath != "" || parsed.RawQuery != "" || !isReservedDynamicRoute(parsed.Path) {
+	if err != nil || parsed.IsAbs() || parsed.Host != "" || parsed.User != nil || parsed.Fragment != "" || parsed.RawFragment != "" || parsed.RawPath != "" || parsed.RawQuery != "" || !isClientDynamicRoute(parsed.Path) {
 		return ""
 	}
 	return location
+}
+
+// isClientDynamicRoute accepts a dynamic capability route as issued to the
+// client, which carries the site's ingress path prefix on suffix sites
+// (e.g. /lewa/_meridian/d/<token>) in addition to the bare reserved route.
+func isClientDynamicRoute(pathValue string) bool {
+	if isReservedDynamicRoute(pathValue) {
+		return true
+	}
+	index := strings.Index(pathValue, dynamicRoutePrefix)
+	return index > 0 && isReservedDynamicRoute(pathValue[index:])
 }
 
 type dynamicAuthorityLeaseContextKey struct{}

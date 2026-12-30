@@ -715,6 +715,16 @@ func rewritePlaybackInfoResponse(payload []byte, session *dynamicRewriteSession)
 					source[field] = addIngressPathPrefix(text, session.issuer.pathPrefix)
 				}
 			}
+			if exists && isString && !relativeMainURL && text != "" {
+				// An absolute playback URL on a configured authority is
+				// rewritten to a capability route, but some clients extract
+				// its path and request it through the site entry instead.
+				// Learn that path so the later request is still eligible
+				// for dynamic redirect discovery.
+				if reference, parseErr := url.Parse(text); parseErr == nil && (reference.IsAbs() || reference.Host != "") && reference.Path != "" && session.issuer != nil && session.issuer.configuredAuthorities[redirectHostKey(reference)] {
+					session.rememberRelativePlaybackPath(reference.Path)
+				}
+			}
 			shouldRewrite := exists && isString && !relativeMainURL && playbackInfoShouldRewriteURL(text, session)
 			if shouldRewrite && playbackInfoRequiredHeadersUnsupported(text, hasRequiredHeaders, session) {
 				return nil, fmt.Errorf("external PlaybackInfo URL requires unsupported origin headers")
