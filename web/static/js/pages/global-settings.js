@@ -2002,7 +2002,7 @@ function paintEgress(page = document.getElementById('page-egress')) {
   const data = egressOverviewCache;
   egressSeedTestResults(data);
   const kernel = data.kernel || {};
-  const tab = (id, label) => `<button type="button" class="egress-subtab${egressActiveTab === id ? ' active' : ''}" data-egress-tab="${id}">${label}</button>`;
+  const tab = (id, label) => `<button type="button" class="egress-subtab is-${id}${egressActiveTab === id ? ' active' : ''}" data-egress-tab="${id}"><span class="egress-subtab-dot" aria-hidden="true"></span>${label}</button>`;
   const kernelShortVersion = (() => {
     const match = String(kernel.version || '').match(/\d+\.\d+\.\d+/);
     return match ? match[0] : '';

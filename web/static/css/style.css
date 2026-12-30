@@ -5558,7 +5558,17 @@ body.is-site-dragging {
 .egress-kernel-install-btn:disabled { opacity: .6; cursor: default; }
 .egress-tab-hint { margin: 0 0 10px; color: var(--white-60); font-size: 12.5px; }
 .egress-subtab { flex: 1; min-height: 38px; padding: 8px 4px; border-radius: 9px; background: var(--surface); color: var(--white-60); font-size: 13px; white-space: nowrap; }
-.egress-subtab.active { background: var(--blue-dim); color: var(--blue); font-weight: 600; }
+/* Tab identity colours: routes blue, nodes purple, assign teal. The dot is
+   only a marker; the active tab is solid so the current page stays obvious. */
+.egress-subtab-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; vertical-align: 1px; }
+.egress-subtab.is-routes .egress-subtab-dot { background: #58a6ff; }
+.egress-subtab.is-nodes .egress-subtab-dot { background: #bc8cff; }
+.egress-subtab.is-assign .egress-subtab-dot { background: #39c5cf; }
+.egress-subtab.active { color: #fff; font-weight: 700; }
+.egress-subtab.is-routes.active { background: #1f6feb; }
+.egress-subtab.is-nodes.active { background: #8957e5; }
+.egress-subtab.is-assign.active { background: #0e7c86; }
+.egress-subtab.active .egress-subtab-dot { background: rgba(255, 255, 255, .85); }
 @media (hover: hover) and (pointer: fine) {
   .egress-subtab:hover:not(.active) { color: var(--white); }
 }
