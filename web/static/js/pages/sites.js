@@ -1576,8 +1576,8 @@ async function showSiteModal(site) {
         </select>
         <div class="form-help" id="m-playback-mode-help"></div>
         <div id="m-playback-address-via-meridian-row" hidden style="margin-top:12px">
-          <label class="site-dynamic-toggle" style="display:inline-flex;align-items:center;gap:10px;cursor:pointer;"><input type="checkbox" id="m-playback-address-via-meridian" style="margin:0;width:17px;height:17px;flex-shrink:0;cursor:pointer;" ${isEdit && (site.playback_address_via_meridian || site.main_video_stream_mode === 'redirect') ? 'checked' : ''}><span style="line-height:1.2;">播放地址由 Meridian 获取</span></label>
-          <div class="form-help">适合上游 302 跳转网盘直链的站点。关：客户端自己获取。开：Meridian 获取后交给客户端，站点出口302中转不生效。</div>
+          <label style="display:inline-flex;align-items:center;gap:10px;cursor:pointer;"><span style="line-height:1.2;">播放地址由 Meridian 获取</span><span class="egress-group-switch"><input type="checkbox" id="m-playback-address-via-meridian" ${isEdit && (site.playback_address_via_meridian || site.main_video_stream_mode === 'redirect') ? 'checked' : ''}><span></span></span></label>
+          <div class="form-help">适合上游 302 跳转网盘直链的站点。<br>关：客户端自己获取。<br>开：Meridian 获取后交给客户端。<br><span style="color:#ff9500;">视频拉流仍交由客户端。</span></div>
         </div>
       </div>
 		<div class="form-group site-form-wide playback-targets-group" id="m-manual-playback">
@@ -2256,7 +2256,7 @@ async function showSiteModal(site) {
     document.getElementById('m-playback-address-via-meridian-row').hidden = mode !== 'direct';
     document.getElementById('m-auto-options').hidden = mode !== 'auto';
     document.getElementById('m-playback-mode-help').textContent = mode === 'direct'
-      ? '视频、HLS/DASH 流量交给客户端直连；登录、海报图片和其他接口继续通过 Meridian。'
+      ? '视频、HLS/DASH 播放地址获取交给客户端直连；登录、海报图片和其他接口继续通过 Meridian。'
       : mode === 'manual' ? '使用指定的播放回源与已知节点代理视频，主地址负责登录、海报和其他接口。'
       : '自动识别播放回源、重定向及 HLS/DASH 地址，并通过 Meridian 代理播放。';
     syncDynamicControls();
