@@ -71,11 +71,11 @@ func (pm *ProxyManager) StartSite(site Site) error {
 	// the upstream redirect, and the 302中转 toggle must not pull the
 	// stream back through this host. The upstream 302 is returned to the
 	// client, which pulls the media directly.
-	if site.MainVideoStreamMode == mainVideoStreamModeRedirect {
+	if site.redirectDirectPlayback() {
 		egress.mediaRedirectRelay = false
 	}
 	policySite := site
-	if site.MainVideoStreamMode == mainVideoStreamModeRedirect {
+	if site.redirectDirectPlayback() {
 		policySite.DynamicDiscoveryEnabled = false
 	}
 	redirectPolicy, err := newDynamicRedirectPolicy(policySite, pm.DynamicDiscoveryAvailable())
@@ -278,14 +278,14 @@ func (pm *ProxyManager) StartSite(site Site) error {
 		ModifyResponse: func(resp *http.Response) error {
 			// A direct playback redirect must retain its external URL. Applying
 			// the shared path prefix here would send the client back to itself.
-			if site.MainVideoStreamMode == mainVideoStreamModeDirect && resp.Request != nil && mainVideoDirectFallbackTarget(resp.Request.Context()) != nil {
+			if site.MainVideoStreamMode == mainVideoStreamModeDirect && !site.redirectDirectPlayback() && resp.Request != nil && mainVideoDirectFallbackTarget(resp.Request.Context()) != nil {
 				stripPanelSessionSetCookies(resp.Header)
 				return nil
 			}
 			dynamicResponse := responseIsDynamic(resp)
 			expectedSource := dynamicResponseExpectedStructuredSource(resp)
 			rewriteRelative := ingressUsesPath(site.IngressMode) && dynamicIssuer != nil
-			if err := rewriteSiteStructuredResponse(resp, site.MainVideoStreamMode, dynamicIssuer, dynamicResponse || rewriteRelative, expectedSource, site.PathPrefix, target.Path, configuredAuthorities); err != nil {
+			if err := rewriteSiteStructuredResponse(resp, effectiveMainVideoStreamMode(site), dynamicIssuer, dynamicResponse || rewriteRelative, expectedSource, site.PathPrefix, target.Path, configuredAuthorities); err != nil {
 				rollbackDynamicResponseAuthorities(resp)
 				return err
 			}
@@ -340,7 +340,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			dynamicTransportFactory: dynamicTransportFactoryForEgress(pm, egress),
 			dynamicState:            dynamicState,
 			capabilityIssuer:        dynamicIssuer,
-			mainVideoDirect:         site.MainVideoStreamMode == mainVideoStreamModeDirect,
+			mainVideoDirect:         site.MainVideoStreamMode == mainVideoStreamModeDirect && !site.redirectDirectPlayback(),
 			database:                pm.database,
 			siteID:                  site.ID,
 		}
@@ -462,7 +462,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			return
 		}
 
-		if site.MainVideoStreamMode == mainVideoStreamModeDirect && isMainVideoStreamRequest(r) {
+		if site.MainVideoStreamMode == mainVideoStreamModeDirect && !site.redirectDirectPlayback() && isMainVideoStreamRequest(r) {
 			directUpstream := target
 			if !isRedirectMode {
 				directUpstream = upstreamTargetForRequest(r, target, playbackTarget)

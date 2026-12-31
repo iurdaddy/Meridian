@@ -1572,10 +1572,13 @@ async function showSiteModal(site) {
         <select class="form-select" id="m-playback-routing-mode">
           <option value="auto" ${dynamicCapabilities.available ? '' : 'disabled'}>自动发现</option>
           <option value="direct">直连播放</option>
-          <option value="redirect">跳转直连</option>
           <option value="manual">手动填写</option>
         </select>
         <div class="form-help" id="m-playback-mode-help"></div>
+        <div id="m-playback-address-via-meridian-row" hidden style="margin-top:12px">
+          <label class="site-dynamic-toggle" style="display:inline-flex;align-items:center;gap:10px;cursor:pointer;"><input type="checkbox" id="m-playback-address-via-meridian" style="margin:0;width:17px;height:17px;flex-shrink:0;cursor:pointer;" ${isEdit && (site.playback_address_via_meridian || site.main_video_stream_mode === 'redirect') ? 'checked' : ''}><span style="line-height:1.2;">播放地址由 Meridian 获取</span></label>
+          <div class="form-help">适合上游 302 跳转网盘直链的站点。关：客户端自己获取。开：Meridian 获取后交给客户端，站点出口302中转不生效。</div>
+        </div>
       </div>
 		<div class="form-group site-form-wide playback-targets-group" id="m-manual-playback">
 		  <label for="m-playback-target">播放回源地址</label>
@@ -2250,10 +2253,10 @@ async function showSiteModal(site) {
   const syncPlaybackMode = () => {
     const mode = playbackRoutingSelect.value;
     document.getElementById('m-manual-playback').hidden = mode !== 'manual';
+    document.getElementById('m-playback-address-via-meridian-row').hidden = mode !== 'direct';
     document.getElementById('m-auto-options').hidden = mode !== 'auto';
     document.getElementById('m-playback-mode-help').textContent = mode === 'direct'
-      ? '视频、HLS/DASH 播放地址获取交给客户端直连；登录、海报图片和其他接口继续通过 Meridian。'
-      : mode === 'redirect' ? '视频、HLS/DASH流量交给客户端直连；播放地址、登录、海报图片和其他接口继续通过 Meridian。站点出口302中转不生效。'
+      ? '视频、HLS/DASH 流量交给客户端直连；登录、海报图片和其他接口继续通过 Meridian。'
       : mode === 'manual' ? '使用指定的播放回源与已知节点代理视频，主地址负责登录、海报和其他接口。'
       : '自动识别播放回源、重定向及 HLS/DASH 地址，并通过 Meridian 代理播放。';
     syncDynamicControls();
@@ -2400,7 +2403,7 @@ async function showSiteModal(site) {
 				}
 			const nextDynamicProfile = playbackRoutingSelect.value === 'direct' ? 'compatible' : normalizeDynamicProfile(dynamicProfileSelect?.value || dynamicPolicy.dynamic_profile);
 			const nextDynamicPolicy = {
-				dynamic_discovery_enabled: !['manual', 'redirect'].includes(playbackRoutingSelect.value) && dynamicCapabilities.available,
+				dynamic_discovery_enabled: playbackRoutingSelect.value !== 'manual' && !(playbackRoutingSelect.value === 'direct' && document.getElementById('m-playback-address-via-meridian')?.checked) && dynamicCapabilities.available,
 				dynamic_profile: nextDynamicProfile,
 				dynamic_domain_rules: dynamicRules,
 				dynamic_allow_https_downgrade: nextDynamicProfile !== 'safe',
@@ -2433,7 +2436,8 @@ async function showSiteModal(site) {
 		      failover_targets: failoverLines.filter(line => line.enabled !== false).map(line => normalizeSiteUpstreamAddress(line.url)).filter(Boolean),
 	      playback_target_url: playbackTargetURL,
       playback_mode: 'direct',
-		main_video_stream_mode: ['direct', 'redirect'].includes(playbackRoutingSelect.value) ? playbackRoutingSelect.value : 'proxy',
+		main_video_stream_mode: playbackRoutingSelect.value === 'direct' ? 'direct' : 'proxy',
+		playback_address_via_meridian: playbackRoutingSelect.value === 'direct' && document.getElementById('m-playback-address-via-meridian')?.checked === true,
 		stream_hosts: streamHostValues,
 			...ingressPayload,
 		upstream_headers: buildUpstreamHeaderPayload(upstreamHeaders),
@@ -2606,7 +2610,6 @@ function normalizeSiteUpstreamAddress(value) {
 }
 
 function sitePlaybackRoutingMode(site) {
-  if (site?.main_video_stream_mode === 'direct') return 'direct';
-  if (site?.main_video_stream_mode === 'redirect') return 'redirect';
+  if (site?.main_video_stream_mode === 'direct' || site?.main_video_stream_mode === 'redirect') return 'direct';
   return site?.dynamic_discovery_enabled ? 'auto' : 'manual';
 }

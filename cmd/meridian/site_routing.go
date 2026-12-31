@@ -683,6 +683,19 @@ func normalizeMainVideoStreamMode(value string) (string, error) {
 	return value, nil
 }
 
+// redirectDirectPlayback: direct playback with 播放地址由 Meridian 获取 on.
+func (s Site) redirectDirectPlayback() bool {
+	return s.MainVideoStreamMode == mainVideoStreamModeRedirect ||
+		(s.MainVideoStreamMode == mainVideoStreamModeDirect && s.PlaybackAddressViaMeridian)
+}
+
+func effectiveMainVideoStreamMode(s Site) string {
+	if s.redirectDirectPlayback() {
+		return mainVideoStreamModeRedirect
+	}
+	return s.MainVideoStreamMode
+}
+
 func isMainVideoStreamURL(target *url.URL) bool {
 	if target == nil {
 		return false

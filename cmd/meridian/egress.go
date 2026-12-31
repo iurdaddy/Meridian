@@ -560,7 +560,7 @@ type egressAssignment struct {
 	EgressName string `json:"egress_name"`
 	// MediaRedirectRelay is the per-site 媒体302经VPS中转 toggle.
 	MediaRedirectRelay bool `json:"media_redirect_relay"`
-	// MainVideoStreamMode lets the card grey out 302中转 for 跳转直连 sites.
+	// MainVideoStreamMode lets the card grey out 302中转 for 直连播放 sites.
 	MainVideoStreamMode string `json:"main_video_stream_mode"`
 }
 

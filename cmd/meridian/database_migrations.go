@@ -92,6 +92,7 @@ func (d *DB) migrateOnce() error {
 		playback_target_url TEXT NOT NULL DEFAULT '',
 		playback_mode TEXT NOT NULL DEFAULT 'direct',
 		main_video_stream_mode TEXT NOT NULL DEFAULT 'proxy',
+		playback_address_via_meridian INTEGER NOT NULL DEFAULT 0,
 		failover_targets TEXT NOT NULL DEFAULT '[]',
 		failover_lines TEXT NOT NULL DEFAULT '[]',
 		stream_hosts TEXT NOT NULL DEFAULT '[]',
@@ -431,6 +432,7 @@ func (d *DB) migrateOnce() error {
 		{"egress_type", "ALTER TABLE sites ADD COLUMN egress_type TEXT NOT NULL DEFAULT 'direct'"},
 		{"egress_id", "ALTER TABLE sites ADD COLUMN egress_id INTEGER NOT NULL DEFAULT 0"},
 		{"media_redirect_relay", "ALTER TABLE sites ADD COLUMN media_redirect_relay INTEGER NOT NULL DEFAULT 0"},
+		{"playback_address_via_meridian", "ALTER TABLE sites ADD COLUMN playback_address_via_meridian INTEGER NOT NULL DEFAULT 0"},
 	} {
 		exists, err := sqliteColumnExists(ctx, conn, migration.column)
 		if err != nil {
@@ -446,6 +448,10 @@ func (d *DB) migrateOnce() error {
 				}
 			}
 		}
+	}
+	// .130: 跳转直连 mode becomes 直连播放 + 播放地址由 Meridian 获取 switch.
+	if _, err := conn.ExecContext(ctx, "UPDATE sites SET playback_address_via_meridian=1, main_video_stream_mode='direct' WHERE main_video_stream_mode='redirect'"); err != nil {
+		return err
 	}
 	for _, migration := range []struct{ column, sql string }{
 		{"traffic_billing_mode", "ALTER TABLE system_settings ADD COLUMN traffic_billing_mode TEXT NOT NULL DEFAULT 'bidirectional'"},

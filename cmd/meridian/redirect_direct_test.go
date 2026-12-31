@@ -51,7 +51,7 @@ func TestRedirectDirectPassthrough(t *testing.T) {
 			site, err := app.db.CreateSiteRecord(Site{PublicHost: publicHost,
 				Name: "redirect-" + tc.name, ListenPort: port, IngressMode: tc.ingress,
 				PathPrefix: tc.prefix, TargetURL: upstream.URL, PlaybackMode: "direct",
-				MainVideoStreamMode: mainVideoStreamModeRedirect, StreamHosts: "[]",
+				MainVideoStreamMode: mainVideoStreamModeDirect, PlaybackAddressViaMeridian: true, StreamHosts: "[]",
 				UAMode: "passthrough", DynamicDiscoveryEnabled: true,
 				DynamicProfile: dynamicProfileCompatible, DynamicDiscoverySources: allDynamicDiscoverySources(),
 			})
@@ -116,7 +116,7 @@ func TestRedirectDirectOverridesMediaRelayOnRoute(t *testing.T) {
 	site, err := app.db.CreateSiteRecord(Site{
 		Name: "redirect-route", ListenPort: port, IngressMode: ingressModePath, PathPrefix: "/lewa",
 		TargetURL: "https://upstream.example.com", PlaybackMode: "direct",
-		MainVideoStreamMode: mainVideoStreamModeRedirect, StreamHosts: "[]", UAMode: "passthrough",
+		MainVideoStreamMode: mainVideoStreamModeDirect, PlaybackAddressViaMeridian: true, StreamHosts: "[]", UAMode: "passthrough",
 		DynamicDiscoveryEnabled: true, DynamicProfile: dynamicProfileCompatible,
 		DynamicDiscoverySources: allDynamicDiscoverySources(),
 		EgressType:              egressTypeRoute, EgressID: routeID, MediaRedirectRelay: true,
@@ -140,5 +140,24 @@ func TestRedirectDirectOverridesMediaRelayOnRoute(t *testing.T) {
 	router.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "https://panel.example.com/lewa/emby/smartstrm?media_id=1", nil))
 	if rec2.Code != http.StatusPermanentRedirect || rec2.Header().Get("Location") != "https://relay.example.net/movie.mkv" {
 		t.Fatalf("smartstrm status=%d location=%q, want 308 passthrough despite 302中转 on", rec2.Code, rec2.Header().Get("Location"))
+	}
+}
+
+// Legacy 跳转直连 sites migrate to 直连播放 + switch on, behavior unchanged.
+func TestRedirectModeMigratesToDirectSwitch(t *testing.T) {
+	app := newTestApp(t)
+	site, err := app.db.CreateSiteRecord(Site{Name: "legacy-redirect", ListenPort: freePort(t),
+		IngressMode: ingressModePort, TargetURL: "https://upstream.example.com", PlaybackMode: "direct",
+		MainVideoStreamMode: mainVideoStreamModeRedirect, StreamHosts: "[]", UAMode: "passthrough"})
+	if err != nil { t.Fatalf("create: %v", err) }
+	if site.MainVideoStreamMode != mainVideoStreamModeDirect || !site.PlaybackAddressViaMeridian || !site.redirectDirectPlayback() {
+		t.Fatalf("not migrated: mode=%s switch=%v", site.MainVideoStreamMode, site.PlaybackAddressViaMeridian)
+	}
+	// Simulate a pre-.130 row and reopen migration path via raw update + hydrate.
+	if _, err := app.db.db.Exec("UPDATE sites SET main_video_stream_mode='redirect', playback_address_via_meridian=0 WHERE id=?", site.ID); err != nil { t.Fatal(err) }
+	got, err := app.db.GetSite(site.ID)
+	if err != nil { t.Fatal(err) }
+	if got.MainVideoStreamMode != mainVideoStreamModeDirect || !got.PlaybackAddressViaMeridian {
+		t.Fatalf("legacy row not presented migrated: mode=%s switch=%v", got.MainVideoStreamMode, got.PlaybackAddressViaMeridian)
 	}
 }

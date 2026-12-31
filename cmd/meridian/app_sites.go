@@ -92,6 +92,7 @@ func (a *App) handleSites(w http.ResponseWriter, r *http.Request) {
 			PlaybackTargetURL          string                `json:"playback_target_url"`
 			PlaybackMode               string                `json:"playback_mode"`
 			MainVideoStreamMode        string                `json:"main_video_stream_mode"`
+			PlaybackAddressViaMeridian bool                  `json:"playback_address_via_meridian"`
 			FailoverTargets            []string              `json:"failover_targets"`
 			FailoverLines              []FailoverLine        `json:"failover_lines"`
 			StreamHosts                []string              `json:"stream_hosts"`
@@ -343,6 +344,7 @@ func (a *App) handleSites(w http.ResponseWriter, r *http.Request) {
 			PlaybackTargetURL:             req.PlaybackTargetURL,
 			PlaybackMode:                  req.PlaybackMode,
 			MainVideoStreamMode:           req.MainVideoStreamMode,
+			PlaybackAddressViaMeridian:    req.PlaybackAddressViaMeridian,
 			FailoverTargets:               string(failoverTargetsJSON),
 			StoredFailoverLines:           string(failoverLinesJSON),
 			StreamHosts:                   string(streamHostsJSON),
@@ -603,6 +605,7 @@ func (a *App) handleSiteByID(w http.ResponseWriter, r *http.Request) {
 			PlaybackTargetURL          *string                `json:"playback_target_url"`
 			PlaybackMode               *string                `json:"playback_mode"`
 			MainVideoStreamMode        *string                `json:"main_video_stream_mode"`
+			PlaybackAddressViaMeridian *bool                  `json:"playback_address_via_meridian"`
 			FailoverTargets            *[]string              `json:"failover_targets"`
 			FailoverLines              *[]FailoverLine        `json:"failover_lines"`
 			StreamHosts                *[]string              `json:"stream_hosts"`
@@ -871,6 +874,9 @@ func (a *App) handleSiteByID(w http.ResponseWriter, r *http.Request) {
 		candidate.PlaybackTargetURL = playbackTargetURL
 		candidate.PlaybackMode = playbackMode
 		candidate.MainVideoStreamMode = mainVideoStreamMode
+		if req.PlaybackAddressViaMeridian != nil {
+			candidate.PlaybackAddressViaMeridian = *req.PlaybackAddressViaMeridian
+		}
 		candidate.FailoverTargets = failoverTargets
 		candidate.StoredFailoverLines = failoverLines
 		candidate.StreamHosts = streamHosts

@@ -1486,8 +1486,8 @@ function egressCurrentLabel(data, site) {
 // disabled with 仅反代线路 instead of hiding it.
 function egressMediaRelayRow(site) {
   const isRoute = site.egress_type === 'route';
-  const redirectDirect = site.main_video_stream_mode === 'redirect';
-  const enabled = isRoute && !redirectDirect;
+  const directPlayback = site.main_video_stream_mode === 'direct' || site.main_video_stream_mode === 'redirect';
+  const enabled = isRoute && !directPlayback;
   const on = enabled && !!site.media_redirect_relay;
   return `<div class="egress-media-relay-row${enabled ? '' : ' is-disabled'}">
       <span class="egress-media-relay-label">302中转<button type="button" class="egress-media-relay-help" data-egress-media-relay-help="${site.site_id}" aria-label="媒体302经VPS中转说明">?</button></span>
