@@ -278,7 +278,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 		ModifyResponse: func(resp *http.Response) error {
 			// A direct playback redirect must retain its external URL. Applying
 			// the shared path prefix here would send the client back to itself.
-			if site.MainVideoStreamMode == mainVideoStreamModeDirect && !site.redirectDirectPlayback() && resp.Request != nil && mainVideoDirectFallbackTarget(resp.Request.Context()) != nil {
+			if site.MainVideoStreamMode == mainVideoStreamModeDirect && resp.Request != nil && mainVideoDirectFallbackTarget(resp.Request.Context()) != nil {
 				stripPanelSessionSetCookies(resp.Header)
 				return nil
 			}
@@ -340,7 +340,8 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			dynamicTransportFactory: dynamicTransportFactoryForEgress(pm, egress),
 			dynamicState:            dynamicState,
 			capabilityIssuer:        dynamicIssuer,
-			mainVideoDirect:         site.MainVideoStreamMode == mainVideoStreamModeDirect && !site.redirectDirectPlayback(),
+			mainVideoDirect:         site.MainVideoStreamMode == mainVideoStreamModeDirect,
+			redirectDirect:          site.redirectDirectPlayback(),
 			database:                pm.database,
 			siteID:                  site.ID,
 		}
@@ -462,7 +463,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			return
 		}
 
-		if site.MainVideoStreamMode == mainVideoStreamModeDirect && !site.redirectDirectPlayback() && isMainVideoStreamRequest(r) {
+		if site.MainVideoStreamMode == mainVideoStreamModeDirect && isMainVideoStreamRequest(r) {
 			directUpstream := target
 			if !isRedirectMode {
 				directUpstream = upstreamTargetForRequest(r, target, playbackTarget)

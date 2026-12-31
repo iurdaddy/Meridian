@@ -147,6 +147,10 @@ type redirectFollowTransport struct {
 	capabilityIssuer        *dynamicCapabilityIssuer
 	streamLeaseHeld         bool
 	mainVideoDirect         bool
+	// redirectDirect: direct playback with address fetched by Meridian.
+	// Upstream redirects pass to the client; a direct-streaming upstream
+	// is answered 302 to the upstream playback URL for client-direct pull.
+	redirectDirect bool
 	redirectTimeout         time.Duration
 	database                *DB
 	siteID                  int64
@@ -1178,6 +1182,13 @@ func (t *redirectFollowTransport) RoundTrip(req *http.Request) (*http.Response, 
 		return nil, err
 	}
 	if t.mainVideoDirect && directFallback != nil {
+		if t.redirectDirect && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+			if location, ok := singleDynamicLocation(resp); ok {
+				if parsed, err := url.Parse(location); err == nil && parsed.User == nil && (parsed.Scheme == "http" || parsed.Scheme == "https" || parsed.Scheme == "") {
+					return resp, nil
+				}
+			}
+		}
 		if t.dynamicPolicy.configured && t.dynamicPolicy.sourceEnabled(dynamicDiscoverySourceRedirect) {
 			resolved, resolveErr := t.roundTripDynamic(req, resp)
 			if resolveErr != nil {
@@ -1191,7 +1202,12 @@ func (t *redirectFollowTransport) RoundTrip(req *http.Request) (*http.Response, 
 		if tracker := backendAddressTrackerFromContext(req.Context()); tracker != nil {
 			tracker.SetURL(directFallback)
 		}
-		return replaceResponseWithMainVideoDirectTarget(resp, directFallback), nil
+		resp = replaceResponseWithMainVideoDirectTarget(resp, directFallback)
+		if t.redirectDirect {
+			resp.StatusCode = http.StatusFound
+			resp.Status = strconv.Itoa(http.StatusFound) + " " + http.StatusText(http.StatusFound)
+		}
+		return resp, nil
 	}
 	eligible, _ := req.Context().Value(dynamicRequestEligibleContextKey{}).(bool)
 	if (req.Method != http.MethodGet && req.Method != http.MethodHead) && len(t.playbackHosts) > 0 {

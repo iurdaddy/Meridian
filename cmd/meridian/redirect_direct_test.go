@@ -161,3 +161,57 @@ func TestRedirectModeMigratesToDirectSwitch(t *testing.T) {
 		t.Fatalf("legacy row not presented migrated: mode=%s switch=%v", got.MainVideoStreamMode, got.PlaybackAddressViaMeridian)
 	}
 }
+
+// Switch on, upstream direct-streams without redirect: Meridian must not
+// relay; it answers 302 to the upstream playback URL for client-direct pull.
+// Upstream redirect on a main-video path passes through unchanged.
+func TestRedirectDirectDirectStreamUpstream(t *testing.T) {
+	for _, tc := range []struct{ name string; redirect bool }{
+		{"direct-stream", false}, {"redirect", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newTestApp(t)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/emby/Items/1/PlaybackInfo":
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"MediaSources":[{"DirectStreamUrl":"/emby/videos/1/original.mkv?api_key=x"}]}`)
+				case "/emby/videos/1/original.mkv":
+					if tc.redirect {
+						w.Header().Set("Location", "https://media.vendor.com/movie.mkv?sig=x")
+						w.WriteHeader(http.StatusFound)
+						return
+					}
+					w.Header().Set("Content-Type", "video/x-matroska")
+					w.WriteHeader(http.StatusPartialContent)
+					_, _ = w.Write([]byte("0123456789"))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer upstream.Close()
+			port := freePort(t)
+			site, err := app.db.CreateSiteRecord(Site{
+				Name: "redirect-" + tc.name, ListenPort: port, IngressMode: ingressModePath, PathPrefix: "/sntp",
+				TargetURL: upstream.URL, PlaybackMode: "direct",
+				MainVideoStreamMode: mainVideoStreamModeDirect, PlaybackAddressViaMeridian: true, StreamHosts: "[]",
+				UAMode: "passthrough", DynamicDiscoveryEnabled: true,
+				DynamicProfile: dynamicProfileCompatible, DynamicDiscoverySources: allDynamicDiscoverySources(),
+			})
+			if err != nil { t.Fatalf("create: %v", err) }
+			releasePort(port)
+			if err := app.pm.StartSite(*site); err != nil { t.Fatalf("start: %v", err) }
+			t.Cleanup(func() { _ = app.pm.StopSite(site.ID) })
+			app.panelHost = "panel.example.com"
+			router := app.publicHostRouter(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("panel")) }))
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://panel.example.com/sntp/emby/videos/1/original.mkv?api_key=x", nil))
+			want := upstream.URL + "/emby/videos/1/original.mkv?api_key=x"
+			if tc.redirect { want = "https://media.vendor.com/movie.mkv?sig=x" }
+			if rec.Code != http.StatusFound || rec.Header().Get("Location") != want {
+				t.Fatalf("status=%d location=%q, want 302 to %s (no relay)", rec.Code, rec.Header().Get("Location"), want)
+			}
+			if rec.Body.Len() != 0 { t.Fatalf("body relayed %d bytes, want none", rec.Body.Len()) }
+		})
+	}
+}
