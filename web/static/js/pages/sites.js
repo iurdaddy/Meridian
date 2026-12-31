@@ -1577,7 +1577,7 @@ async function showSiteModal(site) {
         <div class="form-help" id="m-playback-mode-help"></div>
         <div id="m-playback-address-via-meridian-row" hidden style="margin-top:12px">
           <label style="display:inline-flex;align-items:center;gap:10px;cursor:pointer;"><span style="line-height:1.2;">播放地址由 Meridian 获取</span><span class="egress-group-switch"><input type="checkbox" id="m-playback-address-via-meridian" ${isEdit && (site.playback_address_via_meridian || site.main_video_stream_mode === 'redirect') ? 'checked' : ''}><span></span></span></label>
-          <div class="form-help">适合上游 302 跳转网盘直链的站点。<br>关：客户端自己获取。<br>开：Meridian 获取后交给客户端。<br><span style="color:#ff9500;">视频拉流仍交由客户端。</span></div>
+          <div class="form-help">适合上游 302 跳转网盘直链的站点。<br>关：客户端自己获取。<br>开：Meridian 获取后交给客户端。<br><span style="color:#ff9500;">视频拉流仍交由客户端。</span><br>上游直接出流不跳转的站点选这个仍经本机转发。</div>
         </div>
       </div>
 		<div class="form-group site-form-wide playback-targets-group" id="m-manual-playback">
